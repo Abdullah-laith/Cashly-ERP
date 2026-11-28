@@ -30,16 +30,41 @@ export default function ProductsPage() {
   const { showUndo } = useUndoToast();
 
   const load = async () => {
-    const [{ data, error }, { data: warehouseData, error: warehouseError }, { data: stockData, error: stockError }] = await Promise.all([
-      supabase.from('products').select('id, name, serial_number, sell_price, cost_price, quantity').is('deleted_at', null).order('created_at', { ascending: false }),
-      supabase.from('warehouses').select('id, name, is_default').order('name'),
+    const [productsResult, warehousesResult, stocksResult] = await Promise.all([
+      (async () => {
+        const active = await supabase.from('products').select('id, name, serial_number, sell_price, cost_price, quantity').is('deleted_at', null).order('created_at', { ascending: false });
+        if (!active.error) return active;
+
+        const withoutSerial = await supabase.from('products').select('id, name, sell_price, cost_price, quantity').is('deleted_at', null).order('created_at', { ascending: false });
+        if (!withoutSerial.error) return { ...withoutSerial, data: (withoutSerial.data || []).map(product => ({ ...product, serial_number: null })) };
+
+        const legacy = await supabase.from('products').select('id, name, serial_number, sell_price, cost_price, quantity').order('created_at', { ascending: false });
+        if (!legacy.error) return { ...legacy, warning: `تعذر تطبيق فلتر المنتجات المحذوفة: ${active.error.message}` };
+
+        const minimal = await supabase.from('products').select('id, name, sell_price, cost_price, quantity');
+        if (!minimal.error) return { ...minimal, data: (minimal.data || []).map(product => ({ ...product, serial_number: null })), warning: `تعذر تحميل بعض أعمدة المنتجات: ${active.error.message}` };
+
+        return { data: null, error: new Error(`تعذر تحميل المنتجات: ${active.error.message}`) };
+      })(),
+      (async () => {
+        const current = await supabase.from('warehouses').select('id, name, is_default').order('name');
+        if (!current.error) return current;
+        const legacy = await supabase.from('warehouses').select('id, name').order('name');
+        if (!legacy.error) return { ...legacy, data: (legacy.data || []).map(warehouse => ({ ...warehouse, is_default: false })) };
+        return { data: null, error: new Error(`تعذر تحميل المخازن: ${current.error.message}`) };
+      })(),
       supabase.from('product_warehouse_stock').select('product_id, warehouse_id, quantity'),
     ]);
-    if (error || warehouseError || stockError) throw error || warehouseError || stockError;
-    setProducts((data || []) as Product[]);
-    setWarehouses((warehouseData || []) as Warehouse[]);
-    setStocks((stockData || []).map(stock => ({ ...stock, quantity: Number(stock.quantity || 0) })) as Stock[]);
-    setForm(current => current.warehouseId || !warehouseData?.length ? current : { ...current, warehouseId: (warehouseData.find(warehouse => warehouse.is_default) || warehouseData[0]).id });
+
+    const errors = [productsResult.error, warehousesResult.error, stocksResult.error].filter(Boolean);
+    if (errors.length > 0) throw new Error(errors.map(error => error?.message).join(' | '));
+
+    const warehouseData = warehousesResult.data || [];
+    setProducts((productsResult.data || []) as Product[]);
+    setWarehouses(warehouseData as Warehouse[]);
+    setStocks((stocksResult.data || []).map(stock => ({ ...stock, quantity: Number(stock.quantity || 0) })) as Stock[]);
+    setForm(current => current.warehouseId || !warehouseData.length ? current : { ...current, warehouseId: (warehouseData.find(warehouse => warehouse.is_default) || warehouseData[0]).id });
+    if ('warning' in productsResult && productsResult.warning) setMessage({ type: 'error', text: productsResult.warning });
   };
 
   useEffect(() => { load().catch((error) => setMessage({ type: 'error', text: error instanceof Error ? error.message : 'تعذر تحميل المنتجات' })); }, []);
