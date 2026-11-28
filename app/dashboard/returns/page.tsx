@@ -16,6 +16,8 @@ import { shareInvoiceViaWhatsApp } from '@/lib/whatsapp-invoice';
 import { soundEngine } from '@/lib/sound-engine';
 import { useOrganization } from '@/components/organization-provider';
 import { useToast } from '@/components/ui/toast-provider';
+import { exportToCSV } from '@/lib/export-csv';
+import { logAuditEvent } from '@/lib/audit';
 
 type ReturnInvoice = {
   id: string;
@@ -132,9 +134,11 @@ export default function ReturnsPage() {
       soundEngine.playError();
       showToast(`تعذر استعادة الطلب: ${error.message}`);
     }
-    else { soundEngine.playSave(); showToast('تمت استعادة الفاتورة كمباعة'); setInvoices(prev => prev.filter(row => row.id !== invoice.id)); }
+    else { void logAuditEvent({ action: 'undo_return', entityType: 'invoice', entityId: invoice.id, details: { invoice_number: invoice.invoice_number } }); soundEngine.playSave(); showToast('تمت استعادة الفاتورة كمباعة'); setInvoices(prev => prev.filter(row => row.id !== invoice.id)); }
     setUndoing(null);
   };
+
+  const exportReturns = () => { soundEngine.playPrint(); exportToCSV('returns_report.csv', ['الفاتورة', 'العميل', 'السبب', 'المبلغ', 'وقت الإرجاع'], visibleInvoices.map(invoice => [invoice.invoice_number || invoice.id.slice(0, 8), invoice.customer_name || 'عميل نقدي', invoice.return_reason || 'غير محدد', invoice.total_amount, invoice.returned_at || invoice.created_at])); };
 
   const printReport = async () => {
     await printReportPDF({
@@ -147,7 +151,7 @@ export default function ReturnsPage() {
   };
 
   return <div dir="rtl" className="min-h-screen space-y-6 bg-[#F3F5F9] p-4 text-slate-900 sm:p-8">
-    <div className="flex flex-wrap items-start justify-between gap-4"><div className="flex items-center gap-3"><Icon3D icon={RotateCcw} tone="rose" size="lg" /><div><h1 className="text-2xl font-bold">الطلبات الراجعة</h1><p className="mt-1 text-sm text-slate-500">تابع الطلبات التي لم يستلمها الزبون أو تم إرجاعها.</p></div></div><Button variant="outline" onClick={() => void printReport()}><FileText className="ml-2 h-4 w-4" /> طباعة تقرير الراجع PDF</Button></div>
+    <div className="flex flex-wrap items-start justify-between gap-4"><div className="flex items-center gap-3"><Icon3D icon={RotateCcw} tone="rose" size="lg" /><div><h1 className="text-2xl font-bold">الطلبات الراجعة</h1><p className="mt-1 text-sm text-slate-500">تابع الطلبات التي لم يستلمها الزبون أو تم إرجاعها.</p></div></div><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={exportReturns} className="border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100">تصدير Excel</Button><Button variant="outline" onClick={() => void printReport()}><FileText className="ml-2 h-4 w-4" /> طباعة تقرير الراجع PDF</Button></div></div>
     <PeriodNavigator value={periodSelection} onChange={setPeriodSelection} />
     <div className="flex flex-wrap items-center gap-3"><div className="relative min-w-64 flex-1"><Search className="absolute right-3 top-3 h-4 w-4 text-slate-400" /><Input value={searchTerm} onChange={event => setSearchTerm(event.target.value)} placeholder="بحث بالاسم أو الهاتف أو رقم الفاتورة" className="bg-white pr-10" /></div><div className="flex rounded-xl border border-slate-200 bg-white p-1">{([['all', 'الكل'], ['online', 'أونلاين'], ['in_store', 'زيارة للمحل']] as const).map(([value, label]) => <button key={value} type="button" onClick={() => setCustomerFilter(value)} className={`rounded-lg px-3 py-2 text-sm font-semibold ${customerFilter === value ? 'bg-orange-500 text-white' : 'text-slate-600 hover:bg-orange-50'}`}>{label}</button>)}</div></div>
     <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"><SummaryCard title="عدد الطلبات الراجعة" value={invoices.length.toLocaleString('ar-IQ')} note="في الفترة المحددة" icon={RotateCcw} tone="rose" /><SummaryCard title="إجمالي قيمة الراجع" value={money(totalReturned)} note="قيمة الفواتير الراجعة" icon={PackageX} tone="amber" /><SummaryCard title="نسبة الراجع" value={`${returnRate.toFixed(1)}%`} note="من إجمالي فواتير الفترة" icon={FileText} tone="violet" /><SummaryCard title="أكثر سبب تكراراً" value={topReason} note="السبب الأكثر ظهوراً" icon={PackageCheck} tone="blue" /></section>

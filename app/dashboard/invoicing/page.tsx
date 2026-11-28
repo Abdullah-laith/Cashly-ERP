@@ -10,6 +10,7 @@ import { useOrganization } from '@/components/organization-provider';
 import { printInvoicePDF, type InvoiceData } from '@/lib/print-invoice';
 import { CheckCircle2 } from 'lucide-react';
 import { shareInvoiceViaWhatsApp } from '@/lib/whatsapp-invoice';
+import { logAuditEvent } from '@/lib/audit';
 
 type Product = {
   id: string;
@@ -94,6 +95,19 @@ export default function InvoicingPage() {
   useEffect(() => {
     setCart([]);
   }, [warehouseId]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement;
+      const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
+      if (event.key === 'F2') { event.preventDefault(); if (!typing) void saveInvoice(false); }
+      else if (event.key === 'F4') { event.preventDefault(); const input = document.querySelector<HTMLInputElement>('input[placeholder*="امسح"]'); input?.focus(); input?.select(); }
+      else if (event.key === 'F8') { event.preventDefault(); if (!typing) suspendInvoice(); }
+      else if (event.key === 'Escape') { setShowPostSaleModal(false); setShowSuspended(false); }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   const availableQuantity = (product: Product) => warehouseStocks.find(stock => stock.product_id === product.id && stock.warehouse_id === warehouseId)?.quantity || 0;
   const categories = useMemo(() => ['الكل', ...Array.from(new Set(products.map(p => p.category).filter(Boolean))) as string[]], [products]);
@@ -204,6 +218,7 @@ export default function InvoicingPage() {
         currency: 'IQD',
       };
       soundEngine.playSaleSuccess();
+      void logAuditEvent({ action: 'create_sale', entityType: 'invoice', entityId: String(invoice), details: { invoice_number: invoiceNumber, customer: payload.customer_name, total: total, items: cart.length } });
       toast.success('تم حفظ البيع وتحديث المخزون');
       setPostSaleInvoice(invoiceForPrint);
       if (print) {
@@ -290,6 +305,7 @@ export default function InvoicingPage() {
           {showSuspended && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 print:hidden" onClick={() => setShowSuspended(false)}><div className="w-full max-w-2xl rounded-2xl bg-white p-5 shadow-2xl" dir="rtl" onClick={event => event.stopPropagation()}><div className="flex items-center justify-between"><h2 className="text-xl font-bold">الفواتير المعلقة ({suspended.length})</h2><button type="button" onClick={() => setShowSuspended(false)}><X className="w-5" /></button></div>{suspended.length === 0 ? <p className="py-10 text-center text-slate-500">لا توجد فواتير معلقة</p> : <div className="mt-4 max-h-[60vh] space-y-3 overflow-y-auto">{suspended.map(item => <div key={item.id} className="rounded-xl border border-slate-200 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-bold">{item.customer?.name || 'عميل نقدي'} · {item.invoiceNumber}</p><p className="text-xs text-slate-500">{item.cart?.length || 0} مواد · {money(Number(item.total || 0))} · {new Date(item.savedAt).toLocaleString('ar-IQ')}</p></div><div className="flex gap-2"><button type="button" onClick={() => resumeInvoice(item)} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white">استئناف الفاتورة</button><button type="button" onClick={() => deleteSuspended(item.id)} className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-600">حذف</button></div></div></div>)}</div>}</div></div>}
         </aside>
       </div>
+      <div className="mt-4 hidden items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs text-slate-500 lg:flex">F2 إتمام البيع • F4 البحث/الباركود • F8 تعليق • Esc إغلاق</div>
     </div>
   );
 }

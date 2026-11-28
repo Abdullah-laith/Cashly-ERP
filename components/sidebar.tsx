@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 import {
-  LayoutDashboard, ShoppingCart, Users, Boxes, Receipt,
+  LayoutDashboard, ShoppingCart, Users, Boxes, Receipt, Activity as ActivityIcon,
   Wallet, UserShield, BarChart3, Settings,
   LogOut, ChevronDown, X, Crown, RotateCcw
 } from 'lucide-react';
@@ -9,6 +9,7 @@ import { supabase } from '@/lib/supabase';
 import { useEffect, useState } from 'react';
 import { useOrganization } from '@/components/organization-provider';
 import { Icon3D } from '@/components/ui/Icon3D';
+import { useUserRole, isAdminRole } from '@/lib/permissions';
 
 const menuItems = [
   { name: 'لوحة التحكم', path: '/dashboard', icon: LayoutDashboard },
@@ -57,6 +58,8 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
   const { organization, trialDaysRemaining } = useOrganization();
   const [openItems, setOpenItems] = useState<string[]>([]);
   const [returnedCount, setReturnedCount] = useState(0);
+  const { role } = useUserRole();
+  const visibleMenuItems = isAdminRole(role) ? menuItems : menuItems.filter(item => ['المبيعات', 'العملاء', 'المخزون والمنتجات'].includes(item.name)).map(item => item.name === 'المبيعات' ? { ...item, children: item.children?.filter(child => ['/dashboard/invoicing', '/dashboard/sales'].includes(child.path)) } : item);
 
   useEffect(() => {
     let active = true;
@@ -85,7 +88,7 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
         {onNavigate && <button type="button" aria-label="إغلاق القائمة" onClick={onNavigate} className="icon-button mobile-sidebar-close mr-auto"><X className="h-4 w-4" /></button>}
       </div>
       <div className="sidebar-nav-list flex flex-col gap-1.5">
-        {menuItems.map((item) => (
+        {visibleMenuItems.map((item) => (
           <div key={item.name}>
             {item.children ? (
               <div>
@@ -117,6 +120,7 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
           </div>
         ))}
       </div>
+      {isAdminRole(role) && <a href="/dashboard/audit-log" onClick={onNavigate} className={cn("sidebar-link mt-3 flex items-center gap-3 px-3.5 py-3", pathname === '/dashboard/audit-log' ? 'is-active font-medium' : '')}><Icon3D icon={ActivityIcon} tone="orange" size="sm" /><span>سجل الحركات</span></a>}
       <div className="mt-auto space-y-3 pt-5">
         {trialDaysRemaining !== null && <a href="/dashboard/settings" className="block rounded-xl border border-orange-200/80 bg-orange-50/90 px-3 py-2 shadow-sm transition-transform duration-200 hover:-translate-y-0.5" aria-label={`الباقة التجريبية، متبقي ${trialDaysRemaining} أيام`}>
           <div className="flex items-center gap-2"><Crown className="h-3.5 w-3.5 shrink-0 text-orange-500" /><div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-2"><p className="truncate text-xs font-semibold text-orange-900">الباقة التجريبية</p><p className="shrink-0 text-xs text-orange-600">متبقي {trialDaysRemaining} أيام</p></div><div className="mt-1 h-1 overflow-hidden rounded-full bg-orange-200/70"><span className="block h-full rounded-full bg-orange-500 transition-all duration-300" style={{ width: `${Math.min(100, Math.max(0, trialDaysRemaining / 10 * 100))}%` }} /></div></div></div>

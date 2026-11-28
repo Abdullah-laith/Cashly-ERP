@@ -8,11 +8,13 @@ import GlobalSoundProvider from "@/components/global-sound-provider";
 import { OrganizationProvider } from '@/components/organization-provider';
 import TrialGuard from '@/components/trial-guard';
 import OfflineBanner from '@/components/ui/OfflineBanner';
+import { canAccessRoute } from '@/lib/permissions';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const [userRole, setUserRole] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [checkingOnboarding, setCheckingOnboarding] = useState(true);
+  const [accessDenied, setAccessDenied] = useState(false);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -23,7 +25,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           supabase.from('user_roles').select('role').eq('user_id', user.id).maybeSingle(),
           supabase.from('organization_settings').select('onboarding_completed').eq('user_id', user.id).maybeSingle(),
         ]);
-        if (roleData) setUserRole(roleData.role);
+        if (roleData) {
+          setUserRole(roleData.role);
+          if (!canAccessRoute(roleData.role, window.location.pathname)) setAccessDenied(true);
+        }
         if (settingsData && settingsData.onboarding_completed === false) {
           window.location.replace('/onboarding');
           return;
@@ -34,6 +39,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, []);
 
   if (checkingOnboarding) return <div className="grid min-h-screen place-items-center bg-[#F8FAFC] text-slate-500" dir="rtl">جاري التحقق من إعداد مشروعك...</div>;
+  if (accessDenied) return <div dir="rtl" className="grid min-h-screen place-items-center bg-[#F8FAFC] p-6 text-center"><div><h1 className="text-2xl font-bold text-slate-900">ليس لديك صلاحية للوصول لهذه الصفحة</h1><p className="mt-2 text-slate-500">يمكنك العودة إلى نقطة البيع ومتابعة العمليات المسموحة لك.</p><a href="/dashboard/invoicing" className="mt-6 inline-flex rounded-xl bg-orange-500 px-5 py-3 font-semibold text-white hover:bg-orange-600">العودة إلى نقطة البيع</a></div></div>;
 
   return (
     <OrganizationProvider>

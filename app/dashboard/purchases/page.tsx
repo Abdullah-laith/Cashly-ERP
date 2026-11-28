@@ -8,6 +8,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Plus } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { logAuditEvent } from '@/lib/audit';
 
 type Product = { id: string; name: string; quantity: number | null; cost_price: number | null };
 type Supplier = { id: string; name: string };
@@ -88,6 +89,7 @@ export default function PurchasesPage() {
         total_cost_param: totalCost,
       });
       if (purchaseError) throw purchaseError;
+      void logAuditEvent({ action: 'create_purchase', entityType: 'purchase', details: { supplier: form.supplierName.trim(), product: productName, quantity, unit_cost: unitCost, total: totalCost } });
       setForm(emptyForm);
       await loadData();
       setMessage({ type: 'success', text: product ? 'تم حفظ الشراء وتحديث كمية المخزون' : 'تم حفظ المنتج اليدوي في سجل المشتريات' });

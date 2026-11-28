@@ -16,6 +16,9 @@ import { formatBaghdadDateTime } from '@/lib/date-format';
 import { EmptyState, TableSkeleton } from '@/components/ui/EmptyState';
 import { shareInvoiceViaWhatsApp } from '@/lib/whatsapp-invoice';
 import { soundEngine } from '@/lib/sound-engine';
+import { exportToCSV } from '@/lib/export-csv';
+import { logAuditEvent } from '@/lib/audit';
+import { useUserRole, canDeleteSales } from '@/lib/permissions';
 
 interface Product {
   name: string;
@@ -60,6 +63,8 @@ export default function SalesHistoryPage() {
   const [returnNote, setReturnNote] = useState('');
   const [restoreStock, setRestoreStock] = useState(true);
   const [periodSelection, setPeriodSelection] = useState<PeriodSelection>(() => createPeriodSelection());
+  const { role } = useUserRole();
+  const canDelete = canDeleteSales(role);
 
   useEffect(() => {
     const q0 = new URLSearchParams(window.location.search).get('q');
@@ -104,6 +109,7 @@ export default function SalesHistoryPage() {
       showToast(`فشل إرجاع الفاتورة: ${error.message}`);
     }
     else {
+      void logAuditEvent({ action: 'return_invoice', entityType: 'invoice', entityId: id, details: { reason: returnReason, restore_stock: restoreStock } });
       showToast(restoreStock ? 'تم إرجاع الطلب وإعادة الكميات للمخزن' : 'تم تسجيل الطلب الراجع دون إعادة المخزون');
       soundEngine.playDelete();
       setInvoices(prev => prev.map(invoice => invoice.id === id ? { ...invoice, status: 'returned', remaining_debt: 0, return_reason: returnReason, return_note: returnNote || null, returned_at: new Date().toISOString(), stock_restored: restoreStock } : invoice));
@@ -124,6 +130,7 @@ export default function SalesHistoryPage() {
       } else if (!response.data) {
         showToast('لم يتم الحذف: لا توجد صلاحية أو الفاتورة محذوفة مسبقاً');
       } else {
+        void logAuditEvent({ action: 'delete_invoice', entityType: 'invoice', entityId: id, details: { result: 'deleted' } });
         showToast('تم حذف الفاتورة');
         setInvoices(prev => prev.filter(inv => inv.id !== id));
         // تحديث إضافي من القاعدة للتأكد
@@ -147,17 +154,9 @@ export default function SalesHistoryPage() {
   const paginatedInvoices = filteredInvoices.slice((page - 1) * pageSize, page * pageSize);
   useEffect(() => { setPage(1); }, [searchTerm, startDateIso, endDateIso]);
 
-  const exportToCSV = () => {
-    const csvContent = "data:text/csv;charset=utf-8," +
-      ["التاريخ,العميل,الإجمالي"].concat(filteredInvoices.map(inv =>
-        `${inv.created_at},${inv.customer_name},${inv.total_amount}`
-      )).join("\n");
-    const link = document.createElement('a');
-    link.href = encodeURI(csvContent);
-    link.download = 'sales_report.csv';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+  const exportSales = () => {
+    soundEngine.playPrint();
+    exportToCSV('sales_report.csv', ['التاريخ', 'العميل', 'رقم الفاتورة', 'الإجمالي', 'الحالة'], filteredInvoices.map(inv => [inv.created_at, inv.customer_name || 'عميل نقدي', inv.invoice_number || inv.id, inv.total_amount, inv.status === 'returned' ? 'راجع' : 'مباعة']));
   };
 
   const loadInvoiceLines = async (invoice: Invoice) => {
@@ -202,7 +201,7 @@ export default function SalesHistoryPage() {
     <div className="p-8 space-y-6 bg-transparent min-h-screen text-slate-900">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <h1 className="text-2xl font-bold text-slate-900">سجل المبيعات</h1>
-        <div className="flex flex-wrap items-center gap-2"><Button variant="outline" onClick={exportToCSV} title="تحميل CSV"><Download className="w-4 h-4" /></Button><Button variant="outline" onClick={exportToPDF}><FileText className="w-4 h-4" /> تحميل PDF</Button></div>
+        <div className="flex flex-wrap items-center gap-2"><Button variant="outline" onClick={exportSales} className="border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"><Download className="w-4 h-4" /> تصدير Excel</Button><Button variant="outline" onClick={exportToPDF}><FileText className="w-4 h-4" /> تحميل PDF</Button></div>
         <div className="relative w-64">
 
           <Search className="absolute right-3 top-3 w-4 h-4 text-slate-500" />
@@ -251,8 +250,8 @@ export default function SalesHistoryPage() {
                     <TableCell className="text-right px-4 py-3.5"><div className="flex gap-2">
                       <Button variant="ghost" size="sm" onClick={() => printSingleInvoice(inv)} className="text-blue-400" title="طباعة الفاتورة"><Printer className="w-4 h-4" /></Button>
                       <Button variant="ghost" size="sm" onClick={async () => { const lines = await loadInvoiceLines(inv); shareInvoiceViaWhatsApp({ invoiceNumber: inv.invoice_number || inv.id.slice(0, 8), createdAt: inv.created_at, customerName: inv.customer_name || 'عميل نقدي', customerPhone: inv.customer_phone || undefined, customerType: inv.customer_type || 'in_store', paymentType: inv.payment_type === 'آجل' ? 'credit' : 'cash', lines: lines.length ? lines : (inv.items || []).map(item => ({ name: item.name, qty: Number(item.quantity || 0), price: Number(item.price || 0) })), subtotal: Number(inv.subtotal_amount ?? inv.total_amount ?? 0), discount: Number(inv.discount_amount || 0), discountMode: inv.discount_mode || 'amount', shipping: Number(inv.shipping_amount || 0), total: Number(inv.total_amount || 0), currency: 'IQD' }, organization); }} className="border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100" title="إرسال واتساب">إرسال واتساب</Button>
-                      {inv.status !== 'returned' && <Button variant="ghost" size="sm" onClick={() => { setConfirmReturn(inv.id); setReturnReason('الزبون لم يرد / مغلق'); setRestoreStock(true); }} className="gap-1 text-rose-600 hover:bg-rose-50" title="تأشير كـ راجع"><RotateCcw className="w-4 h-4" /> <span className="hidden lg:inline">تأشير كـ راجع</span></Button>}
-                      <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(inv.id)} className="text-red-400 hover:text-red-700"><Trash2 className="w-4 h-4" /></Button>
+                      {canDelete && inv.status !== 'returned' && <Button variant="ghost" size="sm" onClick={() => { setConfirmReturn(inv.id); setReturnReason('الزبون لم يرد / مغلق'); setRestoreStock(true); }} className="gap-1 text-rose-600 hover:bg-rose-50" title="تأشير كـ راجع"><RotateCcw className="w-4 h-4" /> <span className="hidden lg:inline">تأشير كـ راجع</span></Button>}
+                      {canDelete && <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(inv.id)} className="text-red-400 hover:text-red-700"><Trash2 className="w-4 h-4" /></Button>}
                     </div></TableCell>
                   </TableRow>
                 ))}
