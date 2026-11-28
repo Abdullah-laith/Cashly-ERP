@@ -94,13 +94,15 @@ export default function SalesHistoryPage() {
   const returnInvoice = async (id: string) => {
     if (returning) return;
     setReturning(true);
-    const { error } = await supabase.rpc('return_invoice', {
-      invoice_id_param: id,
-      return_reason_param: returnReason,
-      return_note_param: returnNote || null,
-      restore_stock_param: restoreStock,
+    const { error } = await supabase.rpc('return_invoice_atomic', {
+      p_invoice_id: id,
+      p_reason: `${returnReason}${returnNote ? ` — ${returnNote}` : ''}`,
+      p_restore_stock: restoreStock,
     });
-    if (error) showToast(`فشل إرجاع الفاتورة: ${error.message}`);
+    if (error) {
+      soundEngine.playError();
+      showToast(`فشل إرجاع الفاتورة: ${error.message}`);
+    }
     else {
       showToast(restoreStock ? 'تم إرجاع الطلب وإعادة الكميات للمخزن' : 'تم تسجيل الطلب الراجع دون إعادة المخزون');
       soundEngine.playDelete();

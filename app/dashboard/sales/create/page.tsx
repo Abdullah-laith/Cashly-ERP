@@ -59,12 +59,25 @@ export default function POSPage() {
         throw new Error(`الكمية المطلوبة غير متوفرة، المتبقي في المخزن: ${remaining}`);
       }
 
-      const { error: invoiceError } = await supabase.rpc('create_sales_invoice_with_stock', {
-        invoice_payload: {
+      const { data: warehouse, error: warehouseError } = await supabase
+        .from('warehouses')
+        .select('id')
+        .eq('is_default', true)
+        .maybeSingle();
+      if (warehouseError) throw warehouseError;
+      if (!warehouse) throw new Error('اختر المخزن الافتراضي أو أنشئ مخزناً قبل إتمام البيع');
+      const { error: invoiceError } = await supabase.rpc('create_sale_atomic', {
+        p_payload: {
+          invoice_number: `INV-${Date.now().toString().slice(-8)}`,
           total_amount: total,
           customer_id: null,
+          customer_name: customer.name || 'عميل نقدي',
+          customer_phone: customer.phone || null,
+          payment_type: paymentType,
+          remaining_debt: paymentType === 'credit' ? total : 0,
+          warehouse_id: warehouse.id,
+          items: cart.map(item => ({ product_id: item.id, quantity: item.qty, price: Number(item.sell_price || 0) })),
         },
-        invoice_items_payload: cart.map(item => ({ product_id: item.id, quantity: item.qty })),
       });
       if (invoiceError) throw invoiceError;
 
@@ -74,7 +87,7 @@ export default function POSPage() {
     } catch (e: any) {
       soundEngine.playError();
       const message = e?.code === 'PGRST202'
-        ? 'دالة حفظ الفاتورة غير مفعّلة في قاعدة البيانات. طبّق migration create_invoice_with_stock ثم أعد المحاولة.'
+        ? 'الدالة الذرية لحفظ البيع غير مفعّلة في قاعدة البيانات. طبّق supabase/atomic_transactions.sql ثم أعد المحاولة.'
         : `خطأ: ${e?.message || 'تعذر حفظ الفاتورة'}`;
       toast.error(message);
     }

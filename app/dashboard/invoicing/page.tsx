@@ -174,6 +174,9 @@ export default function InvoicingPage() {
           return selected.toISOString();
         })(),
         notes,
+        warehouse_id: warehouseId,
+        treasury_id: treasuryId || null,
+        items: cart.map(line => ({ product_id: line.id, quantity: line.qty, price: line.price })),
       };
       payload.customer_type = customerType;
       payload.subtotal_amount = subtotal;
@@ -181,11 +184,7 @@ export default function InvoicingPage() {
       payload.discount_mode = discountMode;
       payload.shipping_amount = shippingNumber;
       if (!warehouseId) throw new Error('اختر المخزن قبل إتمام البيع');
-      const { data: invoice, error } = await supabase.rpc('create_invoice_with_stock', {
-        invoice_payload: payload,
-        invoice_items_payload: cart.map(line => ({ product_id: line.id, quantity: line.qty, price: line.price })),
-        warehouse_id_param: warehouseId,
-      });
+      const { data: invoice, error } = await supabase.rpc('create_sale_atomic', { p_payload: payload });
       if (error) throw error;
       if (!invoice) throw new Error('تعذر إنشاء الفاتورة');
       const invoiceForPrint: InvoiceData = {
@@ -218,7 +217,7 @@ export default function InvoicingPage() {
     } catch (error: any) {
       soundEngine.playError();
       const message = error?.code === 'PGRST202'
-        ? 'قاعدة البيانات لا تحتوي دالة حفظ الفاتورة بالمخزن المحدد. طبّق migration 20261128_invoice_warehouse_rpc ثم أعد المحاولة.'
+        ? 'قاعدة البيانات لا تحتوي الدالة الذرية لحفظ البيع. طبّق supabase/atomic_transactions.sql ثم أعد المحاولة.'
         : `فشل حفظ الفاتورة: ${error?.message || 'خطأ غير معروف'}`;
       toast.error(message);
     } finally { setSaving(false); }

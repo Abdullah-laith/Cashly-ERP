@@ -127,8 +127,11 @@ export default function ReturnsPage() {
   const undoReturn = async (invoice: ReturnInvoice) => {
     if (undoing) return;
     setUndoing(invoice.id);
-    const { error } = await supabase.rpc('undo_return', { invoice_id_param: invoice.id });
-    if (error) showToast(`تعذر استعادة الطلب: ${error.message}`);
+    const { error } = await supabase.rpc('undo_return_invoice_atomic', { p_invoice_id: invoice.id });
+    if (error) {
+      soundEngine.playError();
+      showToast(`تعذر استعادة الطلب: ${error.message}`);
+    }
     else { soundEngine.playSave(); showToast('تمت استعادة الفاتورة كمباعة'); setInvoices(prev => prev.filter(row => row.id !== invoice.id)); }
     setUndoing(null);
   };
