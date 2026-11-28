@@ -16,6 +16,24 @@ ALTER TABLE IF EXISTS public.customers
 ALTER TABLE IF EXISTS public.treasuries
   ADD COLUMN IF NOT EXISTS organization_id UUID,
   ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE;
+ALTER TABLE IF EXISTS public.customers
+  ADD COLUMN IF NOT EXISTS balance NUMERIC(19,4) DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS last_invoice_date TIMESTAMPTZ DEFAULT NOW();
+ALTER TABLE IF EXISTS public.invoices
+  ADD COLUMN IF NOT EXISTS invoice_number TEXT,
+  ADD COLUMN IF NOT EXISTS customer_id UUID,
+  ADD COLUMN IF NOT EXISTS total_amount NUMERIC(19,4) NOT NULL DEFAULT 0;
+ALTER TABLE IF EXISTS public.product_warehouse_stock
+  ADD COLUMN IF NOT EXISTS product_id UUID,
+  ADD COLUMN IF NOT EXISTS warehouse_id UUID,
+  ADD COLUMN IF NOT EXISTS quantity NUMERIC(15,2) NOT NULL DEFAULT 0;
+ALTER TABLE IF EXISTS public.products
+  ADD COLUMN IF NOT EXISTS name TEXT,
+  ADD COLUMN IF NOT EXISTS quantity NUMERIC(15,2) NOT NULL DEFAULT 0;
+ALTER TABLE IF EXISTS public.warehouses
+  ADD COLUMN IF NOT EXISTS name TEXT;
+ALTER TABLE IF EXISTS public.treasuries
+  ADD COLUMN IF NOT EXISTS balance NUMERIC(19,4) DEFAULT 0;
 ALTER TABLE IF EXISTS public.invoices
   ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'completed',
   ADD COLUMN IF NOT EXISTS return_reason TEXT,
@@ -26,6 +44,19 @@ ALTER TABLE IF EXISTS public.invoices
   ADD COLUMN IF NOT EXISTS treasury_id UUID REFERENCES public.treasuries(id),
   ADD COLUMN IF NOT EXISTS organization_id UUID,
   ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+  ADD COLUMN IF NOT EXISTS customer_name TEXT,
+  ADD COLUMN IF NOT EXISTS customer_phone TEXT,
+  ADD COLUMN IF NOT EXISTS customer_type TEXT,
+  ADD COLUMN IF NOT EXISTS subtotal_amount NUMERIC(19,4) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(19,4) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS discount_mode TEXT NOT NULL DEFAULT 'amount',
+  ADD COLUMN IF NOT EXISTS shipping_amount NUMERIC(19,4) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS payment_type TEXT NOT NULL DEFAULT 'cash',
+  ADD COLUMN IF NOT EXISTS remaining_debt NUMERIC(19,4) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  ADD COLUMN IF NOT EXISTS notes TEXT,
+  ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS deleted_by UUID,
   ADD COLUMN IF NOT EXISTS warehouse_id UUID REFERENCES public.warehouses(id);
 
 CREATE OR REPLACE FUNCTION public.create_sale_atomic(p_payload JSONB)
@@ -99,14 +130,14 @@ BEGIN
     invoice_number, customer_id, customer_name, customer_phone, customer_type,
     subtotal_amount, discount_amount, discount_mode, shipping_amount, total_amount,
     payment_type, remaining_debt, created_at, notes, warehouse_id, treasury_id,
-    status, user_id, organization_id
+    status, user_id, organization_id, deleted_at
   ) VALUES (
     p_payload ->> 'invoice_number', NULLIF(p_payload ->> 'customer_id', '')::UUID,
     p_payload ->> 'customer_name', p_payload ->> 'customer_phone', p_payload ->> 'customer_type',
     COALESCE((p_payload ->> 'subtotal_amount')::NUMERIC, 0), COALESCE((p_payload ->> 'discount_amount')::NUMERIC, 0),
     COALESCE(p_payload ->> 'discount_mode', 'amount'), COALESCE((p_payload ->> 'shipping_amount')::NUMERIC, 0), total_value,
     payment_type_value, debt_value, COALESCE((p_payload ->> 'created_at')::TIMESTAMPTZ, NOW()), p_payload ->> 'notes',
-    warehouse_id_value, treasury_id_value, 'completed', owner_id, org_id
+    warehouse_id_value, treasury_id_value, 'completed', owner_id, org_id, NULL
   ) RETURNING * INTO created_invoice;
 
   FOR line_item IN SELECT value FROM jsonb_array_elements(items) LOOP
