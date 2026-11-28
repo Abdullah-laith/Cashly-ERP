@@ -14,6 +14,7 @@ export default function NewCustomerPage() {
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setSaving(true);
     setError('');
     try {

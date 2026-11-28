@@ -38,9 +38,14 @@ export default function CustomersPage() {
     setCustomers((current) => current.filter((customer) => customer.id !== id));
   };
 
-  const visibleCustomers = customers
+  const filteredCustomers = customers
     .filter((c) => !q || `${c.name} ${c.phone || ''} ${c.governorate || ''}`.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
+  const pageSize = 30;
+  const [page, setPage] = useState(1);
+  const pageCount = Math.max(1, Math.ceil(filteredCustomers.length / pageSize));
+  const visibleCustomers = filteredCustomers.slice((page - 1) * pageSize, page * pageSize);
+  useEffect(() => { setPage(1); }, [q]);
 
   return (
     <div dir="rtl" className="customers-page">
@@ -49,12 +54,13 @@ export default function CustomersPage() {
         <Button onClick={() => router.push('/dashboard/customers/new')} className="customers-add-button"><Plus className="ml-2 w-4 h-4" /> إضافة عميل جديد</Button>
       </div>
       <div className="customers-summary"><div><UsersRound /><span><strong>{customers.length}</strong> عميل مسجل</span></div><div><MapPin /><span>بحث سريع بالاسم أو الهاتف أو المحافظة</span></div></div>
-      <div className="customers-toolbar"><div className="customers-search-wrap"><span>⌕</span><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ابحث باسم العميل أو الهاتف أو المحافظة..." /></div><span className="customers-result-count">{visibleCustomers.length} نتيجة</span></div>
+      <div className="customers-toolbar"><div className="customers-search-wrap"><span>⌕</span><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ابحث باسم العميل أو الهاتف أو المحافظة..." /></div><span className="customers-result-count">عرض {Math.min(page * pageSize, filteredCustomers.length)} من أصل {filteredCustomers.length}</span></div>
       {error && <p className="customers-error">{error}</p>}
       {visibleCustomers.length === 0 ? <EmptyState title="لا يوجد عملاء بعد" description="أضف بيانات زبائنك لتظهر بسرعة عند إصدار الفواتير." actionLabel="إضافة أول عميل" onAction={() => router.push('/dashboard/customers/new')} /> : <div className="customers-table-shell overflow-x-auto"><Table>
         <TableHeader><TableRow><TableHead className="customer-col-name">الاسم</TableHead><TableHead className="customer-col-phone">رقم الهاتف</TableHead><TableHead className="customer-col-governorate">المحافظة</TableHead><TableHead className="customer-col-channel">نوع الزبون</TableHead><TableHead className="customer-col-balance">الرصيد</TableHead><TableHead className="customer-col-actions">الإجراءات</TableHead></TableRow></TableHeader>
         <TableBody>{visibleCustomers.map((c) => <TableRow key={c.id}><TableCell className="customer-name-cell"><button type="button" className="customer-name-link" onClick={() => router.push(`/dashboard/customers/${c.id}`)}>{c.name}</button></TableCell><TableCell>{c.phone || '—'}</TableCell><TableCell>{c.governorate || '—'}</TableCell><TableCell><span className={`customer-channel-badge ${c.customer_type === 'online' ? 'is-online' : 'is-store'}`}>{c.customer_type === 'online' ? 'أونلاين' : 'زيارة للمحل'}</span></TableCell><TableCell className={(c.balance ?? 0) < 0 ? 'text-red-500' : 'text-emerald-500'}>{(c.balance ?? 0).toLocaleString('ar-IQ')} د.ع</TableCell><TableCell><div className="customer-actions"><Button variant="ghost" size="sm" aria-label={`حذف ${c.name}`} onClick={() => removeCustomer(c.id)}><Trash2 className="w-4 h-4 text-red-500" /></Button></div></TableCell></TableRow>)}</TableBody>
       </Table></div>}
+      {filteredCustomers.length > 0 && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-500"><span>صفحة {page} من {pageCount}</span><div className="flex items-center gap-2"><Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(current => current - 1)}>السابق</Button><Button variant="outline" size="sm" disabled={page >= pageCount} onClick={() => setPage(current => current + 1)}>التالي</Button></div></div>}
     </div>
   );
 }

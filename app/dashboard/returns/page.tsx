@@ -125,6 +125,7 @@ export default function ReturnsPage() {
   };
 
   const undoReturn = async (invoice: ReturnInvoice) => {
+    if (undoing) return;
     setUndoing(invoice.id);
     const { error } = await supabase.rpc('undo_return', { invoice_id_param: invoice.id });
     if (error) showToast(`تعذر استعادة الطلب: ${error.message}`);

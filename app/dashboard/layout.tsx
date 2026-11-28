@@ -7,6 +7,7 @@ import Topbar from "@/components/layout/Topbar";
 import GlobalSoundProvider from "@/components/global-sound-provider";
 import { OrganizationProvider } from '@/components/organization-provider';
 import TrialGuard from '@/components/trial-guard';
+import OfflineBanner from '@/components/ui/OfflineBanner';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const [userRole, setUserRole] = useState<string | null>(null);
@@ -38,6 +39,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <OrganizationProvider>
       <GlobalSoundProvider>
       <div className="dashboard-shell min-h-screen bg-[#F8FAFC] text-[#0F172A]">
+        <OfflineBanner />
         <aside className="sidebar-slot hidden md:flex">
           <Sidebar />
         </aside>

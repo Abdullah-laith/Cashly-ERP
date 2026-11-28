@@ -83,6 +83,7 @@ export default function InventoryPage() {
   };
 
   const saveWarehouse = async () => {
+    if (saving) return;
     if (!warehouseForm.name.trim()) return setMessage({ type: 'error', text: 'اكتب اسم المخزن أولاً' });
     setSaving(true); setMessage(null);
     try {
@@ -105,6 +106,7 @@ export default function InventoryPage() {
   };
 
   const addProduct = async () => {
+    if (saving) return;
     if (!newProduct.name.trim()) return setMessage({ type: 'error', text: 'اكتب اسم المنتج أولاً' });
     const warehouseId = selectedWarehouseId || warehouses.find((warehouse) => warehouse.is_default)?.id || warehouses[0]?.id;
     if (!warehouseId) return setMessage({ type: 'error', text: 'أضف مخزناً أولاً' });
@@ -128,6 +130,7 @@ export default function InventoryPage() {
   };
 
   const doTransfer = async () => {
+    if (saving) return;
     if (!transfer.productId || !transfer.fromWarehouseId || !transfer.toWarehouseId || transfer.quantity <= 0) return setMessage({ type: 'error', text: 'أكمل بيانات التحويل' });
     setSaving(true);
     try {

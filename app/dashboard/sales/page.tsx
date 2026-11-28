@@ -92,6 +92,7 @@ export default function SalesHistoryPage() {
   }, [fetchInvoices]);
 
   const returnInvoice = async (id: string) => {
+    if (returning) return;
     setReturning(true);
     const { error } = await supabase.rpc('return_invoice', {
       invoice_id_param: id,
@@ -138,6 +139,11 @@ export default function SalesHistoryPage() {
                          Boolean(inv.invoice_number?.toLowerCase().includes(searchTerm.toLowerCase()));
     return matchesSearch;
   }), [invoices, searchTerm]);
+  const pageSize = 30;
+  const [page, setPage] = useState(1);
+  const pageCount = Math.max(1, Math.ceil(filteredInvoices.length / pageSize));
+  const paginatedInvoices = filteredInvoices.slice((page - 1) * pageSize, page * pageSize);
+  useEffect(() => { setPage(1); }, [searchTerm, startDateIso, endDateIso]);
 
   const exportToCSV = () => {
     const csvContent = "data:text/csv;charset=utf-8," +
@@ -227,7 +233,7 @@ export default function SalesHistoryPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredInvoices.map((inv) => (
+                {paginatedInvoices.map((inv) => (
                   <TableRow key={inv.id} className={`border-slate-200/80 ${inv.status === 'returned' ? 'border-r-4 border-rose-500 bg-rose-50/60 hover:bg-rose-50' : 'hover:bg-slate-50'}`}>
                     <TableCell className="text-right px-4 py-3.5 text-sm"><span className="block">{formatBaghdadDateTime(inv.created_at).date}</span><span className="mt-1 block text-xs text-slate-500">{formatBaghdadDateTime(inv.created_at).time}</span></TableCell>
                     <TableCell className="text-right px-4 py-3.5 font-medium">{inv.customer_name}</TableCell>
@@ -251,6 +257,7 @@ export default function SalesHistoryPage() {
               </TableBody>
             </Table></div>
           )}
+          {filteredInvoices.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-sm text-slate-500"><span>عرض {Math.min(page * pageSize, filteredInvoices.length)} من أصل {filteredInvoices.length}</span><div className="flex items-center gap-2"><Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(current => current - 1)}>السابق</Button><span>صفحة {page} من {pageCount}</span><Button variant="outline" size="sm" disabled={page >= pageCount} onClick={() => setPage(current => current + 1)}>التالي</Button></div></div>}
         </CardContent>
       </Card>
 

@@ -73,10 +73,10 @@ export default function InvoicingPage() {
 
     const load = async () => {
       const [p, c, w, t, s] = await Promise.all([
-        supabase.from('products').select('*').order('name'),
-        supabase.from('customers').select('*').order('name'),
-        supabase.from('warehouses').select('*').order('name'),
-        supabase.from('treasuries').select('*').order('name'),
+        supabase.from('products').select('id, name, sku, code, category, sell_price, wholesale_price, quantity, min_quantity').order('name'),
+        supabase.from('customers').select('id, name, phone, address, governorate, customer_type, customer_channel, balance').order('name'),
+        supabase.from('warehouses').select('id, name, is_default').order('name'),
+        supabase.from('treasuries').select('id, name').order('name'),
         supabase.from('product_warehouse_stock').select('product_id, warehouse_id, quantity'),
       ]);
       setProducts(p.data || []);
@@ -145,6 +145,7 @@ export default function InvoicingPage() {
   const commitPriceDraft = (id: string, value: string) => { updatePrice(id, value); setPriceDrafts(({ [id]: _removed, ...rest }) => rest); };
 
   const saveCustomer = async () => {
+    if (saving) return;
     if (!customer.name.trim()) return toast.error('اكتب اسم الزبون أولاً');
     const { data, error } = await supabase.from('customers').insert([{ ...customer, customer_type: customerType }]).select().single();
     if (error) return toast.error(`تعذر حفظ الزبون: ${error.message}`);
@@ -157,6 +158,7 @@ export default function InvoicingPage() {
   };
 
   const saveInvoice = async (print = false) => {
+    if (saving) return;
     if (!cart.length) { soundEngine.playError(); return toast.error('أضف مادة واحدة على الأقل'); }
     if (payment === 'credit' && !selectedCustomer && !customer.name.trim()) return toast.error('اختر زبوناً للفاتورة الآجلة');
     setSaving(true);
