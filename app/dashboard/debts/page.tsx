@@ -24,6 +24,7 @@ export default function DebtsPage() {
     const { data } = await supabase
       .from('invoices')
       .select('id, customer_name, customer_phone, remaining_debt')
+      .neq('status', 'returned')
       .gt('remaining_debt', 0);
     if (data) setDebts(data);
   };

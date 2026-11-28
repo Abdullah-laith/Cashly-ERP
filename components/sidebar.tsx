@@ -2,11 +2,11 @@ import { cn } from "@/lib/utils";
 import {
   LayoutDashboard, ShoppingCart, Users, Boxes, Receipt,
   Wallet, UserShield, BarChart3, Settings,
-  LogOut, ChevronDown, X, Crown
+  LogOut, ChevronDown, X, Crown, RotateCcw
 } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useOrganization } from '@/components/organization-provider';
 import { Icon3D } from '@/components/ui/Icon3D';
 
@@ -15,7 +15,8 @@ const menuItems = [
   {
     name: 'المبيعات', icon: Receipt, children: [
       { name: 'إنشاء فاتورة', path: '/dashboard/invoicing' },
-      { name: 'سجل المبيعات', path: '/dashboard/sales' }
+      { name: 'سجل المبيعات', path: '/dashboard/sales' },
+      { name: 'الطلبات الراجعة', path: '/dashboard/returns', icon: RotateCcw }
     ]
   },
   { name: 'العملاء', path: '/dashboard/customers', icon: Users },
@@ -55,6 +56,17 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
   const pathname = usePathname();
   const { organization, trialDaysRemaining } = useOrganization();
   const [openItems, setOpenItems] = useState<string[]>([]);
+  const [returnedCount, setReturnedCount] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    void supabase.auth.getUser().then(async ({ data: { user } }) => {
+      if (!user) return;
+      const { count } = await supabase.from('invoices').select('id', { count: 'exact', head: true }).eq('user_id', user.id).eq('status', 'returned').is('deleted_at', null);
+      if (active) setReturnedCount(count || 0);
+    });
+    return () => { active = false; };
+  }, []);
 
   const toggleAccordion = (name: string) => {
     setOpenItems(prev => prev.includes(name) ? prev.filter(i => i !== name) : [...prev, name]);
@@ -89,8 +101,9 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
                 {openItems.includes(item.name) && (
                   <div className="pl-4 pr-8 py-1 space-y-1">
                     {item.children.map(child => (
-                      <a key={child.path} href={child.path} onClick={onNavigate} className={cn("sidebar-sub-link block px-4 py-2 text-sm", pathname === child.path ? "is-active font-medium" : "")}>
-                        {child.name}
+                      <a key={child.path} href={child.path} onClick={onNavigate} className={cn("sidebar-sub-link flex items-center justify-between gap-2 px-4 py-2 text-sm", pathname === child.path ? "is-active font-medium" : "")}>
+                        <span>{child.name}</span>
+                        {child.path === '/dashboard/returns' && returnedCount > 0 && <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold leading-none text-rose-700">{returnedCount}</span>}
                       </a>
                     ))}
                   </div>

@@ -26,6 +26,7 @@ export default function CashClosingPage() {
     const { data: sales } = await supabase.from('invoices')
       .select('total_amount, remaining_debt')
       .eq('payment_type', 'cash')
+      .neq('status', 'returned')
       .gte('created_at', today);
 
     // 2. المصاريف اليوم

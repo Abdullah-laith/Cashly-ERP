@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Trash2, Search, ChevronLeft, ChevronRight, Download, Eye, FileText, Printer, RotateCcw } from 'lucide-react';
+import { Trash2, Search, Download, FileText, Printer, RotateCcw, PackageCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast-provider';
@@ -15,6 +15,7 @@ import { PeriodNavigator, createPeriodSelection, periodRange, type PeriodSelecti
 import { formatBaghdadDateTime } from '@/lib/date-format';
 import { EmptyState, TableSkeleton } from '@/components/ui/EmptyState';
 import { shareInvoiceViaWhatsApp } from '@/lib/whatsapp-invoice';
+import { soundEngine } from '@/lib/sound-engine';
 
 interface Product {
   name: string;
@@ -40,6 +41,10 @@ interface Invoice {
   shipping_amount?: number | null;
   status?: 'paid' | 'returned' | string | null;
   warehouse_id?: string | null;
+  return_reason?: string | null;
+  return_note?: string | null;
+  returned_at?: string | null;
+  stock_restored?: boolean | null;
 }
 
 export default function SalesHistoryPage() {
@@ -51,6 +56,9 @@ export default function SalesHistoryPage() {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [confirmReturn, setConfirmReturn] = useState<string | null>(null);
   const [returning, setReturning] = useState(false);
+  const [returnReason, setReturnReason] = useState('الزبون لم يرد / مغلق');
+  const [returnNote, setReturnNote] = useState('');
+  const [restoreStock, setRestoreStock] = useState(true);
   const [periodSelection, setPeriodSelection] = useState<PeriodSelection>(() => createPeriodSelection());
 
   useEffect(() => {
@@ -79,12 +87,20 @@ export default function SalesHistoryPage() {
 
   const returnInvoice = async (id: string) => {
     setReturning(true);
-    const { error } = await supabase.rpc('return_invoice', { invoice_id_param: id });
+    const { error } = await supabase.rpc('return_invoice', {
+      invoice_id_param: id,
+      return_reason_param: returnReason,
+      return_note_param: returnNote || null,
+      restore_stock_param: restoreStock,
+    });
     if (error) showToast(`فشل إرجاع الفاتورة: ${error.message}`);
     else {
-      showToast('تم إرجاع الفاتورة إلى المخزن وتحديث الدين');
-      setInvoices(prev => prev.map(invoice => invoice.id === id ? { ...invoice, status: 'returned', remaining_debt: 0 } : invoice));
+      showToast(restoreStock ? 'تم إرجاع الطلب وإعادة الكميات للمخزن' : 'تم تسجيل الطلب الراجع دون إعادة المخزون');
+      soundEngine.playDelete();
+      setInvoices(prev => prev.map(invoice => invoice.id === id ? { ...invoice, status: 'returned', remaining_debt: 0, return_reason: returnReason, return_note: returnNote || null, returned_at: new Date().toISOString(), stock_restored: restoreStock } : invoice));
       setConfirmReturn(null);
+      setReturnNote('');
+      setRestoreStock(true);
     }
     setReturning(false);
   };
@@ -111,9 +127,9 @@ export default function SalesHistoryPage() {
   };
 
   const filteredInvoices = useMemo(() => invoices.filter(inv => {
-    const invDate = new Date(inv.created_at);
-    const matchesSearch = inv.customer_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         Boolean(inv.customer_phone?.includes(searchTerm));
+    const matchesSearch = (inv.customer_name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+                         Boolean(inv.customer_phone?.includes(searchTerm)) ||
+                         Boolean(inv.invoice_number?.toLowerCase().includes(searchTerm.toLowerCase()));
     return matchesSearch;
   }), [invoices, searchTerm]);
 
@@ -146,7 +162,10 @@ export default function SalesHistoryPage() {
       invoiceNumber: invoice.invoice_number || invoice.id.slice(0, 8), createdAt: invoice.created_at,
       customerName: invoice.customer_name || 'عميل نقدي', customerPhone: invoice.customer_phone || undefined,
       customerType: invoice.customer_type || 'in_store', paymentType: invoice.payment_type === 'آجل' ? 'credit' : 'cash',
-      lines: lines.length ? lines : (invoice.items || []).map(item => ({ name: item.name, qty: Number(item.quantity || 0), price: Number(item.price || 0) })),
+      lines: lines.length ? lines : (invoice.items || []).map(item => ({ name: item.name, qty: Number(item.quantity || 0), price: Number(item.quantity ? item.price || 0 : 0) })),
+      returnReason: invoice.status === 'returned' ? invoice.return_reason || 'غير محدد' : undefined,
+      returnNote: invoice.status === 'returned' ? invoice.return_note || undefined : undefined,
+      returnedAt: invoice.status === 'returned' ? invoice.returned_at || undefined : undefined,
       subtotal, discount: invoice.discount_mode === 'percent' && subtotal > 0 ? (discount / subtotal) * 100 : discount,
       discountMode: invoice.discount_mode || 'amount', shipping: Number(invoice.shipping_amount || 0), total: Number(invoice.total_amount || 0), currency: 'IQD',
     };
@@ -203,7 +222,7 @@ export default function SalesHistoryPage() {
               </TableHeader>
               <TableBody>
                 {filteredInvoices.map((inv) => (
-                  <TableRow key={inv.id} className="border-slate-200/80 hover:hover:bg-slate-50">
+                  <TableRow key={inv.id} className={`border-slate-200/80 ${inv.status === 'returned' ? 'border-r-4 border-rose-500 bg-rose-50/60 hover:bg-rose-50' : 'hover:bg-slate-50'}`}>
                     <TableCell className="text-right px-4 py-3.5 text-sm"><span className="block">{formatBaghdadDateTime(inv.created_at).date}</span><span className="mt-1 block text-xs text-slate-500">{formatBaghdadDateTime(inv.created_at).time}</span></TableCell>
                     <TableCell className="text-right px-4 py-3.5 font-medium">{inv.customer_name}</TableCell>
                     <TableCell className="text-right px-4 py-3.5">
@@ -214,11 +233,11 @@ export default function SalesHistoryPage() {
                       </div>
                     </TableCell>
                     <TableCell className="text-right px-4 py-3.5 text-slate-500">{inv.customer_phone || '-'}</TableCell>
-                    <TableCell className={`text-right px-4 py-3.5 font-bold ${inv.status === 'returned' ? 'text-slate-400 line-through' : 'text-[#10B981]'}`}>{Number(inv.total_amount).toLocaleString()} د.ع {inv.status === 'returned' && <Badge className="mr-2 bg-red-50 text-red-700">مرتجع</Badge>}</TableCell>
+                    <TableCell className={`text-right px-4 py-3.5 font-bold ${inv.status === 'returned' ? 'text-rose-600 line-through decoration-rose-300' : 'text-[#10B981]'}`}>{Number(inv.total_amount).toLocaleString()} د.ع {inv.status === 'returned' && <Badge className="mr-2 bg-rose-100 text-rose-700">راجع</Badge>}</TableCell>
                     <TableCell className="text-right px-4 py-3.5"><div className="flex gap-2">
                       <Button variant="ghost" size="sm" onClick={() => printSingleInvoice(inv)} className="text-blue-400" title="طباعة الفاتورة"><Printer className="w-4 h-4" /></Button>
                       <Button variant="ghost" size="sm" onClick={async () => { const lines = await loadInvoiceLines(inv); shareInvoiceViaWhatsApp({ invoiceNumber: inv.invoice_number || inv.id.slice(0, 8), createdAt: inv.created_at, customerName: inv.customer_name || 'عميل نقدي', customerPhone: inv.customer_phone || undefined, customerType: inv.customer_type || 'in_store', paymentType: inv.payment_type === 'آجل' ? 'credit' : 'cash', lines: lines.length ? lines : (inv.items || []).map(item => ({ name: item.name, qty: Number(item.quantity || 0), price: Number(item.price || 0) })), subtotal: Number(inv.subtotal_amount ?? inv.total_amount ?? 0), discount: Number(inv.discount_amount || 0), discountMode: inv.discount_mode || 'amount', shipping: Number(inv.shipping_amount || 0), total: Number(inv.total_amount || 0), currency: 'IQD' }, organization); }} className="border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100" title="إرسال واتساب">إرسال واتساب</Button>
-                      {inv.status !== 'returned' && <Button variant="ghost" size="sm" onClick={() => setConfirmReturn(inv.id)} className="text-rose-600" title="إرجاع الفاتورة"><RotateCcw className="w-4 h-4" /></Button>}
+                      {inv.status !== 'returned' && <Button variant="ghost" size="sm" onClick={() => { setConfirmReturn(inv.id); setReturnReason('الزبون لم يرد / مغلق'); setRestoreStock(true); }} className="gap-1 text-rose-600 hover:bg-rose-50" title="تأشير كـ راجع"><RotateCcw className="w-4 h-4" /> <span className="hidden lg:inline">تأشير كـ راجع</span></Button>}
                       <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(inv.id)} className="text-red-400 hover:text-red-700"><Trash2 className="w-4 h-4" /></Button>
                     </div></TableCell>
                   </TableRow>
@@ -230,11 +249,13 @@ export default function SalesHistoryPage() {
       </Card>
 
       {confirmReturn && (
-        <div className="fixed inset-0 bg-slate-500/20 flex items-center justify-center z-50 p-4">
-          <Card className="bg-white border-slate-200/80 p-6 w-full max-w-md shadow-2xl">
-            <h3 className="font-bold text-lg mb-2">تأكيد إرجاع الفاتورة</h3>
-            <p className="text-slate-500 mb-6">سيُعاد المخزون إلى المخزن الأصلي ويُخصم الدين المرتبط بهذه الفاتورة.</p>
-            <div className="flex gap-3 justify-end"><Button variant="ghost" onClick={() => setConfirmReturn(null)}>إلغاء</Button><Button disabled={returning} className="bg-rose-600 text-white hover:bg-rose-700" onClick={() => void returnInvoice(confirmReturn)}>{returning ? 'جارٍ الإرجاع...' : 'تأكيد الإرجاع'}</Button></div>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4 backdrop-blur-sm">
+          <Card className="w-full max-w-lg border-rose-100 bg-white p-6 shadow-2xl" dir="rtl">
+            <div className="mb-5 flex items-start justify-between gap-3"><div><h3 className="text-lg font-bold text-slate-900">تأشير الطلب كـ راجع</h3><p className="mt-1 text-sm text-slate-500">اختر السبب وحدد طريقة التعامل مع الكميات.</p></div><RotateCcw className="h-6 w-6 text-rose-500" /></div>
+            <div className="grid gap-2 sm:grid-cols-2">{['الزبون لم يرد / مغلق', 'رفض الاستلام', 'تغيير رأي', 'عنوان غير واضح', 'تلف / خطأ بالمنتج'].map(reason => <button key={reason} type="button" onClick={() => { setReturnReason(reason); if (reason === 'تلف / خطأ بالمنتج') setRestoreStock(false); }} className={`rounded-xl border px-3 py-2 text-right text-sm transition ${returnReason === reason ? 'border-rose-400 bg-rose-50 font-bold text-rose-700' : 'border-slate-200 text-slate-600 hover:border-rose-200'}`}>{reason}</button>)}</div>
+            <label className="mt-4 block text-sm font-semibold text-slate-700">ملاحظة اختيارية<textarea value={returnNote} onChange={event => setReturnNote(event.target.value)} rows={3} className="mt-1 w-full rounded-xl border border-slate-200 p-3 text-sm outline-none focus:border-rose-400" placeholder="أضف تفاصيل تساعدك لاحقاً..." /></label>
+            <label className="mt-4 flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-3"><span className="flex items-center gap-2 text-sm font-semibold text-slate-700"><PackageCheck className="h-4 w-4 text-emerald-500" /> إعادة الكميات للمخزن تلقائياً</span><input type="checkbox" checked={restoreStock} onChange={event => setRestoreStock(event.target.checked)} className="h-5 w-5 accent-rose-500" /></label>
+            <div className="mt-6 flex justify-end gap-3"><Button variant="ghost" onClick={() => setConfirmReturn(null)}>إلغاء</Button><Button disabled={returning} className="bg-rose-600 text-white hover:bg-rose-700" onClick={() => void returnInvoice(confirmReturn)}>{returning ? 'جارٍ الحفظ...' : 'تأكيد الإرجاع'}</Button></div>
           </Card>
         </div>
       )}

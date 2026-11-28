@@ -39,7 +39,7 @@ export default function CustomerDetailsPage() {
       setLoading(true);
       const [{ data: customerData, error: customerError }, { data: invoiceData, error: invoiceError }] = await Promise.all([
         supabase.from('customers').select('*').eq('id', params.id).single(),
-        supabase.from('invoices').select('id, invoice_number, total_amount, remaining_debt, payment_type, created_at').eq('customer_id', params.id).is('deleted_at', null).order('created_at', { ascending: false }),
+        supabase.from('invoices').select('id, invoice_number, total_amount, remaining_debt, payment_type, created_at').eq('customer_id', params.id).is('deleted_at', null).neq('status', 'returned').order('created_at', { ascending: false }),
       ]);
       if (customerError || invoiceError) setError(customerError?.message || invoiceError?.message || 'تعذر تحميل بيانات العميل');
       setCustomer(customerData);

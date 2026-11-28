@@ -46,8 +46,9 @@ function periodRange(period: ReportPeriodSelection) {
 export async function getReportsData(period: ReportPeriodSelection): Promise<ReportsData> {
   const range = periodRange(period);
   const invoiceQuery = supabase.from('invoices')
-    .select('id, customer_name, total_amount, remaining_debt, created_at')
-    .is('deleted_at', null);
+    .select('id, customer_name, total_amount, remaining_debt, created_at, status')
+    .is('deleted_at', null)
+    .neq('status', 'returned');
   const purchaseQuery = supabase.from('purchases').select('total_cost, created_at');
   const expenseQuery = supabase.from('expenses').select('amount, created_at');
 
@@ -109,8 +110,9 @@ export async function getReportsData(period: ReportPeriodSelection): Promise<Rep
 
 export async function getSalesSummary(startDate: string, endDate: string) {
   const { data, error } = await supabase.from('invoices')
-    .select('total_amount, created_at, payment_type')
+    .select('total_amount, created_at, payment_type, status')
     .is('deleted_at', null)
+    .neq('status', 'returned')
     .gte('created_at', startDate)
     .lte('created_at', endDate);
   if (error) throw error;

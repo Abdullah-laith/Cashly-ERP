@@ -24,7 +24,7 @@ export default function AccountsPage() {
   }, []);
 
   const fetchData = async () => {
-    const { data: d } = await supabase.from('invoices').select('*').gt('remaining_debt', 0);
+    const { data: d } = await supabase.from('invoices').select('*').neq('status', 'returned').gt('remaining_debt', 0);
     if (d) setDebts(d);
     const { data: e } = await supabase.from('expenses').select('*').order('created_at', { ascending: false });
     if (e) setExpenses(e);

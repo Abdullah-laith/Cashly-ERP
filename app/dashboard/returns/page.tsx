@@ -1,0 +1,150 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { FileText, MessageCircle, PackageCheck, PackageX, Printer, RotateCcw, Search, Undo2 } from 'lucide-react';
+import { supabase } from '@/lib/supabase';
+import { Card, CardContent } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { Icon3D } from '@/components/ui/Icon3D';
+import { EmptyState, TableSkeleton } from '@/components/ui/EmptyState';
+import { PeriodNavigator, createPeriodSelection, periodRange, type PeriodSelection } from '@/components/ui/PeriodNavigator';
+import { formatBaghdadDateTime } from '@/lib/date-format';
+import { printInvoicePDF, printReportPDF, type InvoiceData } from '@/lib/print-engine';
+import { shareInvoiceViaWhatsApp } from '@/lib/whatsapp-invoice';
+import { soundEngine } from '@/lib/sound-engine';
+import { useOrganization } from '@/components/organization-provider';
+import { useToast } from '@/components/ui/toast-provider';
+
+type ReturnInvoice = {
+  id: string;
+  invoice_number?: string | null;
+  customer_name?: string | null;
+  customer_phone?: string | null;
+  customer_type?: 'online' | 'in_store' | null;
+  payment_type?: string | null;
+  total_amount: number | string;
+  subtotal_amount?: number | string | null;
+  discount_amount?: number | string | null;
+  discount_mode?: 'amount' | 'percent' | null;
+  shipping_amount?: number | string | null;
+  remaining_debt?: number | string | null;
+  return_previous_debt?: number | string | null;
+  return_reason?: string | null;
+  return_note?: string | null;
+  returned_at?: string | null;
+  created_at: string;
+  warehouse_id?: string | null;
+  stock_restored?: boolean | null;
+  items?: Array<{ name: string; quantity: number; price?: number }>;
+};
+
+type Line = { name: string; qty: number; price: number };
+const money = (value: number) => `${Math.round(value).toLocaleString('ar-IQ')} د.ع`;
+const customerTypeLabel = (type?: string | null) => type === 'online' ? 'أونلاين' : 'زيارة للمحل';
+
+export default function ReturnsPage() {
+  const { organization } = useOrganization();
+  const { showToast } = useToast();
+  const [periodSelection, setPeriodSelection] = useState<PeriodSelection>(() => createPeriodSelection());
+  const [invoices, setInvoices] = useState<ReturnInvoice[]>([]);
+  const [totalPeriodInvoices, setTotalPeriodInvoices] = useState(0);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [customerFilter, setCustomerFilter] = useState<'all' | 'online' | 'in_store'>('all');
+  const [loading, setLoading] = useState(true);
+  const [undoing, setUndoing] = useState<string | null>(null);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    const range = periodRange(periodSelection);
+    let returnedQuery = supabase.from('invoices').select('*').eq('status', 'returned').is('deleted_at', null).order('returned_at', { ascending: false });
+    let totalQuery = supabase.from('invoices').select('id', { count: 'exact', head: true }).is('deleted_at', null).neq('status', 'returned');
+    if (range) {
+      returnedQuery = returnedQuery.gte('returned_at', range.start.toISOString()).lte('returned_at', range.end.toISOString());
+      totalQuery = totalQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString());
+    }
+    const [{ data, error }, { count }] = await Promise.all([returnedQuery, totalQuery]);
+    if (error) showToast(`تعذر تحميل الطلبات الراجعة: ${error.message}`);
+    const rows = (data || []) as ReturnInvoice[];
+    if (rows.length) {
+      const { data: items } = await supabase.from('invoice_items').select('invoice_id, product_id, quantity, price, products(name)').in('invoice_id', rows.map(row => row.id));
+      const grouped = new Map<string, ReturnInvoice['items']>();
+      for (const item of (items || []) as any[]) {
+        const product = Array.isArray(item.products) ? item.products[0] : item.products;
+        const current = grouped.get(item.invoice_id) || [];
+        current.push({ name: product?.name || 'مبيعات عامة', quantity: Number(item.quantity || 0), price: Number(item.price || 0) });
+        grouped.set(item.invoice_id, current);
+      }
+      for (const row of rows) row.items = grouped.get(row.id) || [];
+    }
+    setInvoices(rows);
+    setTotalPeriodInvoices(count || 0);
+    setLoading(false);
+  }, [periodSelection, showToast]);
+
+  useEffect(() => { void loadData(); }, [loadData]);
+
+  const visibleInvoices = useMemo(() => invoices.filter(invoice => {
+    const haystack = `${invoice.invoice_number || ''} ${invoice.customer_name || ''} ${invoice.customer_phone || ''}`.toLowerCase();
+    return haystack.includes(searchTerm.toLowerCase()) && (customerFilter === 'all' || (invoice.customer_type || 'in_store') === customerFilter);
+  }), [customerFilter, invoices, searchTerm]);
+
+  const totalReturned = visibleInvoices.reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
+  const reason = visibleInvoices.reduce((best, invoice) => {
+    const key = invoice.return_reason || 'غير محدد';
+    best[key] = (best[key] || 0) + 1;
+    return best;
+  }, {} as Record<string, number>);
+  const topReason = Object.entries(reason).sort((a, b) => b[1] - a[1])[0]?.[0] || '—';
+  const returnRate = (totalPeriodInvoices + invoices.length) ? (invoices.length / (totalPeriodInvoices + invoices.length)) * 100 : 0;
+
+  const loadLines = async (invoice: ReturnInvoice): Promise<Line[]> => {
+    if (invoice.items?.length) return invoice.items.map(item => ({ name: item.name, qty: item.quantity, price: Number(item.price || 0) }));
+    const { data } = await supabase.from('invoice_items').select('quantity, price, products(name)').eq('invoice_id', invoice.id);
+    return ((data || []) as any[]).map(item => ({ name: Array.isArray(item.products) ? item.products[0]?.name || 'مبيعات عامة' : item.products?.name || 'مبيعات عامة', qty: Number(item.quantity || 0), price: Number(item.price || 0) }));
+  };
+
+  const printInvoice = async (invoice: ReturnInvoice) => {
+    const lines = await loadLines(invoice);
+    const data: InvoiceData = {
+      invoiceNumber: invoice.invoice_number || invoice.id.slice(0, 8), createdAt: invoice.created_at,
+      customerName: invoice.customer_name || 'عميل نقدي', customerPhone: invoice.customer_phone || undefined,
+      customerType: invoice.customer_type || 'in_store', paymentType: invoice.payment_type === 'آجل' || invoice.payment_type === 'credit' ? 'credit' : 'cash',
+      lines, subtotal: Number(invoice.subtotal_amount ?? invoice.total_amount ?? 0), discount: Number(invoice.discount_amount || 0), discountMode: invoice.discount_mode || 'amount', shipping: Number(invoice.shipping_amount || 0), total: Number(invoice.total_amount || 0), currency: 'IQD',
+      returnReason: invoice.return_reason || 'غير محدد', returnNote: invoice.return_note || undefined, returnedAt: invoice.returned_at || undefined,
+    };
+    soundEngine.playPrint();
+    await printInvoicePDF(data, organization);
+  };
+
+  const undoReturn = async (invoice: ReturnInvoice) => {
+    setUndoing(invoice.id);
+    const { error } = await supabase.rpc('undo_return', { invoice_id_param: invoice.id });
+    if (error) showToast(`تعذر استعادة الطلب: ${error.message}`);
+    else { soundEngine.playSave(); showToast('تمت استعادة الفاتورة كمباعة'); setInvoices(prev => prev.filter(row => row.id !== invoice.id)); }
+    setUndoing(null);
+  };
+
+  const printReport = async () => {
+    await printReportPDF({
+      title: 'تقرير الطلبات الراجعة', period: periodSelection.mode === 'all' ? 'كل الفترات' : 'الفترة المحددة', organization,
+      summary: [['عدد الطلبات الراجعة', invoices.length], ['إجمالي قيمة الراجع', money(totalReturned)], ['نسبة الراجع', `${returnRate.toFixed(1)}%`], ['أكثر سبب تكراراً', topReason]].map(([label, value]) => ({ label: String(label), value: String(value) })),
+      columns: [{ label: 'الفاتورة', key: 'invoice' }, { label: 'العميل', key: 'customer' }, { label: 'السبب', key: 'reason' }, { label: 'المبلغ', key: 'total', align: 'left' }],
+      rows: visibleInvoices.map(invoice => ({ invoice: invoice.invoice_number || invoice.id.slice(0, 8), customer: invoice.customer_name || '-', reason: invoice.return_reason || 'غير محدد', total: money(Number(invoice.total_amount || 0)) })),
+      totalLabel: 'إجمالي قيمة الراجع', totalValue: money(totalReturned),
+    });
+  };
+
+  return <div dir="rtl" className="min-h-screen space-y-6 bg-[#F3F5F9] p-4 text-slate-900 sm:p-8">
+    <div className="flex flex-wrap items-start justify-between gap-4"><div className="flex items-center gap-3"><Icon3D icon={RotateCcw} tone="rose" size="lg" /><div><h1 className="text-2xl font-bold">الطلبات الراجعة</h1><p className="mt-1 text-sm text-slate-500">تابع الطلبات التي لم يستلمها الزبون أو تم إرجاعها.</p></div></div><Button variant="outline" onClick={() => void printReport()}><FileText className="ml-2 h-4 w-4" /> طباعة تقرير الراجع PDF</Button></div>
+    <PeriodNavigator value={periodSelection} onChange={setPeriodSelection} />
+    <div className="flex flex-wrap items-center gap-3"><div className="relative min-w-64 flex-1"><Search className="absolute right-3 top-3 h-4 w-4 text-slate-400" /><Input value={searchTerm} onChange={event => setSearchTerm(event.target.value)} placeholder="بحث بالاسم أو الهاتف أو رقم الفاتورة" className="bg-white pr-10" /></div><div className="flex rounded-xl border border-slate-200 bg-white p-1">{([['all', 'الكل'], ['online', 'أونلاين'], ['in_store', 'زيارة للمحل']] as const).map(([value, label]) => <button key={value} type="button" onClick={() => setCustomerFilter(value)} className={`rounded-lg px-3 py-2 text-sm font-semibold ${customerFilter === value ? 'bg-orange-500 text-white' : 'text-slate-600 hover:bg-orange-50'}`}>{label}</button>)}</div></div>
+    <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"><SummaryCard title="عدد الطلبات الراجعة" value={invoices.length.toLocaleString('ar-IQ')} note="في الفترة المحددة" icon={RotateCcw} tone="rose" /><SummaryCard title="إجمالي قيمة الراجع" value={money(totalReturned)} note="قيمة الفواتير الراجعة" icon={PackageX} tone="amber" /><SummaryCard title="نسبة الراجع" value={`${returnRate.toFixed(1)}%`} note="من إجمالي فواتير الفترة" icon={FileText} tone="violet" /><SummaryCard title="أكثر سبب تكراراً" value={topReason} note="السبب الأكثر ظهوراً" icon={PackageCheck} tone="blue" /></section>
+    <Card className="overflow-hidden border border-slate-200/80 bg-white shadow-xl"><CardContent className="p-0">{loading ? <TableSkeleton columns={7} /> : !visibleInvoices.length ? <EmptyState title="ممتاز! لا توجد طلبات راجعة في هذه الفترة" description="ستظهر الطلبات الراجعة هنا عند تسجيلها." icon={PackageCheck} /> : <div className="overflow-x-auto"><table className="min-w-[1080px] w-full text-sm"><thead><tr className="border-b border-slate-200 bg-slate-50 text-right text-slate-500"><th className="px-4 py-3">الفاتورة / وقت الإرجاع</th><th className="px-4 py-3">الزبون</th><th className="px-4 py-3">المنتجات</th><th className="px-4 py-3">السبب</th><th className="px-4 py-3">حالة المخزون</th><th className="px-4 py-3">المبلغ</th><th className="px-4 py-3">إجراءات</th></tr></thead><tbody>{visibleInvoices.map(invoice => <tr key={invoice.id} className="border-r-4 border-rose-500 border-b border-slate-100 bg-rose-50/40 align-top hover:bg-rose-50"><td className="px-4 py-4 font-semibold">{invoice.invoice_number || invoice.id.slice(0, 8)}<span className="mt-1 block text-xs font-normal text-slate-500">{formatBaghdadDateTime(invoice.returned_at || invoice.created_at).date} · {formatBaghdadDateTime(invoice.returned_at || invoice.created_at).time}</span></td><td className="px-4 py-4"><strong>{invoice.customer_name || 'عميل نقدي'}</strong><span className="mt-1 block text-xs text-slate-500">{invoice.customer_phone || '—'} · {customerTypeLabel(invoice.customer_type)}</span></td><td className="max-w-64 px-4 py-4"><div className="flex flex-wrap gap-1">{invoice.items?.length ? invoice.items.map((item, index) => <Badge key={`${item.name}-${index}`} variant="secondary" className="text-xs">{item.name} ×{item.quantity}</Badge>) : <span className="text-xs text-slate-500">مبيعات عامة</span>}</div></td><td className="px-4 py-4"><Badge className="bg-rose-100 text-rose-700">{invoice.return_reason || 'غير محدد'}</Badge>{invoice.return_note && <p className="mt-2 max-w-40 text-xs text-slate-500">{invoice.return_note}</p>}</td><td className="px-4 py-4">{invoice.stock_restored ? <Badge className="bg-emerald-100 text-emerald-700"><PackageCheck className="ml-1 h-3 w-3" /> أُعيد للمخزن</Badge> : <Badge className="bg-slate-100 text-slate-600"><PackageX className="ml-1 h-3 w-3" /> لم يُعد</Badge>}</td><td className="px-4 py-4 font-bold text-rose-600">{money(Number(invoice.total_amount || 0))}</td><td className="px-4 py-4"><div className="flex flex-wrap gap-1"><Button size="sm" variant="outline" disabled={undoing === invoice.id} onClick={() => void undoReturn(invoice)} title="استعادة كمباع" className="gap-1 text-emerald-700"><Undo2 className="h-4 w-4" /> استعادة</Button><Button size="sm" variant="outline" onClick={async () => { const lines = await loadLines(invoice); shareInvoiceViaWhatsApp({ invoiceNumber: invoice.invoice_number || invoice.id.slice(0, 8), createdAt: invoice.created_at, customerName: invoice.customer_name || 'عميل نقدي', customerPhone: invoice.customer_phone || undefined, customerType: invoice.customer_type || 'in_store', paymentType: invoice.payment_type === 'آجل' || invoice.payment_type === 'credit' ? 'credit' : 'cash', lines, subtotal: Number(invoice.subtotal_amount ?? invoice.total_amount ?? 0), discount: Number(invoice.discount_amount || 0), discountMode: invoice.discount_mode || 'amount', shipping: Number(invoice.shipping_amount || 0), total: Number(invoice.total_amount || 0), currency: 'IQD' }, organization); }} className="gap-1 text-emerald-700"><MessageCircle className="h-4 w-4" /> واتساب</Button><Button size="sm" variant="outline" onClick={() => void printInvoice(invoice)} title="طباعة PDF" className="gap-1 text-blue-700"><Printer className="h-4 w-4" /> PDF</Button></div></td></tr>)}</tbody></table></div>}</CardContent></Card>
+  </div>;
+}
+
+function SummaryCard({ title, value, note, icon, tone }: { title: string; value: string; note: string; icon: any; tone: 'rose' | 'amber' | 'violet' | 'blue' }) {
+  return <Card className="card-3d border border-slate-200/80 bg-white shadow-lg"><CardContent className="flex items-start justify-between gap-3 p-4"><div className="min-w-0"><p className="text-sm text-slate-500">{title}</p><p className="mt-2 truncate text-xl font-bold text-slate-900">{value}</p><p className="mt-1 truncate text-xs text-slate-500">{note}</p></div><Icon3D icon={icon} tone={tone} /></CardContent></Card>;
+}

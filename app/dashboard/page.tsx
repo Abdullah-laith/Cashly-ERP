@@ -90,14 +90,14 @@ export default function DashboardPage() {
   const fetchDashboard = useCallback(async () => {
     setLoading(true);
     const range = periodRange(periodSelection);
-    const invoiceQuery = supabase.from('invoices').select('id,invoice_number,customer_name,total_amount,remaining_debt,payment_type,status,created_at').is('deleted_at', null).order('created_at', { ascending: false });
+    const invoiceQuery = supabase.from('invoices').select('id,invoice_number,customer_name,total_amount,remaining_debt,payment_type,status,created_at').is('deleted_at', null).neq('status', 'returned').order('created_at', { ascending: false });
     const purchasesQuery = supabase.from('purchases').select('total_cost');
     const expensesQuery = supabase.from('expenses').select('amount');
     const [invoiceResult, purchasesResult, expensesResult, debtsResult] = await Promise.all([
       range ? invoiceQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : invoiceQuery,
       range ? purchasesQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : purchasesQuery,
       range ? expensesQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : expensesQuery,
-      supabase.from('invoices').select('remaining_debt').is('deleted_at', null).gt('remaining_debt', 0),
+      supabase.from('invoices').select('remaining_debt').is('deleted_at', null).neq('status', 'returned').gt('remaining_debt', 0),
     ]);
     setInvoices((invoiceResult.data || []).filter(invoice => invoice.status !== 'returned'));
     const sum = (rows: Record<string, unknown>[] | null, field: string) => (rows || []).reduce((total, row) => total + Number(row[field] || 0), 0);

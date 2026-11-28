@@ -25,7 +25,7 @@ export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
         list.push({ id: 'p' + p.id, kind: 'stock', href: '/dashboard/inventory', text: `مخزون منخفض: ${p.name} (${p.quantity} متبقي)` });
       }
     }
-    const { data: debts } = await supabase.from('invoices').select('remaining_debt').is('deleted_at', null).gt('remaining_debt', 0);
+    const { data: debts } = await supabase.from('invoices').select('remaining_debt').is('deleted_at', null).neq('status', 'returned').gt('remaining_debt', 0);
     if (debts && debts.length) {
       const total = debts.reduce((a, d) => a + Number(d.remaining_debt), 0);
       list.push({ id: 'debts', kind: 'debt', href: '/dashboard/debts', text: `${debts.length} فاتورة غير مسددة بإجمالي ${total.toLocaleString()} د.ع` });
