@@ -19,7 +19,7 @@ export default function POSPage() {
   const [discountMode, setDiscountMode] = useState<'amount' | 'percent'>('amount');
 
   useEffect(() => {
-    supabase.from('products').select('*').then(({ data }) => setProducts(data || []));
+    supabase.from('products').select('*').is('deleted_at', null).then(({ data }) => setProducts(data || []));
   }, []);
 
   const availableQuantity = (product: any) => Number(product.quantity ?? 0);

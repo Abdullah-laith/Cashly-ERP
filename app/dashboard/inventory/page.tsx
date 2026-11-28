@@ -44,7 +44,7 @@ export default function InventoryPage() {
 
   const load = async () => {
     const [{ data: productData, error: productError }, { data: stockData, error: stockError }] = await Promise.all([
-      supabase.from('products').select('id, name, sell_price, cost_price, quantity, code').order('name'),
+      supabase.from('products').select('id, name, sell_price, cost_price, quantity, code').is('deleted_at', null).order('name'),
       supabase.from('product_warehouse_stock').select('product_id, warehouse_id, quantity, avg_cost'),
     ]);
     let { data: warehouseData, error: warehouseError } = await supabase.from('warehouses').select('id, name, location, notes, is_default').order('name');

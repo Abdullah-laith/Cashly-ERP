@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Plus, Pencil, Trash2, X } from 'lucide-react';
 import { soundEngine } from '@/lib/sound-engine';
+import { logAuditEvent } from '@/lib/audit';
+import { useUndoToast } from '@/components/ui/UndoToastProvider';
 
 type Product = { id: string; name: string; serial_number: string | null; sell_price: number | null; quantity: number | null; cost_price: number | null };
 type Warehouse = { id: string; name: string; is_default: boolean };
@@ -25,10 +27,11 @@ export default function ProductsPage() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [page, setPage] = useState(1);
+  const { showUndo } = useUndoToast();
 
   const load = async () => {
     const [{ data, error }, { data: warehouseData, error: warehouseError }, { data: stockData, error: stockError }] = await Promise.all([
-      supabase.from('products').select('id, name, serial_number, sell_price, cost_price, quantity').order('created_at', { ascending: false }),
+      supabase.from('products').select('id, name, serial_number, sell_price, cost_price, quantity').is('deleted_at', null).order('created_at', { ascending: false }),
       supabase.from('warehouses').select('id, name, is_default').order('name'),
       supabase.from('product_warehouse_stock').select('product_id, warehouse_id, quantity'),
     ]);
@@ -81,11 +84,19 @@ export default function ProductsPage() {
 
   const remove = async (id: string) => {
     if (!window.confirm('هل أنت متأكد من حذف المنتج؟')) return;
-    const { error } = await supabase.from('products').delete().eq('id', id);
+    const { error } = await supabase.from('products').update({ deleted_at: new Date().toISOString() }).eq('id', id).is('deleted_at', null);
     if (error) { soundEngine.playError(); setMessage({ type: 'error', text: error.message }); return; }
     soundEngine.playDelete();
     setProducts((current) => current.filter((product) => product.id !== id));
-    setMessage({ type: 'success', text: 'تم حذف المنتج' });
+    void logAuditEvent({ action: 'delete_product', entityType: 'product', entityId: id });
+    const product = products.find(item => item.id === id);
+    showUndo(`تم نقل المنتج ${product?.name || ''} إلى سلة المحذوفات`, async () => {
+      const { error: restoreError } = await supabase.from('products').update({ deleted_at: null, deleted_by: null }).eq('id', id);
+      if (restoreError) { setMessage({ type: 'error', text: restoreError.message }); return; }
+      void logAuditEvent({ action: 'restore_deleted', entityType: 'product', entityId: id });
+      await load(); soundEngine.playSave();
+    });
+    setMessage({ type: 'success', text: 'تم نقل المنتج إلى سلة المحذوفات' });
   };
 
   return (

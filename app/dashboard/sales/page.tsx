@@ -4,7 +4,7 @@ import { useCallback, useState, useEffect, useMemo } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Trash2, Search, Download, FileText, Printer, RotateCcw, PackageCheck } from 'lucide-react';
+import { Trash2, Search, Download, FileText, Printer, RotateCcw, PackageCheck, Pencil, Plus, Minus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast-provider';
@@ -19,10 +19,13 @@ import { soundEngine } from '@/lib/sound-engine';
 import { exportToCSV } from '@/lib/export-csv';
 import { logAuditEvent } from '@/lib/audit';
 import { useUserRole, canDeleteSales } from '@/lib/permissions';
+import { useUndoToast } from '@/components/ui/UndoToastProvider';
 
 interface Product {
+  productId?: string;
   name: string;
   quantity: number;
+  qty?: number;
   price?: number;
 }
 
@@ -62,9 +65,14 @@ export default function SalesHistoryPage() {
   const [returnReason, setReturnReason] = useState('الزبون لم يرد / مغلق');
   const [returnNote, setReturnNote] = useState('');
   const [restoreStock, setRestoreStock] = useState(true);
+  const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
+  const [editItems, setEditItems] = useState<Product[]>([]);
+  const [editForm, setEditForm] = useState({ customer_name: '', customer_phone: '', customer_type: 'in_store', notes: '', subtotal_amount: '0', discount_amount: '0', discount_mode: 'amount', shipping_amount: '0', payment_type: 'cash' });
+  const [savingEdit, setSavingEdit] = useState(false);
   const [periodSelection, setPeriodSelection] = useState<PeriodSelection>(() => createPeriodSelection());
   const { role } = useUserRole();
   const canDelete = canDeleteSales(role);
+  const { showUndo } = useUndoToast();
 
   useEffect(() => {
     const q0 = new URLSearchParams(window.location.search).get('q');
@@ -122,8 +130,7 @@ export default function SalesHistoryPage() {
 
   const deleteInvoice = async (id: string) => {
     try {
-      const response = await supabase
-        .rpc('delete_invoice_with_items', { invoice_id_param: id });
+      const response = await supabase.rpc('soft_delete_invoice_atomic', { p_invoice_id: id });
 
       if (response.error) {
         showToast(`فشل الحذف: ${response.error.message}`);
@@ -131,10 +138,15 @@ export default function SalesHistoryPage() {
         showToast('لم يتم الحذف: لا توجد صلاحية أو الفاتورة محذوفة مسبقاً');
       } else {
         void logAuditEvent({ action: 'delete_invoice', entityType: 'invoice', entityId: id, details: { result: 'deleted' } });
-        showToast('تم حذف الفاتورة');
+        const deleted = invoices.find(invoice => invoice.id === id);
+        showToast('تم نقل الفاتورة إلى سلة المحذوفات');
         setInvoices(prev => prev.filter(inv => inv.id !== id));
-        // تحديث إضافي من القاعدة للتأكد
-        await fetchInvoices();
+        showUndo(`تم نقل الفاتورة ${deleted?.invoice_number || id.slice(0, 8)} إلى سلة المحذوفات`, async () => {
+          const { error } = await supabase.rpc('restore_invoice_atomic', { p_invoice_id: id });
+          if (error) { showToast(`فشل التراجع: ${error.message}`); return; }
+          await logAuditEvent({ action: 'restore_deleted', entityType: 'invoice', entityId: id });
+          await fetchInvoices();
+        });
         setConfirmDelete(null);
       }
     } catch (err: any) {
@@ -163,8 +175,25 @@ export default function SalesHistoryPage() {
     const { data } = await supabase.from('invoice_items').select('product_id, quantity, price, products(name)').eq('invoice_id', invoice.id);
     return (data || []).map((item: any) => {
       const product = Array.isArray(item.products) ? item.products[0] : item.products;
-      return { name: product?.name || 'مبيعات عامة', qty: Number(item.quantity || 0), price: Number(item.price || 0) };
+      return { productId: item.product_id, name: product?.name || 'مبيعات عامة', quantity: Number(item.quantity || 0), qty: Number(item.quantity || 0), price: Number(item.price || 0) };
     });
+  };
+
+  const openEdit = async (invoice: Invoice) => {
+    const { data } = await supabase.from('invoice_items').select('product_id, quantity, price, products(name)').eq('invoice_id', invoice.id);
+    const items = (data || []).map((item: any) => ({ productId: item.product_id, name: Array.isArray(item.products) ? item.products[0]?.name || 'مبيعات عامة' : item.products?.name || 'مبيعات عامة', quantity: Number(item.quantity || 0), price: Number(item.price || 0) }));
+    setEditingInvoice(invoice); setEditItems(items); setEditForm({ customer_name: invoice.customer_name || '', customer_phone: invoice.customer_phone || '', customer_type: invoice.customer_type || 'in_store', notes: '', subtotal_amount: String(invoice.subtotal_amount ?? invoice.total_amount ?? 0), discount_amount: String(invoice.discount_amount || 0), discount_mode: invoice.discount_mode || 'amount', shipping_amount: String(invoice.shipping_amount || 0), payment_type: invoice.payment_type === 'آجل' ? 'credit' : 'cash' });
+  };
+
+  const saveEdit = async () => {
+    if (!editingInvoice || savingEdit || editItems.some(item => !item.productId || item.quantity <= 0)) return;
+    setSavingEdit(true);
+    const payload = { ...editForm, subtotal_amount: Number(editForm.subtotal_amount) || 0, discount_amount: Number(editForm.discount_amount) || 0, shipping_amount: Number(editForm.shipping_amount) || 0, items: editItems.map(item => ({ product_id: item.productId, quantity: item.quantity, price: item.price })) };
+    const { data, error } = await supabase.rpc('edit_invoice_atomic', { p_invoice_id: editingInvoice.id, p_payload: payload });
+    if (error) { showToast(`فشل تعديل الفاتورة: ${error.message}`); soundEngine.playError(); setSavingEdit(false); return; }
+    void logAuditEvent({ action: 'edit_invoice', entityType: 'invoice', entityId: editingInvoice.id, details: { payload } });
+    setInvoices(current => current.map(invoice => invoice.id === editingInvoice.id ? { ...invoice, ...(data as Partial<Invoice>), payment_type: payload.payment_type === 'credit' ? 'آجل' : 'نقدي' } : invoice));
+    setEditingInvoice(null); setSavingEdit(false); soundEngine.playSave(); showToast('تم تعديل الفاتورة بنجاح');
   };
 
   const printSingleInvoice = async (invoice: Invoice) => {
@@ -250,6 +279,7 @@ export default function SalesHistoryPage() {
                     <TableCell className="text-right px-4 py-3.5"><div className="flex gap-2">
                       <Button variant="ghost" size="sm" onClick={() => printSingleInvoice(inv)} className="text-blue-400" title="طباعة الفاتورة"><Printer className="w-4 h-4" /></Button>
                       <Button variant="ghost" size="sm" onClick={async () => { const lines = await loadInvoiceLines(inv); shareInvoiceViaWhatsApp({ invoiceNumber: inv.invoice_number || inv.id.slice(0, 8), createdAt: inv.created_at, customerName: inv.customer_name || 'عميل نقدي', customerPhone: inv.customer_phone || undefined, customerType: inv.customer_type || 'in_store', paymentType: inv.payment_type === 'آجل' ? 'credit' : 'cash', lines: lines.length ? lines : (inv.items || []).map(item => ({ name: item.name, qty: Number(item.quantity || 0), price: Number(item.price || 0) })), subtotal: Number(inv.subtotal_amount ?? inv.total_amount ?? 0), discount: Number(inv.discount_amount || 0), discountMode: inv.discount_mode || 'amount', shipping: Number(inv.shipping_amount || 0), total: Number(inv.total_amount || 0), currency: 'IQD' }, organization); }} className="border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100" title="إرسال واتساب">إرسال واتساب</Button>
+                      {canDelete && inv.status !== 'returned' && <Button variant="ghost" size="sm" onClick={() => void openEdit(inv)} className="text-orange-600 hover:bg-orange-50" title="تعديل الفاتورة"><Pencil className="w-4 h-4" /></Button>}
                       {canDelete && inv.status !== 'returned' && <Button variant="ghost" size="sm" onClick={() => { setConfirmReturn(inv.id); setReturnReason('الزبون لم يرد / مغلق'); setRestoreStock(true); }} className="gap-1 text-rose-600 hover:bg-rose-50" title="تأشير كـ راجع"><RotateCcw className="w-4 h-4" /> <span className="hidden lg:inline">تأشير كـ راجع</span></Button>}
                       {canDelete && <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(inv.id)} className="text-red-400 hover:text-red-700"><Trash2 className="w-4 h-4" /></Button>}
                     </div></TableCell>
@@ -261,6 +291,8 @@ export default function SalesHistoryPage() {
           {filteredInvoices.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-sm text-slate-500"><span>عرض {Math.min(page * pageSize, filteredInvoices.length)} من أصل {filteredInvoices.length}</span><div className="flex items-center gap-2"><Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(current => current - 1)}>السابق</Button><span>صفحة {page} من {pageCount}</span><Button variant="outline" size="sm" disabled={page >= pageCount} onClick={() => setPage(current => current + 1)}>التالي</Button></div></div>}
         </CardContent>
       </Card>
+
+      {editingInvoice && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4 backdrop-blur-sm"><Card className="max-h-[90vh] w-full max-w-3xl overflow-y-auto bg-white p-6" dir="rtl"><div className="flex items-center justify-between"><h3 className="text-lg font-bold">تعديل الفاتورة {editingInvoice.invoice_number || ''}</h3><Button variant="ghost" onClick={() => setEditingInvoice(null)}>إلغاء</Button></div><div className="mt-4 grid gap-3 md:grid-cols-2"><Input value={editForm.customer_name} onChange={e => setEditForm({ ...editForm, customer_name: e.target.value })} placeholder="اسم الزبون" /><Input value={editForm.customer_phone} onChange={e => setEditForm({ ...editForm, customer_phone: e.target.value })} placeholder="رقم الهاتف" /><select className="h-9 rounded-xl border border-slate-200 px-3" value={editForm.customer_type} onChange={e => setEditForm({ ...editForm, customer_type: e.target.value })}><option value="in_store">زيارة للمحل</option><option value="online">أونلاين</option></select><select className="h-9 rounded-xl border border-slate-200 px-3" value={editForm.payment_type} onChange={e => setEditForm({ ...editForm, payment_type: e.target.value })}><option value="cash">نقدي</option><option value="credit">آجل</option></select></div><div className="mt-5 space-y-2"><p className="font-semibold">الأصناف</p>{editItems.map((item, index) => <div key={`${item.productId}-${index}`} className="flex items-center gap-2 rounded-xl bg-slate-50 p-2"><span className="min-w-0 flex-1 truncate">{item.name}</span><Button type="button" variant="outline" size="icon" onClick={() => setEditItems(items => items.map((current, i) => i === index ? { ...current, quantity: current.quantity - 1 } : current).filter(current => current.quantity > 0))}><Minus className="h-4 w-4" /></Button><span className="w-10 text-center">{item.quantity}</span><Button type="button" variant="outline" size="icon" onClick={() => setEditItems(items => items.map((current, i) => i === index ? { ...current, quantity: current.quantity + 1 } : current))}><Plus className="h-4 w-4" /></Button><span className="w-28 text-left">{(item.quantity * Number(item.price || 0)).toLocaleString()} د.ع</span></div>)}</div><div className="mt-5 grid gap-3 md:grid-cols-3"><Input type="number" value={editForm.subtotal_amount} onChange={e => setEditForm({ ...editForm, subtotal_amount: e.target.value })} placeholder="المجموع الفرعي" /><Input type="number" value={editForm.discount_amount} onChange={e => setEditForm({ ...editForm, discount_amount: e.target.value })} placeholder="الخصم" /><select className="h-9 rounded-xl border border-slate-200 px-3" value={editForm.discount_mode} onChange={e => setEditForm({ ...editForm, discount_mode: e.target.value })}><option value="amount">الخصم بالدينار</option><option value="percent">الخصم بالنسبة</option></select><Input type="number" value={editForm.shipping_amount} onChange={e => setEditForm({ ...editForm, shipping_amount: e.target.value })} placeholder="أجور التوصيل" /></div><textarea className="mt-3 w-full rounded-xl border border-slate-200 p-3" value={editForm.notes} onChange={e => setEditForm({ ...editForm, notes: e.target.value })} placeholder="ملاحظات" /><div className="mt-5 flex justify-end"><Button disabled={savingEdit} onClick={() => void saveEdit()} className="bg-orange-500 text-white hover:bg-orange-600">{savingEdit ? 'جارٍ الحفظ...' : 'حفظ التعديل'}</Button></div></Card></div>}
 
       {confirmReturn && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4 backdrop-blur-sm">

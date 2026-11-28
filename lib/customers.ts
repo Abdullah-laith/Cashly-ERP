@@ -15,7 +15,7 @@ export type Customer = {
 export type CustomerInput = Pick<Customer, 'name' | 'phone' | 'address' | 'governorate' | 'customer_type'>;
 
 export async function getCustomers(): Promise<Customer[]> {
-  const { data, error } = await supabase.from('customers').select('id, name, phone, address, governorate, customer_type, customer_channel, balance, created_at').order('created_at', { ascending: false });
+  const { data, error } = await supabase.from('customers').select('id, name, phone, address, governorate, customer_type, customer_channel, balance, created_at').is('deleted_at', null).order('created_at', { ascending: false });
   if (error) throw error;
   return data;
 }

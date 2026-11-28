@@ -74,8 +74,8 @@ export default function InvoicingPage() {
 
     const load = async () => {
       const [p, c, w, t, s] = await Promise.all([
-        supabase.from('products').select('id, name, sku, code, category, sell_price, wholesale_price, quantity, min_quantity').order('name'),
-        supabase.from('customers').select('id, name, phone, address, governorate, customer_type, customer_channel, balance').order('name'),
+        supabase.from('products').select('id, name, sku, code, category, sell_price, wholesale_price, quantity, min_quantity').is('deleted_at', null).order('name'),
+        supabase.from('customers').select('id, name, phone, address, governorate, customer_type, customer_channel, balance').is('deleted_at', null).order('name'),
         supabase.from('warehouses').select('id, name, is_default').order('name'),
         supabase.from('treasuries').select('id, name').order('name'),
         supabase.from('product_warehouse_stock').select('product_id, warehouse_id, quantity'),

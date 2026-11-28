@@ -29,10 +29,10 @@ export default function PurchasesPage() {
 
   const loadData = async () => {
     const [{ data: productData, error: productError }, supplierResult, warehouseResult, purchaseResult] = await Promise.all([
-      supabase.from('products').select('id, name, quantity, cost_price').order('name'),
-      supabase.from('suppliers').select('id, name').order('name'),
+      supabase.from('products').select('id, name, quantity, cost_price').is('deleted_at', null).order('name'),
+      supabase.from('suppliers').select('id, name').is('deleted_at', null).order('name'),
       supabase.from('warehouses').select('id, name, is_default').order('name'),
-      supabase.from('purchases').select('id, supplier_name, product_id, product_name, quantity, unit_cost, total_cost, created_at').order('created_at', { ascending: false }),
+      supabase.from('purchases').select('id, supplier_name, product_id, product_name, quantity, unit_cost, total_cost, created_at').is('deleted_at', null).order('created_at', { ascending: false }),
     ]);
     if (productError) throw productError;
     const { data: purchaseData, error: purchaseError } = purchaseResult;

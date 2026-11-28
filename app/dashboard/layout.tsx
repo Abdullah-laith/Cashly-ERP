@@ -8,6 +8,7 @@ import GlobalSoundProvider from "@/components/global-sound-provider";
 import { OrganizationProvider } from '@/components/organization-provider';
 import TrialGuard from '@/components/trial-guard';
 import OfflineBanner from '@/components/ui/OfflineBanner';
+import { UndoToastProvider } from '@/components/ui/UndoToastProvider';
 import { canAccessRoute } from '@/lib/permissions';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -44,6 +45,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   return (
     <OrganizationProvider>
       <GlobalSoundProvider>
+      <UndoToastProvider>
       <div className="dashboard-shell min-h-screen bg-[#F8FAFC] text-[#0F172A]">
         <OfflineBanner />
         <aside className="sidebar-slot hidden md:flex">
@@ -65,6 +67,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <main className="dashboard-main"><TrialGuard>{children}</TrialGuard></main>
         </div>
       </div>
+      </UndoToastProvider>
       </GlobalSoundProvider>
     </OrganizationProvider>
   );

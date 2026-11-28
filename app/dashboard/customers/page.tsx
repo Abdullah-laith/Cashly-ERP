@@ -10,6 +10,8 @@ import { supabase } from '@/lib/supabase';
 import { exportToCSV } from '@/lib/export-csv';
 import { soundEngine } from '@/lib/sound-engine';
 import { useUserRole, canManageProducts, canAddCustomers } from '@/lib/permissions';
+import { useUndoToast } from '@/components/ui/UndoToastProvider';
+import { logAuditEvent } from '@/lib/audit';
 
 export default function CustomersPage() {
   const router = useRouter();
@@ -19,6 +21,7 @@ export default function CustomersPage() {
   const { role } = useUserRole();
   const canManage = canManageProducts(role);
   const canAdd = canAddCustomers(role);
+  const { showUndo } = useUndoToast();
 
   useEffect(() => {
     setQ(new URLSearchParams(window.location.search).get('q') || '');
@@ -36,12 +39,21 @@ export default function CustomersPage() {
 
   const removeCustomer = async (id: string) => {
     if (!window.confirm('هل تريد حذف هذا العميل؟')) return;
-    const { error: deleteError } = await supabase.from('customers').delete().eq('id', id);
+    const { error: deleteError } = await supabase.from('customers').update({ deleted_at: new Date().toISOString() }).eq('id', id).is('deleted_at', null);
     if (deleteError) {
       setError(deleteError.message || 'تعذر حذف العميل');
       return;
     }
-    setCustomers((current) => current.filter((customer) => customer.id !== id));
+    const customer = customers.find(item => item.id === id);
+    setCustomers((current) => current.filter((item) => item.id !== id));
+    void logAuditEvent({ action: 'delete_customer', entityType: 'customer', entityId: id });
+    showUndo(`تم نقل العميل ${customer?.name || ''} إلى سلة المحذوفات`, async () => {
+      const { error } = await supabase.from('customers').update({ deleted_at: null, deleted_by: null }).eq('id', id);
+      if (error) { setError(error.message); return; }
+      void logAuditEvent({ action: 'restore_deleted', entityType: 'customer', entityId: id });
+      const restored = await supabase.from('customers').select('id, name, phone, address, governorate, customer_type, customer_channel, balance, created_at').eq('id', id).single();
+      if (restored.data) setCustomers(current => [restored.data as Customer, ...current]);
+    });
   };
 
   const exportCustomers = () => { soundEngine.playPrint(); exportToCSV('customers.csv', ['الاسم', 'الهاتف', 'المحافظة', 'النوع', 'الرصيد'], filteredCustomers.map(c => [c.name, c.phone || '', c.governorate || '', c.customer_type === 'online' ? 'أونلاين' : 'زيارة للمحل', c.balance || 0])); };
