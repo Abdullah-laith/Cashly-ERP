@@ -9,8 +9,8 @@ const cairo = Cairo({
 });
 
 export const metadata: Metadata = {
-  title: "Cashly ERP",
-  description: "نظام ERP متكامل لإدارة الأعمال",
+  title: "Cashly | نظام المبيعات والمخزون السحابي للمتاجر والمحلات",
+  description: "Cashly يساعد التجار وأصحاب المتاجر في العراق على إدارة المبيعات والمخزون والطلبات الراجعة والفواتير من مكان واحد.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
