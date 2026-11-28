@@ -12,7 +12,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 type Product = { id: string; name: string; quantity: number | null; cost_price: number | null };
 type Supplier = { id: string; name: string };
 type Warehouse = { id: string; name: string; is_default: boolean };
-type Purchase = { id: string; supplier_name: string | null; product_name: string | null; quantity: number | null; unit_cost: number | null; total_cost: number; created_at: string };
+type Purchase = { id: string; supplier_name: string | null; product_id: string | null; product_name: string | null; quantity: number | null; unit_cost: number | null; total_cost: number; created_at: string };
 
 type PurchaseForm = { supplierName: string; productId: string; productName: string; warehouseId: string; quantity: string; unitCost: string; extraCosts: string };
 const emptyForm: PurchaseForm = { supplierName: '', productId: '', productName: '', warehouseId: '', quantity: '', unitCost: '', extraCosts: '' };
@@ -27,22 +27,37 @@ export default function PurchasesPage() {
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const loadData = async () => {
-    const [{ data: productData, error: productError }, { data: supplierData, error: supplierError }, { data: warehouseData, error: warehouseError }, { data: purchaseData, error: purchaseError }] = await Promise.all([
+    const [{ data: productData, error: productError }, supplierResult, warehouseResult] = await Promise.all([
       supabase.from('products').select('id, name, quantity, cost_price').order('name'),
       supabase.from('suppliers').select('id, name').order('name'),
       supabase.from('warehouses').select('id, name, is_default').order('name'),
-      supabase.from('purchases').select('id, supplier_name, product_name, quantity, unit_cost, total_cost, created_at').order('created_at', { ascending: false }),
     ]);
-    const error = productError || supplierError || warehouseError || purchaseError;
-    if (error) throw error;
+    if (productError) throw productError;
+    const { data: purchaseData, error: purchaseError } = await supabase
+      .from('purchases')
+      .select('id, supplier_name, product_id, product_name, quantity, unit_cost, total_cost, created_at')
+      .order('created_at', { ascending: false });
+    const fallback = purchaseError
+      ? await supabase.from('purchases').select('id, supplier_name, product_id, total_cost, created_at').order('created_at', { ascending: false })
+      : { data: purchaseData, error: null };
+    if (fallback.error) throw fallback.error;
+    type PurchaseRow = { id: string; supplier_name: string | null; product_id: string | null; product_name?: string | null; quantity?: number | null; unit_cost?: number | null; total_cost: number | null; created_at: string };
+    const productsById = new Map((productData || []).map(product => [product.id, product.name]));
+    const purchasesWithNames = ((fallback.data || []) as PurchaseRow[]).map(purchase => ({
+      ...purchase,
+      product_name: purchase.product_name || (purchase.product_id ? productsById.get(purchase.product_id) || null : null),
+      quantity: purchase.quantity == null ? null : Number(purchase.quantity),
+      unit_cost: purchase.unit_cost == null ? null : Number(purchase.unit_cost),
+      total_cost: Number(purchase.total_cost || 0),
+    }));
     setProducts((productData || []) as Product[]);
-    setSuppliers((supplierData || []) as Supplier[]);
-    setWarehouses((warehouseData || []) as Warehouse[]);
-    setForm((current) => current.warehouseId || !warehouseData?.length ? current : { ...current, warehouseId: (warehouseData.find((warehouse) => warehouse.is_default) || warehouseData[0]).id });
-    setPurchases((purchaseData || []) as Purchase[]);
+    setSuppliers((supplierResult.data || []) as Supplier[]);
+    setWarehouses((warehouseResult.data || []) as Warehouse[]);
+    setForm((current) => current.warehouseId || !warehouseResult.data?.length ? current : { ...current, warehouseId: (warehouseResult.data.find(warehouse => warehouse.is_default) || warehouseResult.data[0]).id });
+    setPurchases(purchasesWithNames as Purchase[]);
   };
 
-  useEffect(() => { loadData().catch((error) => setMessage({ type: 'error', text: error instanceof Error ? error.message : 'تعذر تحميل سجل المشتريات' })); }, []);
+  useEffect(() => { void loadData().catch((error) => setMessage({ type: 'error', text: error instanceof Error ? error.message : 'تعذر تحميل سجل المشتريات' })); }, []);
 
   const total = useMemo(() => {
     const quantity = Number(form.quantity) || 0;

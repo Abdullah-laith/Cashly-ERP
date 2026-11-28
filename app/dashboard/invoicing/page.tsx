@@ -29,6 +29,8 @@ type CartLine = Product & { qty: number; price: number };
 const money = (value: number) => `${value.toLocaleString()} د.ع`;
 const today = () => new Date().toISOString().slice(0, 10);
 const newInvoiceNumber = () => `INV-${new Date().getTime().toString().slice(-8)}`;
+const normalizeDigits = (value: string) => value.replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
+const numberValue = (value: string) => Number(normalizeDigits(value)) || 0;
 
 export default function InvoicingPage() {
   const { organization } = useOrganization();
@@ -51,18 +53,23 @@ export default function InvoicingPage() {
   const [warehouseId, setWarehouseId] = useState('');
   const [treasuryId, setTreasuryId] = useState('');
   const [priceMode, setPriceMode] = useState<'retail' | 'wholesale'>('retail');
-  const [discount, setDiscount] = useState(0);
+  const [discount, setDiscount] = useState('');
   const [discountMode, setDiscountMode] = useState<'amount' | 'percent'>('amount');
-  const [shipping, setShipping] = useState(0);
+  const [shipping, setShipping] = useState('');
   const [payment, setPayment] = useState<'cash' | 'credit'>('cash');
-  const [received, setReceived] = useState(0);
+  const [received, setReceived] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [suspended, setSuspended] = useState<any[]>([]);
+  const [quantityDrafts, setQuantityDrafts] = useState<Record<string, string>>({});
+  const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
+  const [showSuspended, setShowSuspended] = useState(false);
+  const suspendedStorageKey = `cashly-suspended-invoices:${organization.id || 'default'}`;
 
   useEffect(() => {
     setInvoiceDate(today());
     setInvoiceNumber(newInvoiceNumber());
+    try { setSuspended(JSON.parse(localStorage.getItem(suspendedStorageKey) || '[]')); } catch { setSuspended([]); }
 
     const load = async () => {
       const [p, c, w, t, s] = await Promise.all([
@@ -81,9 +88,8 @@ export default function InvoicingPage() {
       if (defaultWarehouse) setWarehouseId(defaultWarehouse.id);
       if (t.data?.[0]) setTreasuryId(t.data[0].id);
     };
-    load();
-    try { setSuspended(JSON.parse(localStorage.getItem('cashly-suspended-invoices') || '[]')); } catch {}
-  }, []);
+    void load();
+  }, [suspendedStorageKey]);
 
   useEffect(() => {
     setCart([]);
@@ -97,13 +103,16 @@ export default function InvoicingPage() {
     return matchesQuery && (category === 'الكل' || p.category === category);
   });
   const subtotal = cart.reduce((sum, line) => sum + line.price * line.qty, 0);
+  const discountNumber = numberValue(discount);
+  const shippingNumber = numberValue(shipping);
+  const receivedNumber = numberValue(received);
   const normalizedDiscount = discountMode === 'percent'
-    ? Math.min(100, Math.max(0, discount))
-    : Math.min(subtotal, Math.max(0, discount));
+    ? Math.min(100, Math.max(0, discountNumber))
+    : Math.min(subtotal, Math.max(0, discountNumber));
   const discountValue = discountMode === 'percent' ? subtotal * normalizedDiscount / 100 : normalizedDiscount;
-  const total = Math.max(0, subtotal - discountValue + shipping);
-  const due = Math.max(0, total - received);
-  const change = Math.max(0, received - total);
+  const total = Math.max(0, subtotal - discountValue + shippingNumber);
+  const due = Math.max(0, total - receivedNumber);
+  const change = Math.max(0, receivedNumber - total);
 
   const addProduct = (product: Product) => {
     const line = cart.find(item => item.id === product.id);
@@ -131,7 +140,9 @@ export default function InvoicingPage() {
     const line = cart.find(item => item.id === id);
     if (line) updateQty(id, line.qty + delta);
   };
-  const updatePrice = (id: string, value: number) => setCart(cart.map(line => line.id === id ? { ...line, price: Math.max(0, value) } : line));
+  const updatePrice = (id: string, value: string) => setCart(cart.map(line => line.id === id ? { ...line, price: Math.max(0, numberValue(value)) } : line));
+  const commitQtyDraft = (id: string, value: string) => { updateQty(id, numberValue(value)); setQuantityDrafts(({ [id]: _removed, ...rest }) => rest); };
+  const commitPriceDraft = (id: string, value: string) => { updatePrice(id, value); setPriceDrafts(({ [id]: _removed, ...rest }) => rest); };
 
   const saveCustomer = async () => {
     if (!customer.name.trim()) return toast.error('اكتب اسم الزبون أولاً');
@@ -166,7 +177,7 @@ export default function InvoicingPage() {
       payload.subtotal_amount = subtotal;
       payload.discount_amount = discountValue;
       payload.discount_mode = discountMode;
-      payload.shipping_amount = shipping;
+      payload.shipping_amount = shippingNumber;
       if (!warehouseId) throw new Error('اختر المخزن قبل إتمام البيع');
       const { data: invoice, error } = await supabase.rpc('create_invoice_with_stock', {
         invoice_payload: payload,
@@ -187,7 +198,7 @@ export default function InvoicingPage() {
         subtotal,
         discount: discountMode === 'percent' ? normalizedDiscount : discountValue,
         discountMode,
-        shipping,
+        shipping: shippingNumber,
         total,
         currency: 'IQD',
       };
@@ -201,7 +212,7 @@ export default function InvoicingPage() {
       } else {
         setShowPostSaleModal(true);
       }
-      setCart([]); setReceived(0); setDiscount(0); setShipping(0); setNotes('');
+      setCart([]); setReceived(''); setDiscount(''); setShipping(''); setNotes('');
     } catch (error: any) {
       soundEngine.playError();
       const message = error?.code === 'PGRST202'
@@ -213,9 +224,28 @@ export default function InvoicingPage() {
 
   const suspendInvoice = () => {
     if (!cart.length) return toast.error('السلة فارغة');
-    const next = [...suspended, { invoiceNumber, cart, customer, payment, savedAt: new Date().toISOString() }];
-    localStorage.setItem('cashly-suspended-invoices', JSON.stringify(next));
-    setSuspended(next); setCart([]); toast.success('تم تعليق الفاتورة');
+    const next = [...suspended, { id: `${invoiceNumber}-${Date.now()}`, invoiceNumber, cart, customer, selectedCustomer, customerType, payment, discount, discountMode, shipping, received, notes, warehouseId, treasuryId, priceMode, total, savedAt: new Date().toISOString() }];
+    localStorage.setItem(suspendedStorageKey, JSON.stringify(next));
+    setSuspended(next); setCart([]); setShowSuspended(false); toast.success('تم تعليق الفاتورة');
+  };
+
+  const resumeInvoice = (item: any) => {
+    setInvoiceNumber(item.invoiceNumber || newInvoiceNumber());
+    setCart(item.cart || []); setCustomer(item.customer || { name: '', phone: '', address: '' });
+    setSelectedCustomer(item.selectedCustomer || null); setCustomerType(item.customerType || 'in_store');
+    setPayment(item.payment || 'cash'); setDiscount(item.discount || ''); setDiscountMode(item.discountMode || 'amount');
+    setShipping(item.shipping || ''); setReceived(item.received || ''); setNotes(item.notes || '');
+    if (item.warehouseId) setWarehouseId(item.warehouseId);
+    if (item.treasuryId) setTreasuryId(item.treasuryId);
+    if (item.priceMode) setPriceMode(item.priceMode);
+    const next = suspended.filter(entry => entry.id !== item.id);
+    localStorage.setItem(suspendedStorageKey, JSON.stringify(next)); setSuspended(next); setShowSuspended(false);
+    toast.success('تم استئناف الفاتورة');
+  };
+
+  const deleteSuspended = (id: string) => {
+    const next = suspended.filter(item => item.id !== id);
+    localStorage.setItem(suspendedStorageKey, JSON.stringify(next)); setSuspended(next);
   };
 
   return (
@@ -242,21 +272,21 @@ export default function InvoicingPage() {
         </section>
 
         <aside className="bg-white border border-slate-200/80 rounded-2xl p-4 space-y-4 xl:sticky xl:top-4">
-          <div className="flex items-center justify-between"><h2 className="font-bold text-lg">الفاتورة</h2><span className="text-xs text-slate-500">{cart.length} مواد</span></div>
+          <div className="flex items-center justify-between gap-2"><h2 className="font-bold text-lg">الفاتورة</h2><button type="button" onClick={() => setShowSuspended(true)} className="rounded-lg bg-orange-500 px-3 py-2 text-xs font-bold text-white shadow-sm hover:bg-orange-600">الفواتير المعلقة ({suspended.length})</button><span className="text-xs text-slate-500">{cart.length} مواد</span></div>
           <div className="relative"><Search className="absolute right-3 top-3 w-4 text-slate-500" /><Input value={customerQuery} onChange={e => { setCustomerQuery(e.target.value); setSelectedCustomer(null); }} placeholder="ابحث عن زبون أو عميل نقدي مباشر" className="pr-10 bg-white border-slate-200/80" />{customerQuery && !selectedCustomer && <div className="absolute z-20 top-12 w-full bg-white border border-slate-200/80 rounded-lg overflow-hidden">{visibleCustomers.map(c => <button key={c.id} onClick={() => { setSelectedCustomer(c); setCustomer({ name: c.name, phone: c.phone || '', address: c.address || '' }); setCustomerType(c.customer_type === 'online' || c.customer_channel === 'online' ? 'online' : 'in_store'); setCustomerQuery(c.name); }} className="block w-full text-right px-3 py-2 hover:bg-slate-50 text-sm">{c.name} <span className="text-slate-500">{c.phone || ''}</span></button>)}<button onClick={() => setCustomerQuery('')} className="w-full text-right px-3 py-2 text-slate-500 hover:bg-slate-50">عميل نقدي مباشر</button></div>}</div>
           {selectedCustomer && <div className="flex justify-between text-xs bg-emerald-50 border border-emerald-200 rounded-lg p-2"><span>رصيد الزبون: {Number(selectedCustomer.balance || 0).toLocaleString()} د.ع</span><button onClick={() => { setSelectedCustomer(null); setCustomerQuery(''); }}><X className="w-4" /></button></div>}
           <div className="grid grid-cols-2 gap-2"><Input placeholder="اسم الزبون" value={customer.name} onChange={e => setCustomer({ ...customer, name: e.target.value })} className="bg-white border-slate-200/80" /><Input placeholder="رقم الهاتف" value={customer.phone} onChange={e => setCustomer({ ...customer, phone: e.target.value })} className="bg-white border-slate-200/80" /><Input placeholder="المحافظة / المنطقة" value={customer.address} onChange={e => setCustomer({ ...customer, address: e.target.value })} className="col-span-2 bg-white border-slate-200/80" /></div>
           <div className="text-xs text-slate-500">نوع الزبون<div className="mt-1 flex rounded-lg border border-slate-200/80 bg-white p-1"><button type="button" onClick={() => setCustomerType('in_store')} className={`flex-1 rounded py-1.5 ${customerType === 'in_store' ? 'bg-orange-500 text-white' : ''}`}>زيارة للمحل</button><button type="button" onClick={() => setCustomerType('online')} className={`flex-1 rounded py-1.5 ${customerType === 'online' ? 'bg-orange-500 text-white' : ''}`}>أونلاين</button></div></div>
           {!selectedCustomer && customer.name && <button onClick={saveCustomer} className="text-xs text-cyan-400 flex items-center gap-1"><UserPlus className="w-4" /> حفظ كزبون جديد</button>}
-          <div className="min-h-24 max-h-56 overflow-y-auto space-y-2 border-y border-slate-200/80 py-3">{cart.length === 0 && <div className="text-center text-sm text-slate-500 py-8">السلة فارغة</div>}{cart.map(line => <div key={line.id} className="bg-white rounded-lg p-2 space-y-2"><div className="flex justify-between gap-2 text-sm"><span className="truncate">{line.name}</span><button data-sound="custom" onClick={() => { soundEngine.playDelete(); setCart(cart.filter(x => x.id !== line.id)); }}><Trash2 className="w-4 text-red-400" /></button></div><div className="flex items-center justify-between gap-2"><div className="flex items-center gap-1"><button data-sound="custom" onClick={() => { soundEngine.playDelete(); changeQty(line.id, -1); }} className="p-1 bg-slate-50 rounded"><Minus className="w-3" /></button><Input type="number" min="1" max={availableQuantity(line)} value={line.qty} onChange={e => updateQty(line.id, Number(e.target.value))} className="h-7 w-14 bg-white border-slate-200/80 text-center text-xs" /><button data-sound="custom" onClick={() => { soundEngine.playAddCart(); changeQty(line.id, 1); }} className="p-1 bg-slate-50 rounded"><Plus className="w-3" /></button></div><Input type="number" value={line.price} onChange={e => updatePrice(line.id, Number(e.target.value))} className="h-7 w-24 bg-white border-slate-200/80 text-xs" /><span className="text-xs font-bold">{money(line.price * line.qty)}</span></div></div>)}</div>
-          <div className="space-y-2 text-sm"><div className="flex justify-between"><span>المجموع الفرعي</span><b>{money(subtotal)}</b></div><div className="flex items-center gap-2"><span>الخصم</span><div className="flex rounded border border-slate-200/80 p-0.5"><button type="button" onClick={() => setDiscountMode('amount')} className={`px-2 py-1 text-xs rounded ${discountMode === 'amount' ? 'bg-orange-500 text-white' : ''}`}>د.ع</button><button type="button" onClick={() => setDiscountMode('percent')} className={`px-2 py-1 text-xs rounded ${discountMode === 'percent' ? 'bg-orange-500 text-white' : ''}`}>%</button></div><Input type="number" min="0" max={discountMode === 'percent' ? 100 : subtotal} value={discount} onChange={e => setDiscount(Math.min(discountMode === 'percent' ? 100 : subtotal, Math.max(0, Number(e.target.value))))} className="h-8 flex-1 bg-white border-slate-200/80" /></div>{discountMode === 'percent' && <p className="text-xs text-orange-600">قيمة الخصم: {money(discountValue)}</p>}<div className="flex items-center justify-between gap-2"><span>التوصيل</span><Input type="number" value={shipping} onChange={e => setShipping(Number(e.target.value))} className="h-8 w-28 bg-white border-slate-200/80" /></div><div className="flex justify-between text-lg font-bold border-t border-slate-200/80 pt-2"><span>الإجمالي</span><span className="text-emerald-400">{money(total)}</span></div></div>
+          <div className="min-h-24 max-h-56 overflow-y-auto space-y-2 border-y border-slate-200/80 py-3">{cart.length === 0 && <div className="text-center text-sm text-slate-500 py-8">السلة فارغة</div>}{cart.map(line => <div key={line.id} className="bg-white rounded-lg p-2 space-y-2"><div className="flex justify-between gap-2 text-sm"><span className="truncate">{line.name}</span><button data-sound="custom" onClick={() => { soundEngine.playDelete(); setCart(cart.filter(x => x.id !== line.id)); }}><Trash2 className="w-4 text-red-400" /></button></div><div className="flex items-center justify-between gap-2"><div className="flex items-center gap-1"><button data-sound="custom" onClick={() => { soundEngine.playDelete(); changeQty(line.id, -1); }} className="p-1 bg-slate-50 rounded"><Minus className="w-3" /></button><Input type="text" inputMode="decimal" min="1" max={availableQuantity(line)} value={quantityDrafts[line.id] ?? String(line.qty)} onChange={e => setQuantityDrafts({ ...quantityDrafts, [line.id]: normalizeDigits(e.target.value) })} onBlur={e => commitQtyDraft(line.id, e.target.value)} className="h-7 w-14 bg-white border-slate-200/80 text-center text-xs" /><button data-sound="custom" onClick={() => { soundEngine.playAddCart(); changeQty(line.id, 1); }} className="p-1 bg-slate-50 rounded"><Plus className="w-3" /></button></div><Input type="text" inputMode="decimal" placeholder="0" value={priceDrafts[line.id] ?? String(line.price)} onChange={e => setPriceDrafts({ ...priceDrafts, [line.id]: normalizeDigits(e.target.value) })} onBlur={e => commitPriceDraft(line.id, e.target.value)} className="h-7 w-24 bg-white border-slate-200/80 text-xs" /><span className="text-xs font-bold">{money(line.price * line.qty)}</span></div></div>)}</div>
+          <div className="space-y-2 text-sm"><div className="flex justify-between"><span>المجموع الفرعي</span><b>{money(subtotal)}</b></div><div className="flex items-center gap-2"><span>الخصم</span><div className="flex rounded border border-slate-200/80 p-0.5"><button type="button" onClick={() => setDiscountMode('amount')} className={`px-2 py-1 text-xs rounded ${discountMode === 'amount' ? 'bg-orange-500 text-white' : ''}`}>د.ع</button><button type="button" onClick={() => setDiscountMode('percent')} className={`px-2 py-1 text-xs rounded ${discountMode === 'percent' ? 'bg-orange-500 text-white' : ''}`}>%</button></div><Input type="text" inputMode="decimal" placeholder="0" min="0" max={discountMode === 'percent' ? 100 : subtotal} value={discount} onChange={e => setDiscount(normalizeDigits(e.target.value))} className="h-8 flex-1 bg-white border-slate-200/80" /></div>{discountMode === 'percent' && <p className="text-xs text-orange-600">قيمة الخصم: {money(discountValue)}</p>}<div className="flex items-center justify-between gap-2"><span>التوصيل</span><Input type="text" inputMode="decimal" placeholder="0" value={shipping} onChange={e => setShipping(normalizeDigits(e.target.value))} className="h-8 w-28 bg-white border-slate-200/80" /></div><div className="flex justify-between text-lg font-bold border-t border-slate-200/80 pt-2"><span>الإجمالي</span><span className="text-emerald-400">{money(total)}</span></div></div>
           <div className="grid grid-cols-2 gap-2 text-xs">{([['cash', 'نقدي'], ['credit', 'آجل / دين']] as const).map(([key, label]) => <button key={key} onClick={() => setPayment(key)} className={`py-2 rounded border ${payment === key ? 'border-orange-500 bg-orange-500 text-white' : 'border-slate-200/80 text-slate-500'}`}>{label}</button>)}</div>
-          {payment !== 'cash' && <div className="flex items-center gap-2 text-sm"><span>المبلغ المدفوع</span><Input type="number" value={received} onChange={e => setReceived(Number(e.target.value))} className="h-8 bg-white border-slate-200/80" /></div>}
+          {payment !== 'cash' && <div className="flex items-center gap-2 text-sm"><span>المبلغ المدفوع</span><Input type="text" inputMode="decimal" placeholder="0" value={received} onChange={e => setReceived(normalizeDigits(e.target.value))} className="h-8 bg-white border-slate-200/80" /></div>}
           {payment !== 'cash' && <div className="text-xs text-amber-400">{due > 0 ? `المتبقي دين: ${money(due)}` : `الباقي للزبون: ${money(change)}`}</div>}
           <textarea value={notes} onChange={e => setNotes(e.target.value)} placeholder="ملاحظات الفاتورة" className="w-full min-h-16 bg-white border border-slate-200/80 rounded-lg p-2 text-sm resize-none" />
           <div className="grid grid-cols-2 gap-2 print:hidden"><button disabled={saving} onClick={() => saveInvoice(false)} className="col-span-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 py-3 font-bold disabled:opacity-50">{saving ? 'جار الحفظ...' : 'إتمام البيع وحفظ'}</button><button disabled={saving} onClick={() => saveInvoice(true)} className="rounded-lg border border-slate-200/80 py-2 flex items-center justify-center gap-1"><Printer className="w-4" /> حفظ وطباعة</button><button onClick={suspendInvoice} className="rounded-lg border border-slate-200/80 py-2 flex items-center justify-center gap-1"><ClipboardList className="w-4" /> تعليق الفاتورة</button></div>
           {showPostSaleModal && postSaleInvoice && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 print:hidden"><div className="w-full max-w-md rounded-2xl bg-white p-6 text-center shadow-2xl" dir="rtl"><CheckCircle2 className="mx-auto mb-3 h-14 w-14 text-emerald-500" /><h2 className="text-xl font-bold">تم إتمام البيع وحفظ الفاتورة بنجاح</h2><p className="mt-2 text-sm text-slate-500">رقم الفاتورة: <strong>{postSaleInvoice.invoiceNumber}</strong></p><p className="text-lg font-bold text-orange-600">{money(postSaleInvoice.total)}</p><p className="mt-4 font-semibold">هل تريد طباعة الفاتورة؟</p><div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2"><button type="button" data-sound="custom" onClick={() => { setShowPostSaleModal(false); soundEngine.playPrint(); if (postSaleInvoice) void printInvoicePDF(postSaleInvoice, organization); }} className="rounded-lg bg-orange-500 px-4 py-3 font-bold text-white">نعم، طباعة الفاتورة (PDF)</button><button type="button" data-sound="custom" onClick={() => { soundEngine.playPrint(); if (postSaleInvoice) shareInvoiceViaWhatsApp(postSaleInvoice, organization); }} className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 font-bold text-emerald-700 hover:bg-emerald-100">إرسال واتساب</button><button type="button" onClick={() => { setShowPostSaleModal(false); setPostSaleInvoice(null); }} className="rounded-lg border border-slate-200 px-4 py-3 font-bold text-slate-700">لا، بيع جديد</button></div></div></div>}
-          {suspended.length > 0 && <div className="print:hidden"><p className="text-xs text-slate-500 mb-1">فواتير معلقة</p>{suspended.map((item, index) => <button key={item.invoiceNumber} onClick={() => { setCart(item.cart); setCustomer(item.customer); setPayment(item.payment); setSuspended(suspended.filter((_, i) => i !== index)); }} className="text-xs text-cyan-400 ml-2">{item.invoiceNumber}</button>)}</div>}
+          {showSuspended && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 print:hidden" onClick={() => setShowSuspended(false)}><div className="w-full max-w-2xl rounded-2xl bg-white p-5 shadow-2xl" dir="rtl" onClick={event => event.stopPropagation()}><div className="flex items-center justify-between"><h2 className="text-xl font-bold">الفواتير المعلقة ({suspended.length})</h2><button type="button" onClick={() => setShowSuspended(false)}><X className="w-5" /></button></div>{suspended.length === 0 ? <p className="py-10 text-center text-slate-500">لا توجد فواتير معلقة</p> : <div className="mt-4 max-h-[60vh] space-y-3 overflow-y-auto">{suspended.map(item => <div key={item.id} className="rounded-xl border border-slate-200 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-bold">{item.customer?.name || 'عميل نقدي'} · {item.invoiceNumber}</p><p className="text-xs text-slate-500">{item.cart?.length || 0} مواد · {money(Number(item.total || 0))} · {new Date(item.savedAt).toLocaleString('ar-IQ')}</p></div><div className="flex gap-2"><button type="button" onClick={() => resumeInvoice(item)} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white">استئناف الفاتورة</button><button type="button" onClick={() => deleteSuspended(item.id)} className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-600">حذف</button></div></div></div>)}</div>}</div></div>}
         </aside>
       </div>
     </div>
