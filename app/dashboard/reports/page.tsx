@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getReportsData, type ReportPeriodSelection, ReportsData } from '@/lib/reports';
 import { printReportPDF, type ReportData } from '@/lib/print-engine';
 import { useOrganization } from '@/components/organization-provider';
@@ -28,9 +28,9 @@ export default function ReportsPage() {
     finally { setLoading(false); }
   }, []);
 
-  const reportSelection: ReportPeriodSelection | null = periodSelection.mode === 'custom'
+  const reportSelection: ReportPeriodSelection | null = useMemo(() => periodSelection.mode === 'custom'
     ? periodSelection.startDate && periodSelection.endDate ? { startDate: periodSelection.startDate, endDate: periodSelection.endDate } : null
-    : periodSelection.mode === 'daily' ? 'today' : periodSelection.mode === 'monthly' ? 'month' : periodSelection.mode === 'yearly' ? 'year' : 'all';
+    : periodSelection.mode === 'daily' ? 'today' : periodSelection.mode === 'monthly' ? 'month' : periodSelection.mode === 'yearly' ? 'year' : 'all', [periodSelection.mode, periodSelection.startDate, periodSelection.endDate, periodSelection.year]);
 
   useEffect(() => {
     if (reportSelection) void loadReport(reportSelection);

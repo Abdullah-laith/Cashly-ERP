@@ -55,33 +55,39 @@ export default function ReturnsPage() {
   const [loading, setLoading] = useState(true);
   const [undoing, setUndoing] = useState<string | null>(null);
 
+  const range = useMemo(() => periodRange(periodSelection), [periodSelection.mode, periodSelection.date, periodSelection.month, periodSelection.year, periodSelection.startDate, periodSelection.endDate]);
+  const startDateIso = range?.start.toISOString() ?? '';
+  const endDateIso = range?.end.toISOString() ?? '';
+
   const loadData = useCallback(async () => {
     setLoading(true);
-    const range = periodRange(periodSelection);
-    let returnedQuery = supabase.from('invoices').select('*').eq('status', 'returned').is('deleted_at', null).order('returned_at', { ascending: false });
-    let totalQuery = supabase.from('invoices').select('id', { count: 'exact', head: true }).is('deleted_at', null).neq('status', 'returned');
-    if (range) {
-      returnedQuery = returnedQuery.gte('returned_at', range.start.toISOString()).lte('returned_at', range.end.toISOString());
-      totalQuery = totalQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString());
-    }
-    const [{ data, error }, { count }] = await Promise.all([returnedQuery, totalQuery]);
-    if (error) showToast(`تعذر تحميل الطلبات الراجعة: ${error.message}`);
-    const rows = (data || []) as ReturnInvoice[];
-    if (rows.length) {
-      const { data: items } = await supabase.from('invoice_items').select('invoice_id, product_id, quantity, price, products(name)').in('invoice_id', rows.map(row => row.id));
-      const grouped = new Map<string, ReturnInvoice['items']>();
-      for (const item of (items || []) as any[]) {
-        const product = Array.isArray(item.products) ? item.products[0] : item.products;
-        const current = grouped.get(item.invoice_id) || [];
-        current.push({ name: product?.name || 'مبيعات عامة', quantity: Number(item.quantity || 0), price: Number(item.price || 0) });
-        grouped.set(item.invoice_id, current);
+    try {
+      let returnedQuery = supabase.from('invoices').select('*').eq('status', 'returned').is('deleted_at', null).order('returned_at', { ascending: false });
+      let totalQuery = supabase.from('invoices').select('id', { count: 'exact', head: true }).is('deleted_at', null).neq('status', 'returned');
+      if (startDateIso && endDateIso) {
+        returnedQuery = returnedQuery.gte('returned_at', startDateIso).lte('returned_at', endDateIso);
+        totalQuery = totalQuery.gte('created_at', startDateIso).lte('created_at', endDateIso);
       }
-      for (const row of rows) row.items = grouped.get(row.id) || [];
+      const [{ data, error }, { count }] = await Promise.all([returnedQuery, totalQuery]);
+      if (error) showToast(`تعذر تحميل الطلبات الراجعة: ${error.message}`);
+      const rows = (data || []) as ReturnInvoice[];
+      if (rows.length) {
+        const { data: items } = await supabase.from('invoice_items').select('invoice_id, product_id, quantity, price, products(name)').in('invoice_id', rows.map(row => row.id));
+        const grouped = new Map<string, ReturnInvoice['items']>();
+        for (const item of (items || []) as any[]) {
+          const product = Array.isArray(item.products) ? item.products[0] : item.products;
+          const current = grouped.get(item.invoice_id) || [];
+          current.push({ name: product?.name || 'مبيعات عامة', quantity: Number(item.quantity || 0), price: Number(item.price || 0) });
+          grouped.set(item.invoice_id, current);
+        }
+        for (const row of rows) row.items = grouped.get(row.id) || [];
+      }
+      setInvoices(rows);
+      setTotalPeriodInvoices(count || 0);
+    } finally {
+      setLoading(false);
     }
-    setInvoices(rows);
-    setTotalPeriodInvoices(count || 0);
-    setLoading(false);
-  }, [periodSelection, showToast]);
+  }, [endDateIso, showToast, startDateIso]);
 
   useEffect(() => { void loadData(); }, [loadData]);
 

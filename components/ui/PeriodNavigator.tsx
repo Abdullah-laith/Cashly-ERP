@@ -52,9 +52,9 @@ const modes: Array<[PeriodMode, string]> = [['daily', 'يومي'], ['monthly', '
 
 export function PeriodNavigator({ value, onChange, className }: { value: PeriodSelection; onChange: (value: PeriodSelection) => void; className?: string }) {
   const [monthPickerOpen, setMonthPickerOpen] = useState(false);
-  const currentDate = new Date();
+  const currentDate = useMemo(() => new Date(), []);
   const todayKey = localDateKey(currentDate);
-  const selectedDate = new Date(`${value.date}T00:00:00`);
+  const selectedDate = useMemo(() => new Date(`${value.date}T00:00:00`), [value.date]);
   const [selectedYear, selectedMonth] = value.month.split('-').map(Number);
   const monthDate = new Date(selectedYear || currentDate.getFullYear(), (selectedMonth || currentDate.getMonth() + 1) - 1, 1);
   const monthNames = useMemo(() => Array.from({ length: 12 }, (_, index) => new Intl.DateTimeFormat('ar-IQ', { month: 'long' }).format(new Date(2020, index, 1))), []);

@@ -1,5 +1,6 @@
 'use client';
 
+import { useCallback, useMemo } from 'react';
 import { Toaster as SonnerToaster, toast } from 'sonner';
 
 export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
@@ -12,8 +13,6 @@ export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
 };
 
 export const useToast = () => {
-  return {
-    showToast: (msg: string) => toast(msg),
-    toast: toast
-  };
+  const showToast = useCallback((msg: string) => toast(msg), []);
+  return useMemo(() => ({ showToast, toast }), [showToast]);
 };

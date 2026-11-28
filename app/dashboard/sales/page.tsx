@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useCallback, useState, useEffect, useMemo } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -66,24 +66,30 @@ export default function SalesHistoryPage() {
     if (q0) setSearchTerm(q0);
   }, []);
 
-  const fetchInvoices = async () => {
-    setLoading(true);
-    const range = periodRange(periodSelection);
-    let query = supabase.from('invoices').select('*').is('deleted_at', null).order('created_at', { ascending: false });
-    if (range) query = query.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString());
-    const { data, error } = await query;
+  const range = useMemo(() => periodRange(periodSelection), [periodSelection.mode, periodSelection.date, periodSelection.month, periodSelection.year, periodSelection.startDate, periodSelection.endDate]);
+  const startDateIso = range?.start.toISOString() ?? '';
+  const endDateIso = range?.end.toISOString() ?? '';
 
-    if (error) {
-      console.error('Error fetching invoices:', error);
-    } else if (data) {
-      setInvoices(data);
+  const fetchInvoices = useCallback(async () => {
+    setLoading(true);
+    try {
+      let query = supabase.from('invoices').select('*').is('deleted_at', null).order('created_at', { ascending: false });
+      if (startDateIso && endDateIso) query = query.gte('created_at', startDateIso).lte('created_at', endDateIso);
+      const { data, error } = await query;
+
+      if (error) {
+        console.error('Error fetching invoices:', error);
+      } else if (data) {
+        setInvoices(data);
+      }
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
-  };
+  }, [startDateIso, endDateIso]);
 
   useEffect(() => {
     void fetchInvoices();
-  }, [periodSelection]);
+  }, [fetchInvoices]);
 
   const returnInvoice = async (id: string) => {
     setReturning(true);
