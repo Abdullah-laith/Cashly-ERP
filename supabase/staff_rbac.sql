@@ -74,28 +74,28 @@ $$;
 
 -- Add tenant columns where the application already has a business table.
 DO $$
-DECLARE table_name TEXT; policy_name TEXT;
+DECLARE loop_table TEXT; loop_policy TEXT;
 BEGIN
-  FOREACH table_name IN ARRAY ARRAY[
+  FOREACH loop_table IN ARRAY ARRAY[
     'products','product_warehouse_stock','warehouses','invoices','sales_invoices','invoice_items',
     'customers','suppliers','purchases','expenses','vouchers','audit_logs','treasuries','installments',
     'installment_items','chart_of_accounts','journal_entries','journal_entry_lines','ledger'
   ] LOOP
-    IF to_regclass('public.' || table_name) IS NOT NULL THEN
-      EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS organization_id UUID', table_name);
-      EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL', table_name);
-      IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = table_name AND column_name = 'user_id') THEN
-        EXECUTE format('UPDATE public.%I t SET organization_id = public.get_my_org_id() WHERE t.organization_id IS NULL AND t.user_id = auth.uid()', table_name);
+    IF to_regclass('public.' || loop_table) IS NOT NULL THEN
+      EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS organization_id UUID', loop_table);
+      EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL', loop_table);
+      IF EXISTS (SELECT 1 FROM information_schema.columns c WHERE c.table_schema = 'public' AND c.table_name = loop_table AND c.column_name = 'user_id') THEN
+        EXECUTE format('UPDATE public.%I t SET organization_id = public.get_my_org_id() WHERE t.organization_id IS NULL AND t.user_id = auth.uid()', loop_table);
       END IF;
-      EXECUTE format('CREATE INDEX IF NOT EXISTS %I ON public.%I (organization_id)', table_name || '_organization_id_idx', table_name);
-      EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', table_name);
-      FOR policy_name IN SELECT policyname FROM pg_policies WHERE schemaname = 'public' AND tablename = table_name LOOP
-        EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', policy_name, table_name);
+      EXECUTE format('CREATE INDEX IF NOT EXISTS %I ON public.%I (organization_id)', loop_table || '_organization_id_idx', loop_table);
+      EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', loop_table);
+      FOR loop_policy IN SELECT p.policyname FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = loop_table LOOP
+        EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', loop_policy, loop_table);
       END LOOP;
-      EXECUTE format('CREATE POLICY %I ON public.%I FOR SELECT TO authenticated USING (public.is_my_account_active() AND (organization_id = public.get_my_org_id() OR (organization_id IS NULL AND user_id = auth.uid())))', table_name || '_staff_select', table_name);
-      EXECUTE format('CREATE POLICY %I ON public.%I FOR INSERT TO authenticated WITH CHECK (public.is_my_account_active() AND (organization_id = public.get_my_org_id() OR (organization_id IS NULL AND user_id = auth.uid())))', table_name || '_staff_insert', table_name);
-      EXECUTE format('CREATE POLICY %I ON public.%I FOR UPDATE TO authenticated USING (public.is_my_account_active() AND (organization_id = public.get_my_org_id() OR (organization_id IS NULL AND user_id = auth.uid()))) WITH CHECK (organization_id = public.get_my_org_id() OR (organization_id IS NULL AND user_id = auth.uid()))', table_name || '_staff_update', table_name);
-      EXECUTE format('CREATE POLICY %I ON public.%I FOR DELETE TO authenticated USING (public.is_my_account_active() AND public.has_staff_permission(''delete_records'') AND (organization_id = public.get_my_org_id() OR (organization_id IS NULL AND user_id = auth.uid())))', table_name || '_staff_delete', table_name);
+      EXECUTE format('CREATE POLICY %I ON public.%I FOR SELECT TO authenticated USING (public.is_my_account_active() AND (organization_id = public.get_my_org_id() OR (organization_id IS NULL AND user_id = auth.uid())))', loop_table || '_staff_select', loop_table);
+      EXECUTE format('CREATE POLICY %I ON public.%I FOR INSERT TO authenticated WITH CHECK (public.is_my_account_active() AND (organization_id = public.get_my_org_id() OR (organization_id IS NULL AND user_id = auth.uid())))', loop_table || '_staff_insert', loop_table);
+      EXECUTE format('CREATE POLICY %I ON public.%I FOR UPDATE TO authenticated USING (public.is_my_account_active() AND (organization_id = public.get_my_org_id() OR (organization_id IS NULL AND user_id = auth.uid()))) WITH CHECK (organization_id = public.get_my_org_id() OR (organization_id IS NULL AND user_id = auth.uid()))', loop_table || '_staff_update', loop_table);
+      EXECUTE format('CREATE POLICY %I ON public.%I FOR DELETE TO authenticated USING (public.is_my_account_active() AND public.has_staff_permission(''delete_records'') AND (organization_id = public.get_my_org_id() OR (organization_id IS NULL AND user_id = auth.uid())))', loop_table || '_staff_delete', loop_table);
     END IF;
   END LOOP;
 END $$;
