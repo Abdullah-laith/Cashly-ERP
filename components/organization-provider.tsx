@@ -20,6 +20,7 @@ export type OrganizationSettings = {
   trial_ends_at?: string;
   subscription_status: string;
   onboarding_completed?: boolean;
+  organization_id?: string | null;
 };
 
 const defaults: OrganizationSettings = {
@@ -33,6 +34,10 @@ type OrganizationContextValue = {
   refreshOrganization: () => Promise<void>;
   trialDaysRemaining: number | null;
   trialExpired: boolean;
+  role: string | null;
+  organizationId: string | null;
+  returnedCount: number;
+  trashCount: number;
 };
 
 const OrganizationContext = createContext<OrganizationContextValue | null>(null);
@@ -40,12 +45,34 @@ const OrganizationContext = createContext<OrganizationContextValue | null>(null)
 export function OrganizationProvider({ children }: { children: React.ReactNode }) {
   const [organization, setOrganization] = useState<OrganizationSettings>(defaults);
   const [loading, setLoading] = useState(true);
+  const [role, setRole] = useState<string | null>(null);
+  const [organizationId, setOrganizationId] = useState<string | null>(null);
+  const [returnedCount, setReturnedCount] = useState(0);
+  const [trashCount, setTrashCount] = useState(0);
 
   const refreshOrganization = useCallback(async () => {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) { setLoading(false); return; }
-    const { data } = await supabase.from('organization_settings').select('*').eq('user_id', user.id).maybeSingle();
-    if (data) setOrganization({ ...defaults, ...data, business_name: data.business_name || data.org_name || 'Cashly', business_address: data.business_address || data.address || '' });
+    const [{ data, error }, roleResult] = await Promise.all([
+      supabase.from('organization_settings').select('*').eq('user_id', user.id).maybeSingle(),
+      supabase.from('user_roles').select('role').eq('user_id', user.id).maybeSingle(),
+    ]);
+    if (error) console.error('Failed to load organization settings:', error.message);
+    if (roleResult.error) console.error('Failed to load user role:', roleResult.error.message);
+    if (data) {
+      setOrganization({ ...defaults, ...data, business_name: data.business_name || data.org_name || 'Cashly', business_address: data.business_address || data.address || '' });
+      setOrganizationId(data.organization_id || data.id || null);
+    }
+    setRole(roleResult.data?.role || null);
+    const tables = ['invoices', 'products', 'customers', 'purchases', 'suppliers'];
+    const [returned, ...trashCounts] = await Promise.all([
+      supabase.from('invoices').select('id', { count: 'exact', head: true }).eq('user_id', user.id).eq('status', 'returned').is('deleted_at', null),
+      ...tables.map(table => supabase.from(table).select('id', { count: 'exact', head: true }).not('deleted_at', 'is', null)), // RLS scopes counts to the current tenant.
+    ]);
+    if (returned.error) console.error('Failed to load returned invoice count:', returned.error.message);
+    for (const result of trashCounts) if (result.error) console.error('Failed to load deleted record count:', result.error.message);
+    setReturnedCount(returned.count || 0);
+    setTrashCount(trashCounts.reduce((sum, result) => sum + (result.count || 0), 0));
     setLoading(false);
   }, []);
 
@@ -57,7 +84,7 @@ export function OrganizationProvider({ children }: { children: React.ReactNode }
   }, [organization]);
   const trialExpired = organization.subscription_status === 'expired' || (trialDaysRemaining !== null && trialDaysRemaining <= 0);
 
-  return <OrganizationContext.Provider value={{ organization, loading, refreshOrganization, trialDaysRemaining, trialExpired }}>{children}</OrganizationContext.Provider>;
+  return <OrganizationContext.Provider value={{ organization, loading, refreshOrganization, trialDaysRemaining, trialExpired, role, organizationId, returnedCount, trashCount }}>{children}</OrganizationContext.Provider>;
 }
 
 export function useOrganization() {

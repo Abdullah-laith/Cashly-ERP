@@ -29,17 +29,26 @@ export default function PurchasesPage() {
 
   const loadData = async () => {
     const [{ data: productData, error: productError }, supplierResult, warehouseResult, purchaseResult] = await Promise.all([
-      supabase.from('products').select('id, name, quantity, cost_price').is('deleted_at', null).order('name'),
-      supabase.from('suppliers').select('id, name').is('deleted_at', null).order('name'),
-      supabase.from('warehouses').select('id, name, is_default').order('name'),
-      supabase.from('purchases').select('id, supplier_name, product_id, product_name, quantity, unit_cost, total_cost, created_at').is('deleted_at', null).order('created_at', { ascending: false }),
+      supabase.from('products').select('*').is('deleted_at', null).order('name'),
+      supabase.from('suppliers').select('*').is('deleted_at', null).order('name'),
+      supabase.from('warehouses').select('*').order('name'),
+      supabase.from('purchases').select('*').is('deleted_at', null).order('created_at', { ascending: false }),
     ]);
-    if (productError) throw productError;
+    if (productError) console.error('Failed to load products for purchases:', productError.message);
+    if (supplierResult.error) console.error('Failed to load suppliers:', supplierResult.error.message);
+    if (warehouseResult.error) console.error('Failed to load warehouses:', warehouseResult.error.message);
+    if (productError) throw new Error(`تعذر تحميل المنتجات: ${productError.message}`);
+    if (supplierResult.error) throw new Error(`تعذر تحميل الموردين: ${supplierResult.error.message}`);
+    if (warehouseResult.error) throw new Error(`تعذر تحميل المخازن: ${warehouseResult.error.message}`);
     const { data: purchaseData, error: purchaseError } = purchaseResult;
     const fallback = purchaseError
-      ? await supabase.from('purchases').select('id, supplier_name, product_id, total_cost, created_at').order('created_at', { ascending: false })
+      ? await supabase.from('purchases').select('*').order('created_at', { ascending: false })
       : { data: purchaseData, error: null };
-    if (fallback.error) throw fallback.error;
+    if (purchaseError) console.error('Failed to load active purchases; retrying without soft-delete filter:', purchaseError.message);
+    if (fallback.error) {
+      console.error('Failed to load purchase history:', fallback.error.message);
+      throw new Error(`تعذر تحميل سجل المشتريات: ${fallback.error.message}`);
+    }
     type PurchaseRow = { id: string; supplier_name: string | null; product_id: string | null; product_name?: string | null; quantity?: number | null; unit_cost?: number | null; total_cost: number | null; created_at: string };
     const productsById = new Map((productData || []).map(product => [product.id, product.name]));
     const purchasesWithNames = ((fallback.data || []) as PurchaseRow[]).map(purchase => ({
@@ -56,7 +65,7 @@ export default function PurchasesPage() {
     setPurchases(purchasesWithNames as Purchase[]);
   };
 
-  useEffect(() => { void loadData().catch((error) => setMessage({ type: 'error', text: error instanceof Error ? error.message : 'تعذر تحميل سجل المشتريات' })); }, []);
+  useEffect(() => { void loadData().catch((error) => { const message = error instanceof Error ? error.message : 'تعذر تحميل سجل المشتريات'; console.error('Failed to load purchases page:', message); setMessage({ type: 'error', text: message }); }); }, []);
 
   const total = useMemo(() => {
     const quantity = Number(form.quantity) || 0;

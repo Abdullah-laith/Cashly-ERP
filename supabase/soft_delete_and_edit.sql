@@ -59,7 +59,8 @@ ALTER TABLE IF EXISTS public.invoice_items
   ADD COLUMN IF NOT EXISTS invoice_id UUID,
   ADD COLUMN IF NOT EXISTS product_id UUID,
   ADD COLUMN IF NOT EXISTS quantity NUMERIC(15,2) NOT NULL DEFAULT 0,
-  ADD COLUMN IF NOT EXISTS price NUMERIC(19,4) NOT NULL DEFAULT 0;
+  ADD COLUMN IF NOT EXISTS price NUMERIC(19,4) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS cost_price NUMERIC(19,4) NOT NULL DEFAULT 0;
 
 CREATE INDEX IF NOT EXISTS invoices_active_idx ON public.invoices (organization_id, created_at DESC) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS products_active_idx ON public.products (organization_id, name) WHERE deleted_at IS NULL;
@@ -159,9 +160,19 @@ BEGIN
   END LOOP;
   new_total := GREATEST(0, new_subtotal - CASE WHEN COALESCE(p_payload ->> 'discount_mode', inv.discount_mode) = 'percent' THEN new_subtotal * new_discount / 100 ELSE new_discount END + new_shipping);
   old_debt := COALESCE(inv.remaining_debt, 0); new_debt := CASE WHEN COALESCE(p_payload ->> 'payment_type', inv.payment_type) IN ('credit', 'آجل') THEN new_total ELSE 0 END;
-  UPDATE public.invoice_items SET quantity = (x ->> 'quantity')::NUMERIC, price = COALESCE((x ->> 'price')::NUMERIC, price) FROM jsonb_array_elements(new_items) x WHERE invoice_id = inv.id AND product_id = (x ->> 'product_id')::UUID;
+  UPDATE public.invoice_items ii
+  SET quantity = (x ->> 'quantity')::NUMERIC,
+      price = COALESCE((x ->> 'price')::NUMERIC, ii.price),
+      cost_price = COALESCE(p.cost_price, p.buy_price, 0)
+  FROM jsonb_array_elements(new_items) x
+  JOIN public.products p ON p.id = (x ->> 'product_id')::UUID
+  WHERE ii.invoice_id = inv.id AND ii.product_id = (x ->> 'product_id')::UUID;
   DELETE FROM public.invoice_items WHERE invoice_id = inv.id AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(new_items) x WHERE (x ->> 'product_id')::UUID = invoice_items.product_id);
-  INSERT INTO public.invoice_items(invoice_id, product_id, quantity, price) SELECT inv.id, (x ->> 'product_id')::UUID, (x ->> 'quantity')::NUMERIC, COALESCE((x ->> 'price')::NUMERIC, 0) FROM jsonb_array_elements(new_items) x WHERE NOT EXISTS (SELECT 1 FROM public.invoice_items WHERE invoice_id = inv.id AND product_id = (x ->> 'product_id')::UUID);
+  INSERT INTO public.invoice_items(invoice_id, product_id, quantity, price, cost_price)
+  SELECT inv.id, p.id, (x ->> 'quantity')::NUMERIC, COALESCE((x ->> 'price')::NUMERIC, 0), COALESCE(p.cost_price, p.buy_price, 0)
+  FROM jsonb_array_elements(new_items) x
+  JOIN public.products p ON p.id = (x ->> 'product_id')::UUID
+  WHERE NOT EXISTS (SELECT 1 FROM public.invoice_items WHERE invoice_id = inv.id AND product_id = p.id);
   UPDATE public.invoices SET customer_name = COALESCE(p_payload ->> 'customer_name', customer_name), customer_phone = COALESCE(p_payload ->> 'customer_phone', customer_phone), customer_type = COALESCE(p_payload ->> 'customer_type', customer_type), notes = COALESCE(p_payload ->> 'notes', notes), subtotal_amount = new_subtotal, discount_amount = new_discount, discount_mode = COALESCE(p_payload ->> 'discount_mode', discount_mode), shipping_amount = new_shipping, total_amount = new_total, payment_type = COALESCE(p_payload ->> 'payment_type', payment_type), remaining_debt = new_debt WHERE id = inv.id;
   IF inv.customer_id IS NOT NULL THEN UPDATE public.customers SET balance = COALESCE(balance, 0) - old_debt + new_debt WHERE id = inv.customer_id; END IF;
   IF COALESCE(inv.payment_type, 'cash') IN ('cash', 'نقدي') AND inv.treasury_id IS NOT NULL THEN UPDATE public.treasuries SET balance = COALESCE(balance, 0) - inv.total_amount + new_total WHERE id = inv.treasury_id; END IF;

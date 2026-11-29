@@ -19,6 +19,9 @@ ALTER TABLE IF EXISTS public.treasuries
 ALTER TABLE IF EXISTS public.customers
   ADD COLUMN IF NOT EXISTS balance NUMERIC(19,4) DEFAULT 0,
   ADD COLUMN IF NOT EXISTS last_invoice_date TIMESTAMPTZ DEFAULT NOW();
+ALTER TABLE IF EXISTS public.invoice_items
+  ADD COLUMN IF NOT EXISTS cost_price NUMERIC(19,4) NOT NULL DEFAULT 0;
+
 ALTER TABLE IF EXISTS public.invoices
   ADD COLUMN IF NOT EXISTS invoice_number TEXT,
   ADD COLUMN IF NOT EXISTS customer_id UUID,
@@ -146,8 +149,8 @@ BEGIN
     UPDATE public.product_warehouse_stock
     SET quantity = quantity - requested
     WHERE product_id = product_id_value AND warehouse_id = warehouse_id_value;
-    INSERT INTO public.invoice_items (invoice_id, product_id, quantity, price)
-    VALUES (created_invoice.id, product_id_value, requested, COALESCE((line_item ->> 'price')::NUMERIC, 0));
+    INSERT INTO public.invoice_items (invoice_id, product_id, quantity, price, cost_price)
+    VALUES (created_invoice.id, product_id_value, requested, COALESCE((line_item ->> 'price')::NUMERIC, 0), COALESCE(product_row.cost_price, product_row.buy_price, 0));
     UPDATE public.products p SET quantity = COALESCE((SELECT SUM(s.quantity) FROM public.product_warehouse_stock s WHERE s.product_id = p.id), 0)
     WHERE p.id = product_id_value;
   END LOOP;

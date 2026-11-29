@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Printer, RefreshCw } from 'lucide-react';
 import { PeriodNavigator, createPeriodSelection, type PeriodSelection } from '@/components/ui/PeriodNavigator';
 
-const emptyData: ReportsData = { sales: 0, purchases: 0, expenses: 0, profit: 0, receivables: 0, invoiceCount: 0, topProducts: [] };
+const emptyData: ReportsData = { sales: 0, netSales: 0, cogs: 0, purchases: 0, expenses: 0, profit: 0, receivables: 0, cashIn: 0, invoiceCount: 0, topProducts: [] };
 const money = (value: number) => `${value.toLocaleString('ar-IQ')} د.ع`;
 const dateLabel = (value: string) => value ? new Date(`${value}T00:00:00`).toLocaleDateString('ar-IQ', { year: 'numeric', month: 'long', day: 'numeric' }) : 'اختر تاريخاً';
 
@@ -40,7 +40,7 @@ export default function ReportsPage() {
   const printReport = async () => {
     const report: ReportData = {
       title: 'مركز التقارير الشامل', period: periodLabel, organization,
-      summary: [['إجمالي المبيعات', data.sales], ['إجمالي المشتريات', data.purchases], ['المصاريف', data.expenses], ['صافي الربح', data.profit], ['ديون العملاء', data.receivables], ['عدد الفواتير', data.invoiceCount]].map(([label, value]) => ({ label: String(label), value: label === 'عدد الفواتير' ? Number(value).toLocaleString('en-US') : `${Number(value).toLocaleString('en-US')} د.ع` })),
+      summary: [['إجمالي المبيعات', data.sales], ['إجمالي المشتريات', data.purchases], ['تكلفة البضاعة المباعة', data.cogs], ['المصاريف التشغيلية', data.expenses], ['صافي الربح الفعلي', data.profit], ['ديون العملاء', data.receivables], ['عدد الفواتير', data.invoiceCount]].map(([label, value]) => ({ label: String(label), value: label === 'عدد الفواتير' ? Number(value).toLocaleString('en-US') : `${Number(value).toLocaleString('en-US')} د.ع` })),
       columns: [{ label: 'المنتج', key: 'name' }, { label: 'الكمية', key: 'quantity', align: 'center' }, { label: 'قيمة المبيعات', key: 'sales', align: 'left' }],
       rows: data.topProducts.map(product => ({ name: product.name, quantity: Number(product.quantity).toLocaleString('en-US'), sales: `${Number(product.sales).toLocaleString('en-US')} د.ع` })),
     };
@@ -58,7 +58,7 @@ export default function ReportsPage() {
       <div id="printable-report" className="space-y-6">
         <div className="print-report-heading hidden"><h1>مركز التقارير الشامل</h1><p>الفترة: {periodLabel}</p><p>تاريخ الطباعة: {new Date().toLocaleDateString('en-US')}</p></div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {([['إجمالي المبيعات', data.sales], ['إجمالي المشتريات', data.purchases], ['المصاريف', data.expenses], ['صافي الربح', data.profit], ['ديون العملاء', data.receivables], ['عدد الفواتير', data.invoiceCount]] as const).map(([label, value]) => <Card key={label}><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">{label}</CardTitle></CardHeader><CardContent><p className="text-3xl font-bold">{loading ? '...' : label === 'عدد الفواتير' ? Number(value).toLocaleString('ar-IQ') : money(Number(value))}</p></CardContent></Card>)}
+          {([['إجمالي المبيعات', data.sales], ['إجمالي المشتريات', data.purchases], ['تكلفة البضاعة المباعة', data.cogs], ['المصاريف التشغيلية', data.expenses], ['صافي الربح الفعلي', data.profit], ['ديون العملاء', data.receivables], ['عدد الفواتير', data.invoiceCount]] as const).map(([label, value]) => <Card key={label}><CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">{label}</CardTitle></CardHeader><CardContent><p className="text-3xl font-bold">{loading ? '...' : label === 'عدد الفواتير' ? Number(value).toLocaleString('ar-IQ') : money(Number(value))}</p></CardContent></Card>)}
         </div>
         <Card><CardHeader><CardTitle>الأكثر مبيعاً</CardTitle></CardHeader><CardContent>{data.topProducts.length ? <div className="overflow-x-auto"><table className="w-full text-right"><thead><tr><th className="border-b p-3">المنتج</th><th className="border-b p-3">الكمية</th><th className="border-b p-3">قيمة المبيعات</th></tr></thead><tbody>{data.topProducts.map(product => <tr key={product.name}><td className="border-b p-3">{product.name}</td><td className="border-b p-3">{product.quantity.toLocaleString('ar-IQ')}</td><td className="border-b p-3">{money(product.sales)}</td></tr>)}</tbody></table></div> : <p className="text-muted-foreground">لا توجد مبيعات في الفترة المحددة.</p>}</CardContent></Card>
       </div>

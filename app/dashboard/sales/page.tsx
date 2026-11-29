@@ -91,14 +91,19 @@ export default function SalesHistoryPage() {
       const { data, error } = await query;
 
       if (error) {
-        console.error('Error fetching invoices:', error);
+        console.error('Failed to fetch sales invoices:', error.message);
+        showToast(`تعذر تحميل سجل المبيعات: ${error.message}`);
       } else if (data) {
         setInvoices(data);
       }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error('Unexpected error fetching sales invoices:', message);
+      showToast(`تعذر تحميل سجل المبيعات: ${message}`);
     } finally {
       setLoading(false);
     }
-  }, [startDateIso, endDateIso]);
+  }, [startDateIso, endDateIso, showToast]);
 
   useEffect(() => {
     void fetchInvoices();

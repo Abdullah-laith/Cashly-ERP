@@ -2,7 +2,10 @@ import { supabase } from '@/lib/supabase';
 
 export async function getSuppliers() {
   const { data, error } = await supabase.from('suppliers').select('*').is('deleted_at', null).order('created_at', { ascending: false });
-  if (error) throw error;
+  if (error) {
+    console.error('Failed to load suppliers:', error.message);
+    throw new Error(`تعذر تحميل الموردين: ${error.message}`);
+  }
   return data;
 }
 

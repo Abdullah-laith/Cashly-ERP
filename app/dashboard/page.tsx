@@ -24,11 +24,16 @@ type Invoice = {
   invoice_number?: string;
   customer_name?: string;
   total_amount: number | string;
+  subtotal_amount?: number | string;
+  discount_amount?: number | string;
+  discount_mode?: string;
+  shipping_amount?: number | string;
   remaining_debt?: number | string;
   payment_type?: string;
   status?: string | null;
   created_at: string;
 };
+type InvoiceItem = { invoice_id: string; product_id: string | null; quantity: number | string; price: number | string; cost_price?: number | string | null; products?: { cost_price?: number | string | null; buy_price?: number | string | null } | null };
 type Point = { key: string; label: string; amount: number; profit: number; invoices: number; fullDate: string };
 
 const IQD = new Intl.NumberFormat('ar-IQ', { maximumFractionDigits: 0 });
@@ -81,27 +86,53 @@ export default function DashboardPage() {
   const [periodSelection, setPeriodSelection] = useState<PeriodSelection>(() => createPeriodSelection());
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [hoveredSegment, setHoveredSegment] = useState<string | null>(null);
-  const [stats, setStats] = useState({ purchases: 0, expenses: 0, receivables: 0 });
+  const [stats, setStats] = useState({ purchases: 0, expenses: 0, receivables: 0, cogs: 0, netSales: 0, cashIn: 0 });
+  const [invoiceItems, setInvoiceItems] = useState<InvoiceItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [activePoint, setActivePoint] = useState<number | null>(null);
   const [now, setNow] = useState<Date | null>(null);
+  const [loadError, setLoadError] = useState('');
 
   const period = periodSelection.mode === 'daily' ? 'today' : periodSelection.mode === 'monthly' ? 'month' : periodSelection.mode === 'yearly' ? 'year' : 'all';
   const fetchDashboard = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     const range = periodRange(periodSelection);
-    const invoiceQuery = supabase.from('invoices').select('id,invoice_number,customer_name,total_amount,remaining_debt,payment_type,status,created_at').is('deleted_at', null).neq('status', 'returned').order('created_at', { ascending: false });
+    const invoiceQuery = supabase.from('invoices').select('id,invoice_number,customer_name,total_amount,subtotal_amount,discount_amount,discount_mode,shipping_amount,remaining_debt,payment_type,status,created_at').is('deleted_at', null).neq('status', 'returned').order('created_at', { ascending: false });
     const purchasesQuery = supabase.from('purchases').select('total_cost');
     const expensesQuery = supabase.from('expenses').select('amount');
-    const [invoiceResult, purchasesResult, expensesResult, debtsResult] = await Promise.all([
+    const receiptsQuery = supabase.from('vouchers').select('amount').eq('type', 'receipt');
+    const [invoiceResult, purchasesResult, expensesResult, debtsResult, receiptsResult] = await Promise.all([
       range ? invoiceQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : invoiceQuery,
       range ? purchasesQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : purchasesQuery,
       range ? expensesQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : expensesQuery,
       supabase.from('invoices').select('remaining_debt').is('deleted_at', null).neq('status', 'returned').gt('remaining_debt', 0),
+      range ? receiptsQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : receiptsQuery,
     ]);
-    setInvoices((invoiceResult.data || []).filter(invoice => invoice.status !== 'returned'));
-    const sum = (rows: Record<string, unknown>[] | null, field: string) => (rows || []).reduce((total, row) => total + Number(row[field] || 0), 0);
-    setStats({ purchases: sum(purchasesResult.data, 'total_cost'), expenses: sum(expensesResult.data, 'amount'), receivables: sum(debtsResult.data, 'remaining_debt') });
+    const invoiceIds = (invoiceResult.data || []).map(invoice => invoice.id).filter(Boolean);
+    const itemsResult = invoiceIds.length ? await supabase.from('invoice_items').select('invoice_id, product_id, quantity, price, cost_price, products(cost_price, buy_price)').in('invoice_id', invoiceIds) : { data: [], error: null };
+    for (const [label, result] of [['invoices', invoiceResult], ['purchases', purchasesResult], ['expenses', expensesResult], ['receivables', debtsResult], ['receipts', receiptsResult]] as const) {
+      if (result.error) console.error(`Failed to load dashboard ${label}:`, result.error.message);
+    }
+    const failed = [invoiceResult, purchasesResult, expensesResult, debtsResult, receiptsResult, itemsResult].find(result => result.error);
+    if (failed?.error) {
+      setLoadError(`تعذر تحميل ملخص لوحة التحكم: ${failed.error.message}`);
+      setLoading(false);
+      return;
+    }
+    const activeInvoices = (invoiceResult.data || []).filter(invoice => invoice.status !== 'returned');
+    const rows = (itemsResult.data || []) as InvoiceItem[];
+    const sum = (values: Array<unknown>): number => values.reduce<number>((total, value) => total + Number(value || 0), 0);
+    const cogs = rows.reduce((total, item) => total + Number(item.quantity || 0) * (Number(item.cost_price || 0) || Number(item.products?.cost_price || item.products?.buy_price || 0)), 0);
+    const netSales = activeInvoices.reduce((total, invoice) => {
+      const subtotal = Number(invoice.subtotal_amount || 0) || Number(invoice.total_amount || 0) - Number(invoice.shipping_amount || 0);
+      const discount = invoice.discount_mode === 'percent' ? subtotal * Number(invoice.discount_amount || 0) / 100 : Number(invoice.discount_amount || 0);
+      return total + Math.max(0, subtotal - discount);
+    }, 0);
+    const cashSales = activeInvoices.filter(invoice => invoice.payment_type === 'cash' || invoice.payment_type === 'نقدي').reduce((total, invoice) => total + Number(invoice.total_amount || 0), 0);
+    setInvoices(activeInvoices);
+    setInvoiceItems(rows);
+    setStats({ purchases: sum((purchasesResult.data || []).map(row => row.total_cost)), expenses: sum((expensesResult.data || []).map(row => row.amount)), receivables: sum((debtsResult.data || []).map(row => row.remaining_debt)), cogs, netSales, cashIn: cashSales + sum((receiptsResult.data || []).map(row => row.amount)) });
     setLoading(false);
   }, [periodSelection]);
 
@@ -130,14 +161,18 @@ export default function DashboardPage() {
         return period === 'today' ? created.toDateString() === now.toDateString() && created.getHours() === date.getHours() : period === 'year' || period === 'all' ? created.getFullYear() === date.getFullYear() && created.getMonth() === date.getMonth() : dateKey(created) === dateKey(date);
       });
       const amount = matching.reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
+      const invoiceIds = new Set(matching.map(invoice => invoice.id));
+      const pointCogs = invoiceItems.filter(item => invoiceIds.has(item.invoice_id)).reduce((sum, item) => sum + Number(item.quantity || 0) * (Number(item.cost_price || 0) || Number(item.products?.cost_price || item.products?.buy_price || 0)), 0);
+      const pointNetSales = matching.reduce((sum, invoice) => { const subtotal = Number(invoice.subtotal_amount || 0) || Number(invoice.total_amount || 0) - Number(invoice.shipping_amount || 0); const discount = invoice.discount_mode === 'percent' ? subtotal * Number(invoice.discount_amount || 0) / 100 : Number(invoice.discount_amount || 0); return sum + Math.max(0, subtotal - discount); }, 0);
       const labelStep = period === 'today' ? 3 : period === 'year' || period === 'all' ? 1 : Math.max(1, Math.ceil(count / 7));
       const shouldShowLabel = period === 'year' || period === 'all' || index === 0 || index === count - 1 || index % labelStep === 0;
-      return { key: `${date.toISOString()}-${index}`, label: shouldShowLabel ? period === 'today' ? `${String(date.getHours()).padStart(2, '0')}:00` : period === 'year' || period === 'all' ? date.toLocaleDateString('ar-IQ', { month: 'short' }) : `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}` : '', amount, profit: amount, invoices: matching.length, fullDate: date.toLocaleDateString('ar-IQ', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }) };
+      return { key: `${date.toISOString()}-${index}`, label: shouldShowLabel ? period === 'today' ? `${String(date.getHours()).padStart(2, '0')}:00` : period === 'year' || period === 'all' ? date.toLocaleDateString('ar-IQ', { month: 'short' }) : `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}` : '', amount, profit: pointNetSales - pointCogs, invoices: matching.length, fullDate: date.toLocaleDateString('ar-IQ', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }) };
     });
-  }, [invoices, period, now]);
+  }, [invoices, invoiceItems, period, now]);
 
   const sales = invoices.filter(invoice => invoice.status !== 'returned').reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
-  const profit = sales - stats.purchases - stats.expenses;
+  const profit = stats.netSales - stats.cogs - stats.expenses;
+  const profitMargin = stats.netSales > 0 ? profit / stats.netSales * 100 : 0;
   const rawChartMax = Math.max(...points.map(point => point.amount), 0);
   const chartStep = rawChartMax > 0 ? 10 ** Math.floor(Math.log10(rawChartMax)) / 2 : 1000;
   const chartMax = rawChartMax > 0 ? Math.ceil(rawChartMax / chartStep) * chartStep : chartStep;
@@ -166,10 +201,10 @@ export default function DashboardPage() {
   };
 
   const kpiCards = [
-    { title: period === 'today' ? 'مبيعات اليوم' : `مبيعات ${periodLabel[period]}`, value: sales, href: '/dashboard/sales', icon: TrendingUp, tone: 'emerald' as const, note: `${invoices.length.toLocaleString('ar-IQ')} فاتورة` },
-    { title: 'المشتريات والمصاريف', value: stats.purchases + stats.expenses, href: '/dashboard/purchases', icon: Receipt, tone: 'violet' as const, note: `${money(stats.purchases)} مشتريات · ${money(stats.expenses)} تشغيل` },
-    { title: 'صافي الربح الفعلي', value: profit, href: '/dashboard/reports', icon: profit >= 0 ? Activity : TrendingDown, tone: profit >= 0 ? 'blue' as const : 'rose' as const, note: profit >= 0 ? 'بعد خصم التكلفة والمصاريف' : 'خسارة تحتاج إلى مراجعة' },
-    { title: 'السيولة والديون', value: Math.max(0, sales - stats.purchases - stats.expenses), href: '/dashboard/debts', icon: Wallet, tone: 'amber' as const, note: `${money(stats.receivables)} مستحقات آجلة` },
+    { title: period === 'today' ? 'مبيعات اليوم' : `مبيعات ${periodLabel[period]}`, value: sales, href: '/dashboard/sales', icon: TrendingUp, tone: 'emerald' as const, note: `${invoices.length.toLocaleString('ar-IQ')} فاتورة مكتملة` },
+    { title: `المصاريف والمشتريات — ${periodLabel[period]}`, value: stats.expenses, href: '/dashboard/finance/expenses', icon: Receipt, tone: 'violet' as const, note: `تشغيل: ${money(stats.expenses)} · مخزون: ${money(stats.purchases)}` },
+    { title: `صافي الربح الفعلي — ${periodLabel[period]}`, value: profit, href: '/dashboard/reports', icon: profit >= 0 ? Activity : TrendingDown, tone: profit >= 0 ? 'blue' as const : 'rose' as const, note: `هامش ${profitMargin.toFixed(1)}% · تكلفة: ${money(stats.cogs)} · مصاريف: ${money(stats.expenses)}` },
+    { title: `السيولة والديون — ${periodLabel[period]}`, value: stats.cashIn, href: '/dashboard/debts', icon: Wallet, tone: 'amber' as const, note: `${money(stats.receivables)} · رصيد كلي تراكمي` },
   ];
   const quickActions = [
     { name: 'فاتورة بيع سريعة', href: '/dashboard/invoicing', icon: FileText, tone: 'orange' as const },
@@ -179,6 +214,7 @@ export default function DashboardPage() {
   ];
 
   return <div className="dashboard-content space-y-6 bg-[#F8FAFC] text-[#0F172A]">
+    {loadError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{loadError}</p>}
     <section className="dashboard-heading flex flex-wrap items-end justify-between gap-4"><div><p className="mb-1 flex items-center gap-2 text-sm text-slate-500"><CalendarDays className="h-4 w-4 text-sky-300" /> {now ? now.toLocaleDateString('ar-IQ', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : 'ملخص اليوم'}</p><h1 className="text-2xl font-semibold">ملخص النشاط التجاري</h1></div><PeriodNavigator value={periodSelection} onChange={setPeriodSelection} /></section>
     {loading ? <CardSkeleton /> : <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="مؤشرات الأداء">{kpiCards.map(({ title, value, href, icon: Icon, tone, note }, index) => <Link key={title} href={href} className="group block cursor-pointer rounded-2xl" aria-label={`${title}: ${money(value)}`} style={{ animationDelay: `${index * 70}ms` }}><Card className="card-3d kpi-card h-full border border-slate-200/80/80 bg-white shadow-lg rounded-2xl transition-all duration-300 group-hover:-translate-y-1 group-hover:border-slate-300 group-hover:shadow-md group-active:scale-[0.985]"><CardContent className="flex items-start justify-between gap-3 p-4"><div className="min-w-0"><p className="text-sm text-slate-500">{title}</p><p className={`mt-2 truncate text-xl font-semibold text-slate-900 ${value < 0 ? 'text-rose-500' : ''}`}><AnimatedNumber value={value} /></p><p className="mt-1 truncate text-xs text-slate-500">{note}</p></div><div className="flex items-start gap-2"><Icon3D icon={Icon} tone={tone} size="md" /><ArrowUpLeft className="mt-1 h-4 w-4 text-slate-400 opacity-0 transition-all duration-200 group-hover:-translate-x-1 group-hover:opacity-100" /></div></CardContent></Card></Link>)}</section>}
     <section className="quick-actions-bar rounded-2xl border border-slate-200 bg-white p-4 shadow-sm" aria-label="الإجراءات اليومية السريعة" dir="rtl"><span className="quick-actions-label text-slate-800 font-semibold">إنجاز سريع</span><div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">{quickActions.map(({ name, href, icon: Icon, tone }, index) => <Link key={href} href={href} className="card-3d quick-action-inline group flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-right transition-all duration-300 hover:-translate-y-1 hover:border-slate-300 hover:shadow-md active:translate-y-0 active:scale-[0.985]" style={{ animationDelay: `${index * 70}ms` }}><Icon3D icon={Icon} tone={tone} size="sm" /><span className="flex-1 text-slate-800 font-semibold">{name}</span><ArrowUpLeft className="h-3.5 w-3.5 text-slate-500 transition-all duration-200 group-hover:-translate-x-1 group-hover:text-slate-700" /></Link>)}</div></section>

@@ -32,7 +32,9 @@ export default function CustomersPage() {
         if (active) setCustomers(data || []);
       })
       .catch((e: unknown) => {
-        if (active) setError(e instanceof Error ? e.message : 'تعذر تحميل العملاء');
+        const message = e instanceof Error ? e.message : 'تعذر تحميل العملاء';
+        console.error('Failed to load customers page:', message);
+        if (active) setError(message);
       });
     return () => { active = false; };
   }, []);

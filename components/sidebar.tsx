@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useOrganization } from '@/components/organization-provider';
 import { Icon3D } from '@/components/ui/Icon3D';
 import { useUserRole, isAdminRole } from '@/lib/permissions';
@@ -55,25 +55,10 @@ const menuItems = [
 
 export default function Sidebar({ settings, onNavigate }: { settings?: any; onNavigate?: () => void } = {}) {
   const pathname = usePathname();
-  const { organization, trialDaysRemaining } = useOrganization();
+  const { organization, trialDaysRemaining, returnedCount, trashCount } = useOrganization();
   const [openItems, setOpenItems] = useState<string[]>([]);
-  const [returnedCount, setReturnedCount] = useState(0);
-  const [trashCount, setTrashCount] = useState(0);
   const { role } = useUserRole();
   const visibleMenuItems = isAdminRole(role) ? menuItems : menuItems.filter(item => ['المبيعات', 'العملاء', 'المخزون والمنتجات'].includes(item.name)).map(item => item.name === 'المبيعات' ? { ...item, children: item.children?.filter(child => ['/dashboard/invoicing', '/dashboard/sales'].includes(child.path)) } : item);
-
-  useEffect(() => {
-    let active = true;
-    void supabase.auth.getUser().then(async ({ data: { user } }) => {
-      if (!user) return;
-      const { count } = await supabase.from('invoices').select('id', { count: 'exact', head: true }).eq('user_id', user.id).eq('status', 'returned').is('deleted_at', null);
-      if (active) setReturnedCount(count || 0);
-      const tables = ['invoices', 'products', 'customers', 'purchases', 'suppliers'];
-      const counts = await Promise.all(tables.map(table => supabase.from(table).select('id', { count: 'exact', head: true }).not('deleted_at', 'is', null)));
-      if (active) setTrashCount(counts.reduce((sum, result) => sum + (result.count || 0), 0));
-    });
-    return () => { active = false; };
-  }, []);
 
   const toggleAccordion = (name: string) => {
     setOpenItems(prev => prev.includes(name) ? prev.filter(i => i !== name) : [...prev, name]);

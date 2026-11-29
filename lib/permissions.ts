@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react';
-import { supabase } from '@/lib/supabase';
+import { useOrganization } from '@/components/organization-provider';
 
 export type UserRole = 'admin' | 'owner' | 'manager' | 'cashier' | 'staff' | string;
 export const ADMIN_ROLES = ['admin', 'owner', 'manager'];
@@ -19,16 +18,6 @@ export function canManageProducts(role?: string | null) { return isAdminRole(rol
 export function canAddCustomers(role?: string | null) { return isAdminRole(role) || isCashierRole(role); }
 
 export function useUserRole() {
-  const [role, setRole] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    let active = true;
-    void supabase.auth.getUser().then(async ({ data: { user } }) => {
-      if (!user) { if (active) setLoading(false); return; }
-      const { data } = await supabase.from('user_roles').select('role').eq('user_id', user.id).maybeSingle();
-      if (active) { setRole(data?.role || null); setLoading(false); }
-    });
-    return () => { active = false; };
-  }, []);
+  const { role, loading } = useOrganization();
   return { role, loading, isAdmin: isAdminRole(role), isCashier: isCashierRole(role) };
 }

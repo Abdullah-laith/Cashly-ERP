@@ -15,6 +15,7 @@ type Warehouse = { id: string; name: string; is_default: boolean };
 type Stock = { product_id: string; warehouse_id: string; quantity: number };
 type ProductForm = { name: string; serial_number: string; sell_price: string; cost_price: string; quantity: string; warehouseId: string };
 const emptyForm: ProductForm = { name: '', serial_number: '', sell_price: '0', cost_price: '0', quantity: '0', warehouseId: '' };
+const parseNumber = (value: string) => Number(value.replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[٬،]/g, '').replace(/٫/g, '.')) || 0;
 
 export default function ProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
@@ -32,23 +33,25 @@ export default function ProductsPage() {
   const load = async () => {
     const [productsResult, warehousesResult, stocksResult] = await Promise.all([
       (async () => {
-        const active = await supabase.from('products').select('id, name, serial_number, sell_price, cost_price, quantity').is('deleted_at', null).order('created_at', { ascending: false });
+        const active = await supabase.from('products').select('*').is('deleted_at', null).order('created_at', { ascending: false });
         if (!active.error) return active;
+        console.error('Failed to load active products:', active.error.message);
 
-        const withoutSerial = await supabase.from('products').select('id, name, sell_price, cost_price, quantity').is('deleted_at', null).order('created_at', { ascending: false });
-        if (!withoutSerial.error) return { ...withoutSerial, data: (withoutSerial.data || []).map(product => ({ ...product, serial_number: null })) };
+        const withoutSerial = await supabase.from('products').select('*').is('deleted_at', null).order('created_at', { ascending: false });
+        if (!withoutSerial.error) return withoutSerial;
 
-        const legacy = await supabase.from('products').select('id, name, serial_number, sell_price, cost_price, quantity').order('created_at', { ascending: false });
+        const legacy = await supabase.from('products').select('*').order('created_at', { ascending: false });
         if (!legacy.error) return { ...legacy, warning: `تعذر تطبيق فلتر المنتجات المحذوفة: ${active.error.message}` };
 
-        const minimal = await supabase.from('products').select('id, name, sell_price, cost_price, quantity');
-        if (!minimal.error) return { ...minimal, data: (minimal.data || []).map(product => ({ ...product, serial_number: null })), warning: `تعذر تحميل بعض أعمدة المنتجات: ${active.error.message}` };
+        const minimal = await supabase.from('products').select('*');
+        if (!minimal.error) return { ...minimal, warning: `تعذر تطبيق فلتر الحذف: ${active.error.message}` };
 
         return { data: null, error: new Error(`تعذر تحميل المنتجات: ${active.error.message}`) };
       })(),
       (async () => {
         const current = await supabase.from('warehouses').select('id, name, is_default').order('name');
         if (!current.error) return current;
+        console.error('Failed to load warehouse default flags:', current.error.message);
         const legacy = await supabase.from('warehouses').select('id, name').order('name');
         if (!legacy.error) return { ...legacy, data: (legacy.data || []).map(warehouse => ({ ...warehouse, is_default: false })) };
         return { data: null, error: new Error(`تعذر تحميل المخازن: ${current.error.message}`) };
@@ -67,7 +70,7 @@ export default function ProductsPage() {
     if ('warning' in productsResult && productsResult.warning) setMessage({ type: 'error', text: productsResult.warning });
   };
 
-  useEffect(() => { load().catch((error) => setMessage({ type: 'error', text: error instanceof Error ? error.message : 'تعذر تحميل المنتجات' })); }, []);
+  useEffect(() => { load().catch((error) => { const message = error instanceof Error ? error.message : 'تعذر تحميل المنتجات'; console.error('Failed to load products page:', message); setMessage({ type: 'error', text: message }); }); }, []);
   useEffect(() => { setPage(1); }, [selectedWarehouseId]);
 
   const openCreate = () => { setEditingId(null); setForm({ ...emptyForm, warehouseId: selectedWarehouseId === 'all' ? (warehouses.find(warehouse => warehouse.is_default) || warehouses[0])?.id || '' : selectedWarehouseId }); setMessage(null); setShowForm(true); };
@@ -83,8 +86,8 @@ export default function ProductsPage() {
     if (saving) return;
     if (!form.name.trim()) { setMessage({ type: 'error', text: 'اكتب اسم المنتج أولاً' }); return; }
     if (!form.warehouseId) { setMessage({ type: 'error', text: 'اختر المخزن أولاً' }); return; }
-    const payload = { name: form.name.trim(), serial_number: form.serial_number.trim() || null, sell_price: Number(form.sell_price) || 0, cost_price: Number(form.cost_price) || 0 };
-    const quantity = Number(form.quantity) || 0;
+    const payload = { name: form.name.trim(), serial_number: form.serial_number.trim() || null, sell_price: parseNumber(form.sell_price), cost_price: parseNumber(form.cost_price) };
+    const quantity = parseNumber(form.quantity);
     setSaving(true); setMessage(null);
     try {
       let productId = editingId;
@@ -129,7 +132,7 @@ export default function ProductsPage() {
       <div className="flex flex-wrap items-center justify-between gap-4"><h1 className="text-2xl font-bold">المنتجات</h1><Button type="button" onClick={openCreate} className="bg-[#FF685B] text-white"><Plus className="ml-2 h-4 w-4" /> إضافة منتج</Button></div>
       <div className="flex gap-2 overflow-x-auto rounded-xl border border-slate-200/80 bg-white p-2"><Button type="button" variant={selectedWarehouseId === 'all' ? 'default' : 'outline'} onClick={() => setSelectedWarehouseId('all')} className={selectedWarehouseId === 'all' ? 'bg-orange-500 text-white' : ''}>كل المخازن</Button>{warehouses.map(warehouse => <Button type="button" key={warehouse.id} variant={selectedWarehouseId === warehouse.id ? 'default' : 'outline'} onClick={() => setSelectedWarehouseId(warehouse.id)} className={selectedWarehouseId === warehouse.id ? 'bg-orange-500 text-white' : ''}>{warehouse.name} ({stocks.filter(stock => stock.warehouse_id === warehouse.id).reduce((sum, stock) => sum + stock.quantity, 0).toLocaleString()})</Button>)}</div>
       {message && <p role="status" className={message.type === 'error' ? 'text-sm text-red-500' : 'text-sm text-emerald-500'}>{message.text}</p>}
-      {showForm && <form onSubmit={save} className="space-y-4 rounded-xl border border-slate-200/80 bg-white p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">{editingId ? 'تعديل المنتج' : 'إضافة منتج'}</h2><Button type="button" variant="ghost" size="icon" aria-label="إغلاق" onClick={() => setShowForm(false)}><X className="h-4 w-4" /></Button></div><div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5"><Input placeholder="اسم المنتج" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /><Input placeholder="الرقم التسلسلي / SKU" value={form.serial_number} onChange={(event) => setForm({ ...form, serial_number: event.target.value })} /><Input type="number" min="0" step="0.01" placeholder="سعر البيع" value={form.sell_price} onChange={(event) => setForm({ ...form, sell_price: event.target.value })} /><Input type="number" min="0" step="0.01" placeholder="سعر الشراء" value={form.cost_price} onChange={(event) => setForm({ ...form, cost_price: event.target.value })} /><Input type="number" min="0" step="0.01" placeholder="الكمية" value={form.quantity} onChange={(event) => setForm({ ...form, quantity: event.target.value })} /><select className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-sm" value={form.warehouseId} onChange={(event) => setForm({ ...form, warehouseId: event.target.value })} required><option value="">اختر المخزن</option>{warehouses.map(warehouse => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></div><Button type="submit" disabled={saving} className="bg-[#FF685B] text-white">{saving ? 'جارٍ الحفظ...' : 'حفظ المنتج'}</Button></form>}
+      {showForm && <form onSubmit={save} className="space-y-4 rounded-xl border border-slate-200/80 bg-white p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">{editingId ? 'تعديل المنتج' : 'إضافة منتج'}</h2><Button type="button" variant="ghost" size="icon" aria-label="إغلاق" onClick={() => setShowForm(false)}><X className="h-4 w-4" /></Button></div><div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5"><Input placeholder="اسم المنتج" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /><Input placeholder="الرقم التسلسلي / SKU" value={form.serial_number} onChange={(event) => setForm({ ...form, serial_number: event.target.value })} /><Input type="number" min="0" step="0.01" placeholder="سعر البيع" value={form.sell_price} onChange={(event) => setForm({ ...form, sell_price: event.target.value })} /><div><Input type="text" inputMode="decimal" placeholder="سعر التكلفة" value={form.cost_price} onChange={(event) => setForm({ ...form, cost_price: event.target.value })} />{parseNumber(form.cost_price) === 0 && <p className="mt-1 text-[11px] text-amber-600">أضف التكلفة لحساب الربح بدقة</p>}</div><Input type="number" min="0" step="0.01" placeholder="الكمية" value={form.quantity} onChange={(event) => setForm({ ...form, quantity: event.target.value })} /><select className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-sm" value={form.warehouseId} onChange={(event) => setForm({ ...form, warehouseId: event.target.value })} required><option value="">اختر المخزن</option>{warehouses.map(warehouse => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></div><Button type="submit" disabled={saving} className="bg-[#FF685B] text-white">{saving ? 'جارٍ الحفظ...' : 'حفظ المنتج'}</Button></form>}
       {(() => {
         const filteredProducts = products.filter(product => selectedWarehouseId === 'all' || stocks.some(stock => stock.product_id === product.id && stock.warehouse_id === selectedWarehouseId));
         const pageSize = 30;

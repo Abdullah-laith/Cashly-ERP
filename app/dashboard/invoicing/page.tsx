@@ -28,13 +28,13 @@ type Customer = { id: string; name: string; phone?: string; address?: string; go
 type CartLine = Product & { qty: number; price: number };
 
 const money = (value: number) => `${value.toLocaleString()} د.ع`;
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Baghdad', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const newInvoiceNumber = () => `INV-${new Date().getTime().toString().slice(-8)}`;
 const normalizeDigits = (value: string) => value.replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
 const numberValue = (value: string) => Number(normalizeDigits(value)) || 0;
 
 export default function InvoicingPage() {
-  const { organization } = useOrganization();
+  const { organization, organizationId } = useOrganization();
   const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [warehouses, setWarehouses] = useState<any[]>([]);
@@ -182,7 +182,7 @@ export default function InvoicingPage() {
         customer_name: selectedCustomer?.name || customer.name || 'عميل نقدي', customer_phone: selectedCustomer?.phone || customer.phone,
         total_amount: total, payment_type: payment, remaining_debt: payment === 'cash' ? 0 : due,
         created_at: (() => {
-          const selected = invoiceDate ? new Date(`${invoiceDate}T00:00:00`) : new Date();
+          const selected = invoiceDate ? new Date(`${invoiceDate}T00:00:00+03:00`) : new Date();
           const current = new Date();
           if (invoiceDate === today()) selected.setHours(current.getHours(), current.getMinutes(), current.getSeconds(), current.getMilliseconds());
           return selected.toISOString();
@@ -193,14 +193,21 @@ export default function InvoicingPage() {
         items: cart.map(line => ({ product_id: line.id, quantity: line.qty, price: line.price })),
       };
       payload.customer_type = customerType;
+      payload.organization_id = organizationId;
       payload.subtotal_amount = subtotal;
       payload.discount_amount = discountValue;
       payload.discount_mode = discountMode;
       payload.shipping_amount = shippingNumber;
       if (!warehouseId) throw new Error('اختر المخزن قبل إتمام البيع');
       const { data: invoice, error } = await supabase.rpc('create_sale_atomic', { p_payload: payload });
-      if (error) throw error;
-      if (!invoice) throw new Error('تعذر إنشاء الفاتورة');
+      if (error) {
+        console.error('Failed to create sale invoice:', error.message);
+        throw error;
+      }
+      if (!invoice || typeof invoice !== 'object' || !('id' in invoice) || !(invoice as { id?: unknown }).id) {
+        console.error('Sale RPC returned no persisted invoice identifier:', invoice);
+        throw new Error('لم تُرجع قاعدة البيانات رقم الفاتورة المحفوظة؛ لم يتم تأكيد البيع');
+      }
       const invoiceForPrint: InvoiceData = {
         invoiceNumber,
         createdAt: payload.created_at,
@@ -218,7 +225,7 @@ export default function InvoicingPage() {
         currency: 'IQD',
       };
       soundEngine.playSaleSuccess();
-      void logAuditEvent({ action: 'create_sale', entityType: 'invoice', entityId: String(invoice), details: { invoice_number: invoiceNumber, customer: payload.customer_name, total: total, items: cart.length } });
+      void logAuditEvent({ action: 'create_sale', entityType: 'invoice', entityId: String((invoice as { id: string }).id), details: { invoice_number: invoiceNumber, customer: payload.customer_name, total: total, items: cart.length } });
       toast.success('تم حفظ البيع وتحديث المخزون');
       setPostSaleInvoice(invoiceForPrint);
       if (print) {

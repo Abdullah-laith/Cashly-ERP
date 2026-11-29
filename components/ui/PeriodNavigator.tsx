@@ -14,18 +14,28 @@ export type PeriodSelection = {
   endDate: string;
 };
 
+const BAGHDAD_TIME_ZONE = 'Asia/Baghdad';
+const baghdadParts = (date: Date) => {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: BAGHDAD_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
+  return Object.fromEntries(parts.filter(part => part.type !== 'literal').map(part => [part.type, Number(part.value)])) as { year: number; month: number; day: number };
+};
+
 export const localDateKey = (date = new Date()) => {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  const { year, month, day } = baghdadParts(date);
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+};
+
+export const baghdadDateRange = (dateKey: string) => {
+  const start = new Date(`${dateKey}T00:00:00+03:00`);
+  const end = new Date(`${dateKey}T23:59:59.999+03:00`);
+  return { start, end };
 };
 
 export const createPeriodSelection = (date = new Date()): PeriodSelection => ({
   mode: 'daily',
   date: localDateKey(date),
-  month: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`,
-  year: date.getFullYear(),
+  month: `${baghdadParts(date).year}-${String(baghdadParts(date).month).padStart(2, '0')}`,
+  year: baghdadParts(date).year,
   startDate: localDateKey(date),
   endDate: localDateKey(date),
 });
@@ -34,29 +44,31 @@ export function periodRange(selection: PeriodSelection) {
   if (selection.mode === 'all') return null;
   if (selection.mode === 'custom') {
     if (!selection.startDate || !selection.endDate) return null;
-    return { start: new Date(`${selection.startDate}T00:00:00`), end: new Date(`${selection.endDate}T23:59:59.999`) };
+    return { start: new Date(`${selection.startDate}T00:00:00+03:00`), end: new Date(`${selection.endDate}T23:59:59.999+03:00`) };
   }
   if (selection.mode === 'daily') {
-    return { start: new Date(`${selection.date}T00:00:00`), end: new Date(`${selection.date}T23:59:59.999`) };
+    return baghdadDateRange(selection.date);
   }
   if (selection.mode === 'monthly') {
     const [year, month] = selection.month.split('-').map(Number);
-    return { start: new Date(year, month - 1, 1), end: new Date(year, month, 0, 23, 59, 59, 999) };
+    const monthKey = `${year}-${String(month).padStart(2, '0')}`;
+    const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    return { start: new Date(`${monthKey}-01T00:00:00+03:00`), end: new Date(`${monthKey}-${String(days).padStart(2, '0')}T23:59:59.999+03:00`) };
   }
-  return { start: new Date(selection.year, 0, 1), end: new Date(selection.year, 11, 31, 23, 59, 59, 999) };
+  return { start: new Date(`${selection.year}-01-01T00:00:00+03:00`), end: new Date(`${selection.year}-12-31T23:59:59.999+03:00`) };
 }
 
-const monthFormatter = new Intl.DateTimeFormat('ar-IQ', { month: 'long', year: 'numeric' });
-const dayFormatter = new Intl.DateTimeFormat('ar-IQ', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const monthFormatter = new Intl.DateTimeFormat('ar-IQ', { month: 'long', year: 'numeric', timeZone: BAGHDAD_TIME_ZONE });
+const dayFormatter = new Intl.DateTimeFormat('ar-IQ', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: BAGHDAD_TIME_ZONE });
 const modes: Array<[PeriodMode, string]> = [['daily', 'يومي'], ['monthly', 'شهري'], ['yearly', 'سنوي'], ['custom', 'فترة مخصصة'], ['all', 'الكل']];
 
 export function PeriodNavigator({ value, onChange, className }: { value: PeriodSelection; onChange: (value: PeriodSelection) => void; className?: string }) {
   const [monthPickerOpen, setMonthPickerOpen] = useState(false);
   const currentDate = useMemo(() => new Date(), []);
   const todayKey = localDateKey(currentDate);
-  const selectedDate = useMemo(() => new Date(`${value.date}T00:00:00`), [value.date]);
+  const selectedDate = useMemo(() => new Date(`${value.date}T00:00:00+03:00`), [value.date]);
   const [selectedYear, selectedMonth] = value.month.split('-').map(Number);
-  const monthDate = new Date(selectedYear || currentDate.getFullYear(), (selectedMonth || currentDate.getMonth() + 1) - 1, 1);
+  const monthDate = new Date(`${selectedYear || currentDate.getFullYear()}-${String(selectedMonth || baghdadParts(currentDate).month).padStart(2, '0')}-01T00:00:00+03:00`);
   const monthNames = useMemo(() => Array.from({ length: 12 }, (_, index) => new Intl.DateTimeFormat('ar-IQ', { month: 'long' }).format(new Date(2020, index, 1))), []);
   const update = (patch: Partial<PeriodSelection>) => onChange({ ...value, ...patch });
   const shiftDate = (amount: number) => {
