@@ -1,5 +1,6 @@
 'use client';
 
+import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Card, CardContent } from '@/components/ui/card';
@@ -39,8 +40,8 @@ type Point = { key: string; label: string; amount: number; profit: number; invoi
 
 const BAGHDAD_TIME_ZONE = 'Asia/Baghdad';
 const IQD = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
-const money = (value: number) => `${IQD.format(Math.round(value))} د.ع`;
-const compactMoney = (value: number) => `${IQD.format(Math.round(value))} د.ع`;
+const money = (value: number) => `${IQD.format(Math.round(value))} ${currencySymbol()}`;
+const compactMoney = (value: number) => `${IQD.format(Math.round(value))} ${currencySymbol()}`;
 const baghdadDateFormatter = new Intl.DateTimeFormat('en-US', { timeZone: BAGHDAD_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
 const baghdadHourFormatter = new Intl.DateTimeFormat('en-US', { timeZone: BAGHDAD_TIME_ZONE, hour: 'numeric', hour12: false });
 const baghdadDateKey = (value: string | Date) => {
@@ -88,6 +89,7 @@ function startForPeriod(period: Period) {
 }
 
 export default function DashboardPage() {
+  useCurrencySubscription();
   const router = useRouter();
   const { organization } = useOrganization();
   const [periodSelection, setPeriodSelection] = useState<PeriodSelection>(() => createPeriodSelection());

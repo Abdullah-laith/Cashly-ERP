@@ -1,5 +1,6 @@
 'use client';
 
+import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import { FormEvent, useEffect, useState } from 'react';
 import { getSuppliers, addSupplier } from '@/lib/suppliers';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -18,6 +19,7 @@ type Supplier = {
 const emptyForm = { name: '', phone: '', address: '' };
 
 export default function SuppliersPage() {
+  useCurrencySubscription();
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [form, setForm] = useState(emptyForm);
   const [showForm, setShowForm] = useState(false);
@@ -94,7 +96,7 @@ export default function SuppliersPage() {
             <TableRow key={supplier.id}>
               <TableCell className="px-4 py-3 text-right whitespace-nowrap">{supplier.name}</TableCell>
               <TableCell className="px-4 py-3 text-right whitespace-nowrap">{supplier.phone || '—'}</TableCell>
-              <TableCell className={`px-4 py-3 text-right whitespace-nowrap ${(supplier.balance ?? 0) < 0 ? 'text-red-500' : 'text-emerald-500'}`}>{(supplier.balance ?? 0).toLocaleString()} د.ع</TableCell>
+              <TableCell className={`px-4 py-3 text-right whitespace-nowrap ${(supplier.balance ?? 0) < 0 ? 'text-red-500' : 'text-emerald-500'}`}>{(supplier.balance ?? 0).toLocaleString('en-US')} {currencySymbol()}</TableCell>
             </TableRow>
           ))}</TableBody>
         </Table>

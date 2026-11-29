@@ -1,4 +1,5 @@
 'use client';
+import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import { Bell, Menu, User, AlertTriangle, CreditCard } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -9,6 +10,7 @@ import { useDashboard } from '@/src/context/DashboardContext';
 type Notice = { id: string; text: string; href: string; kind: 'stock' | 'debt' };
 
 export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
+  useCurrencySubscription();
   const { organization, role: dashboardRole, user } = useDashboard();
   const [open, setOpen] = useState(false);
   const [notices, setNotices] = useState<Notice[]>([]);
@@ -27,7 +29,7 @@ export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
     const { data: debts } = await supabase.from('invoices').select('remaining_debt').is('deleted_at', null).neq('status', 'returned').gt('remaining_debt', 0);
     if (debts && debts.length) {
       const total = debts.reduce((a, d) => a + Number(d.remaining_debt), 0);
-      list.push({ id: 'debts', kind: 'debt', href: '/dashboard/debts', text: `${debts.length} فاتورة غير مسددة بإجمالي ${total.toLocaleString()} د.ع` });
+      list.push({ id: 'debts', kind: 'debt', href: '/dashboard/debts', text: `${debts.length} فاتورة غير مسددة بإجمالي ${total.toLocaleString('en-US')} ${currencySymbol()}` });
     }
     setNotices(list);
   };

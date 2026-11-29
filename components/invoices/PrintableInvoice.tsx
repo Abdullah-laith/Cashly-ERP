@@ -1,5 +1,6 @@
 'use client';
 
+import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 export type PrintableInvoiceLine = {
   name: string;
   qty: number;
@@ -20,7 +21,7 @@ export type PrintableInvoiceData = {
   discountMode: 'amount' | 'percent';
   shipping: number;
   total: number;
-  currency: 'IQD' | 'USD';
+  currency: string;
 };
 
 type PrintableInvoiceProps = {
@@ -33,10 +34,11 @@ type PrintableInvoiceProps = {
   };
 };
 
-const formatMoney = (value: number, currency: 'IQD' | 'USD') =>
-  `${value.toLocaleString('ar-IQ')} ${currency === 'IQD' ? 'د.ع' : '$'}`;
+const formatMoney = (value: number, currency: string) =>
+  `${value.toLocaleString('en-US')} ${currencySymbol()}`;
 
 export default function PrintableInvoice({ invoice, organization }: PrintableInvoiceProps) {
+  useCurrencySubscription();
   const customerType = invoice.customerType === 'online' ? 'أونلاين' : 'زيارة للمحل';
   const paymentType = invoice.paymentType === 'credit' ? 'آجل' : 'نقدي';
   const date = new Date(invoice.createdAt);
@@ -55,7 +57,7 @@ export default function PrintableInvoice({ invoice, organization }: PrintableInv
         <div className="print-invoice-meta">
           <p className="print-invoice-title">فاتورة بيع</p>
           <p>رقم الفاتورة: <strong>{invoice.invoiceNumber}</strong></p>
-          <p>التاريخ والوقت: {date.toLocaleString('ar-IQ')}</p>
+          <p>التاريخ والوقت: {date.toLocaleString('en-US')}</p>
           <p>حالة الدفع: <strong>{paymentType}</strong></p>
         </div>
       </header>

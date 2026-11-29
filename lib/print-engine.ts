@@ -1,4 +1,5 @@
 'use client';
+import { formatMoney } from '@/lib/currency';
 
 export type InvoiceLine = {
   name: string;
@@ -21,7 +22,7 @@ export type InvoiceData = {
   discountMode: 'amount' | 'percent';
   shipping: number;
   total: number;
-  currency: 'IQD' | 'USD';
+  currency: string;
   returnReason?: string;
   returnNote?: string;
   returnedAt?: string;
@@ -53,8 +54,8 @@ const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c
 
 const numberFormatter = new Intl.NumberFormat('en-US');
 export const formatPrintNumber = (value: unknown) => numberFormatter.format(Number(value || 0));
-export const formatPrintMoney = (value: unknown, currency: 'IQD' | 'USD' = 'IQD') => `${formatPrintNumber(value)} ${currency === 'IQD' ? 'د.ع' : '$'}`;
-const ltr = (value: unknown) => escapeHtml(value);
+export const formatPrintMoney = (value: unknown, _currency?: string) => formatMoney(Number(value || 0));
+const ltr = (value: unknown) => `<bdi dir="ltr">${escapeHtml(value)}</bdi>`;
 
 const printStyles = `
   @page { size: A4; margin: 0; }
@@ -142,7 +143,7 @@ const printHtml = async (html: string, title: string) => {
 
 const organizationHeader = (organization: InvoiceOrganization, title: string, meta: string) => {
   const logo = organization.logo_url ? `<img class="logo" src="${escapeHtml(organization.logo_url)}" alt="شعار الشركة">` : '<span class="logo-placeholder">C</span>';
-  return `<div class="topbar"></div><table class="header-table"><tr><td class="company-cell">${logo}<div class="company-copy"><h1>${escapeHtml(organization.business_name || 'Cashly')}</h1>${organization.business_phone ? `<p class="muted">${ltr(organization.business_phone)}</p>` : ''}${organization.business_address ? `<p class="muted">${escapeHtml(organization.business_address)}</p>` : ''}</div></td><td class="meta-cell"><span class="title-badge">${escapeHtml(title)}</span><p class="meta-line">${escapeHtml(meta)}</p><p class="meta-line">تاريخ الطباعة: ${ltr(new Date().toLocaleDateString('en-US'))}</p></td></tr></table>`;
+  return `<div class="topbar"></div><table class="header-table"><tr><td class="company-cell">${logo}<div class="company-copy"><h1>${escapeHtml(organization.business_name || 'Cashly')}</h1>${organization.business_phone ? `<p class="muted">${ltr(organization.business_phone)}</p>` : ''}${organization.business_address ? `<p class="muted">${escapeHtml(organization.business_address)}</p>` : ''}</div></td><td class="meta-cell"><span class="title-badge">${escapeHtml(title)}</span><p class="meta-line">${meta}</p><p class="meta-line">تاريخ الطباعة: ${ltr(new Date().toLocaleDateString('en-US'))}</p></td></tr></table>`;
 };
 
 export async function printInvoicePDF(invoice: InvoiceData, organization: InvoiceOrganization): Promise<void> {
@@ -160,6 +161,6 @@ export async function printReportPDF(report: ReportData): Promise<void> {
   const summary = report.summary?.length ? `<table class="report-summary"><tr>${report.summary.map(item => `<td><span>${escapeHtml(item.label)}</span><strong>${escapeHtml(item.value)}</strong></td>`).join('')}</tr></table>` : '';
   const rows = report.rows.length ? report.rows.map(row => `<tr>${columns.map(column => `<td style="text-align:${column.align || 'right'}">${escapeHtml(row[column.key])}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${columns.length}" style="text-align:center">لا توجد بيانات</td></tr>`;
   const total = report.totalLabel && report.totalValue !== undefined ? `<div class="report-total">${escapeHtml(report.totalLabel)}: ${escapeHtml(report.totalValue)}</div>` : '';
-  const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${escapeHtml(report.title)}</title><style>${printStyles}</style></head><body><main class="page">${organizationHeader(report.organization, report.title, report.period || '')}${summary}<table class="report-table"><thead><tr>${columns.map(column => `<th style="text-align:${column.align || 'right'}">${escapeHtml(column.label)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>${total}<div class="footer">${escapeHtml(report.organization.business_name || 'Cashly')} · ${ltr(new Date().toLocaleDateString('en-US'))}</div></main></body></html>`;
+  const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${escapeHtml(report.title)}</title><style>${printStyles}</style></head><body><main class="page">${organizationHeader(report.organization, report.title, escapeHtml(report.period || ''))}${summary}<table class="report-table"><thead><tr>${columns.map(column => `<th style="text-align:${column.align || 'right'}">${escapeHtml(column.label)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>${total}<div class="footer">${escapeHtml(report.organization.business_name || 'Cashly')} · ${ltr(new Date().toLocaleDateString('en-US'))}</div></main></body></html>`;
   await printHtml(html, 'طباعة التقرير');
 }

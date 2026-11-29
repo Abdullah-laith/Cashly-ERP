@@ -2,13 +2,12 @@
 ALTER TABLE public.organizations
   ADD COLUMN IF NOT EXISTS invoice_counter INTEGER NOT NULL DEFAULT 0;
 
+-- Never lower a counter on reruns. Include deleted invoices and existing suffixes.
 UPDATE public.organizations o
-SET invoice_counter = COALESCE((
-  SELECT COUNT(*)::INTEGER
-  FROM public.invoices i
-  WHERE i.organization_id = o.id
-), 0)
-WHERE COALESCE(o.invoice_counter, 0) = 0;
+SET invoice_counter = GREATEST(COALESCE(o.invoice_counter, 0),
+  (SELECT COUNT(*)::INTEGER FROM public.invoices i WHERE i.organization_id = o.id),
+  COALESCE((SELECT MAX(substring(i.invoice_number FROM '^INV-([0-9]+)$')::INTEGER)
+    FROM public.invoices i WHERE i.organization_id = o.id), 0));
 
 CREATE UNIQUE INDEX IF NOT EXISTS invoices_organization_invoice_number_idx
   ON public.invoices (organization_id, invoice_number);
@@ -88,7 +87,7 @@ BEGIN
     payment_type, remaining_debt, created_at, notes, warehouse_id, treasury_id,
     status, user_id, organization_id, deleted_at
   ) VALUES (
-    'INV-' || lpad(next_invoice_number::text, 4, '0'),
+    'INV-' || lpad(next_invoice_number::text, GREATEST(4, length(next_invoice_number::text)), '0'),
     NULLIF(p_payload ->> 'customer_id', '')::UUID, p_payload ->> 'customer_name',
     p_payload ->> 'customer_phone', p_payload ->> 'customer_type',
     COALESCE((p_payload ->> 'subtotal_amount')::NUMERIC, 0),

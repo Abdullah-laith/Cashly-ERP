@@ -1,5 +1,6 @@
 'use client';
 
+import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -9,10 +10,11 @@ import { printReportPDF } from '@/lib/print-engine';
 import { useOrganization } from '@/components/organization-provider';
 
 export default function CashClosingPage() {
+  useCurrencySubscription();
   const [report, setReport] = useState({ salesCash: 0, debtsCollected: 0, expenses: 0, netCash: 0 });
   const [loading, setLoading] = useState(true);
   const { organization } = useOrganization();
-  const printReport = () => void printReportPDF({ title: 'تقفيل الصندوق اليومي', period: 'اليوم', organization, columns: [{ label: 'البند', key: 'label' }, { label: 'المبلغ', key: 'value', align: 'left' }], rows: [{ label: 'مبيعات نقدي', value: `${report.salesCash.toLocaleString('en-US')} د.ع` }, { label: 'ديون محصلة', value: `${report.debtsCollected.toLocaleString('en-US')} د.ع` }, { label: 'المصاريف', value: `${report.expenses.toLocaleString('en-US')} د.ع` }], totalLabel: 'صافي الصندوق', totalValue: `${report.netCash.toLocaleString('en-US')} د.ع` });
+  const printReport = () => void printReportPDF({ title: 'تقفيل الصندوق اليومي', period: 'اليوم', organization, columns: [{ label: 'البند', key: 'label' }, { label: 'المبلغ', key: 'value', align: 'left' }], rows: [{ label: 'مبيعات نقدي', value: `${report.salesCash.toLocaleString('en-US')} ${currencySymbol()}` }, { label: 'ديون محصلة', value: `${report.debtsCollected.toLocaleString('en-US')} ${currencySymbol()}` }, { label: 'المصاريف', value: `${report.expenses.toLocaleString('en-US')} ${currencySymbol()}` }], totalLabel: 'صافي الصندوق', totalValue: `${report.netCash.toLocaleString('en-US')} ${currencySymbol()}` });
 
   useEffect(() => {
     fetchData();
@@ -54,9 +56,9 @@ export default function CashClosingPage() {
         <Card className="bg-white border-slate-200/80">
           <CardHeader><CardTitle>ملخص الحركة النقدية لهذا اليوم</CardTitle></CardHeader>
           <CardContent className="space-y-4">
-            <div className="flex justify-between py-2 border-b border-slate-200/80"><span>مبيعات نقدي:</span> <span className="font-bold text-[#10B981]">{report.salesCash.toLocaleString()} د.ع</span></div>
-            <div className="flex justify-between py-2 border-b border-slate-200/80"><span>المصاريف:</span> <span className="font-bold text-[#EF4444]">{report.expenses.toLocaleString()} د.ع</span></div>
-            <div className="flex justify-between py-2 text-xl font-bold"><span>صافي الصندوق:</span> <span className="text-slate-900">{report.netCash.toLocaleString()} د.ع</span></div>
+            <div className="flex justify-between py-2 border-b border-slate-200/80"><span>مبيعات نقدي:</span> <span className="font-bold text-[#10B981]">{report.salesCash.toLocaleString('en-US')} {currencySymbol()}</span></div>
+            <div className="flex justify-between py-2 border-b border-slate-200/80"><span>المصاريف:</span> <span className="font-bold text-[#EF4444]">{report.expenses.toLocaleString('en-US')} {currencySymbol()}</span></div>
+            <div className="flex justify-between py-2 text-xl font-bold"><span>صافي الصندوق:</span> <span className="text-slate-900">{report.netCash.toLocaleString('en-US')} {currencySymbol()}</span></div>
             <Button onClick={printReport} className="w-full bg-blue-600 mt-4"><Printer className="w-4 h-4 mr-2"/> طباعة التقرير</Button>
           </CardContent>
         </Card>

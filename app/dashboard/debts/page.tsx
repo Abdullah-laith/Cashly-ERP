@@ -1,5 +1,6 @@
 'use client';
 
+import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -14,6 +15,7 @@ interface Debt {
 }
 
 export default function DebtsPage() {
+  useCurrencySubscription();
   const [debts, setDebts] = useState<Debt[]>([]);
 
   useEffect(() => {
@@ -61,7 +63,7 @@ export default function DebtsPage() {
                 <TableRow key={d.id} className="border-slate-200/80">
                   <TableCell>{d.customer_name}</TableCell>
                   <TableCell>{d.customer_phone}</TableCell>
-                  <TableCell className="text-[#FF6B5B] font-bold">{d.remaining_debt.toLocaleString()} د.ع</TableCell>
+                  <TableCell className="text-[#FF6B5B] font-bold">{d.remaining_debt.toLocaleString('en-US')} {currencySymbol()}</TableCell>
                   <TableCell>
                     <Button size="sm" className="bg-gradient-to-r from-orange-500 to-amber-500 text-white" onClick={() => settleDebt(d.id)}>سداد كامل</Button>
                   </TableCell>

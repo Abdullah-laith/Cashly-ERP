@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
+import { setSystemCurrency } from '@/lib/currency';
 
 export type OrganizationSettings = {
   id?: string;
@@ -69,6 +70,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     if (roleResult.error) console.error('Failed to load user role:', roleResult.error.message);
     if (settings) {
       const normalized = { ...defaults, ...settings, business_name: settings.business_name || settings.org_name || 'Cashly', business_address: settings.business_address || settings.address || '' } as OrganizationSettings;
+      setSystemCurrency(normalized.default_currency || normalized.currency || 'IQD');
       setOrganization(normalized);
       setProfile(settings as Record<string, unknown>);
       setOrganizationId(settings.organization_id || settings.id || null);

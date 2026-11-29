@@ -1,3 +1,4 @@
+import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import type { InvoiceData, InvoiceOrganization } from '@/lib/print-engine';
 
 const normalizeIraqiPhone = (phone?: string) => {
@@ -10,7 +11,7 @@ const normalizeIraqiPhone = (phone?: string) => {
   return digits;
 };
 
-const money = (value: number) => `${Number(value || 0).toLocaleString('ar-IQ')} د.ع`;
+const money = (value: number) => `${Number(value || 0).toLocaleString('en-US')} ${currencySymbol()}`;
 
 export function formatInvoiceWhatsApp(invoice: InvoiceData, organization?: InvoiceOrganization) {
   const date = new Date(invoice.createdAt).toLocaleString('ar-IQ', { dateStyle: 'medium', timeStyle: 'short' });

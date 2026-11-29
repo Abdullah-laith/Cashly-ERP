@@ -1,5 +1,6 @@
 'use client';
 
+import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -12,6 +13,7 @@ import { logTransaction } from '@/lib/ledger';
 import { useToast } from '@/components/ui/toast-provider';
 
 export default function AccountsPage() {
+  useCurrencySubscription();
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<'debts' | 'expenses'>('debts');
   const [debts, setDebts] = useState<any[]>([]);
@@ -67,7 +69,7 @@ export default function AccountsPage() {
 
       {activeTab === 'debts' ? (
         <div className="space-y-6">
-          <Card className="bg-white border-slate-200/80 w-fit"><CardHeader className="pb-2"><CardTitle className="text-sm text-slate-500">إجمالي الديون لنا</CardTitle></CardHeader><CardContent><p className="text-2xl font-bold text-[#FF6B5B]">{debts.reduce((s,d) => s + d.remaining_debt, 0).toLocaleString()} د.ع</p></CardContent></Card>
+          <Card className="bg-white border-slate-200/80 w-fit"><CardHeader className="pb-2"><CardTitle className="text-sm text-slate-500">إجمالي الديون لنا</CardTitle></CardHeader><CardContent><p className="text-2xl font-bold text-[#FF6B5B]">{debts.reduce((s,d) => s + d.remaining_debt, 0).toLocaleString('en-US')} {currencySymbol()}</p></CardContent></Card>
           <Input className="bg-white border-slate-200/80 max-w-sm" placeholder="بحث بالاسم أو الهاتف..." onChange={e => setSearchTerm(e.target.value)} />
           <Table className="bg-white border border-slate-200/80 rounded-xl">
             <TableHeader><TableRow className="border-slate-200/80 hover:bg-transparent"><TableHead>الزبون</TableHead><TableHead>المتبقي</TableHead><TableHead className="text-center">إجراءات</TableHead></TableRow></TableHeader>
@@ -75,10 +77,10 @@ export default function AccountsPage() {
               {debts.filter(d => d.customer_name.includes(searchTerm)).map(d => (
                 <TableRow key={d.id} className="border-slate-200/80 hover:bg-slate-50">
                   <TableCell>{d.customer_name}<br/><span className="text-xs text-slate-500">{d.customer_phone}</span></TableCell>
-                  <TableCell className="font-bold text-[#FF6B5B]">{d.remaining_debt.toLocaleString()} د.ع</TableCell>
+                  <TableCell className="font-bold text-[#FF6B5B]">{d.remaining_debt.toLocaleString('en-US')} {currencySymbol()}</TableCell>
                   <TableCell className="flex justify-center gap-2">
                     <Button size="sm" variant="secondary" onClick={() => settleDebt(d.id, d.remaining_debt)}>تسديد</Button>
-                    <Button size="sm" variant="outline" className="text-green-500" onClick={() => window.open(`https://wa.me/${d.customer_phone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`أهلاً ${d.customer_name}، المتبقي بذمتك ${d.remaining_debt.toLocaleString()} د.ع.`)}`)}><MessageCircle className="w-4 h-4"/></Button>
+                    <Button size="sm" variant="outline" className="text-green-500" onClick={() => window.open(`https://wa.me/${d.customer_phone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`أهلاً ${d.customer_name}، المتبقي بذمتك ${d.remaining_debt.toLocaleString('en-US')} ${currencySymbol()}.`)}`)}><MessageCircle className="w-4 h-4"/></Button>
                   </TableCell>
                 </TableRow>
               ))}
@@ -87,11 +89,11 @@ export default function AccountsPage() {
         </div>
       ) : (
         <div className="space-y-6">
-          <Card className="bg-white border-slate-200/80 w-fit"><CardHeader className="pb-2"><CardTitle className="text-sm text-slate-500">إجمالي المصاريف</CardTitle></CardHeader><CardContent><p className="text-2xl font-bold text-[#EF4444]">{expenses.reduce((s,e) => s + Number(e.amount), 0).toLocaleString()} د.ع</p></CardContent></Card>
+          <Card className="bg-white border-slate-200/80 w-fit"><CardHeader className="pb-2"><CardTitle className="text-sm text-slate-500">إجمالي المصاريف</CardTitle></CardHeader><CardContent><p className="text-2xl font-bold text-[#EF4444]">{expenses.reduce((s,e) => s + Number(e.amount), 0).toLocaleString('en-US')} {currencySymbol()}</p></CardContent></Card>
           <Card className="bg-white border-slate-200/80 p-6 space-y-4">
             <div className="flex gap-2">
               <Input placeholder="عنوان المصروف" value={newExpense.title} onChange={e => setNewExpense({...newExpense, title: e.target.value})} />
-              <CurrencyInput placeholder="المبلغ (د.ع)" value={newExpense.amount ? String(newExpense.amount) : ''} onValueChange={value => setNewExpense({...newExpense, amount: Number(value) || 0})} />
+              <CurrencyInput placeholder={"المبلغ (د.ع)".replaceAll('د.ع', currencySymbol())} value={newExpense.amount ? String(newExpense.amount) : ''} onValueChange={value => setNewExpense({...newExpense, amount: Number(value) || 0})} />
               <Input type="date" value={newExpense.date} onChange={e => setNewExpense({...newExpense, date: e.target.value})} className="w-40" />
               <Button onClick={addExpense} className="bg-blue-600"><Plus className="w-4 h-4 mr-2"/> تسجيل</Button>
             </div>
@@ -103,7 +105,7 @@ export default function AccountsPage() {
                 <TableRow key={e.id} className="border-slate-200/80">
                   <TableCell>{e.title}</TableCell>
                   <TableCell>{new Date(e.created_at).toLocaleDateString('ar-IQ')}</TableCell>
-                  <TableCell className="font-bold">{Number(e.amount).toLocaleString()} د.ع</TableCell>
+                  <TableCell className="font-bold">{Number(e.amount).toLocaleString('en-US')} {currencySymbol()}</TableCell>
                   <TableCell><Button variant="ghost" className="text-red-500" onClick={() => supabase.from('expenses').delete().eq('id', e.id).then(() => {fetchData(); showToast('تم الحذف');})}><Trash2 className="w-4 h-4"/></Button></TableCell>
                 </TableRow>
               ))}

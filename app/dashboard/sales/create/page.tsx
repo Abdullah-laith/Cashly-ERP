@@ -1,4 +1,5 @@
 'use client';
+import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
@@ -9,6 +10,7 @@ import { toast } from 'sonner';
 import { soundEngine } from '@/lib/sound-engine';
 
 export default function POSPage() {
+  useCurrencySubscription();
   const [cart, setCart] = useState<any[]>([]);
   const [customer, setCustomer] = useState({ name: '', phone: '', address: '' });
   const [products, setProducts] = useState<any[]>([]);
@@ -106,7 +108,7 @@ export default function POSPage() {
               <Card key={p.id} className={`bg-white border-slate-200/80 ${out ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:border-[#FF685B]'}`} onClick={() => addToCart(p)}>
                 <CardContent className="p-4">
                   <p className="font-bold">{p.name}</p>
-                  <p className="text-sm">{p.sell_price} د.ع</p>
+                  <p className="text-sm">{p.sell_price} {currencySymbol()}</p>
                   <p className={`text-xs ${out ? 'text-red-400' : 'text-slate-500'}`}>{out ? 'نفدت الكمية' : `المتوفر: ${available}`}</p>
                 </CardContent>
               </Card>
@@ -134,7 +136,7 @@ export default function POSPage() {
         <div className="border-t border-slate-200/80 pt-4 space-y-2">
           <div className="flex justify-between"><span>المجموع:</span> <span>{subtotal}</span></div>
           <div className="flex gap-2">
-            <Button type="button" variant="outline" onClick={() => setDiscountMode(mode => mode === 'amount' ? 'percent' : 'amount')}>{discountMode === 'amount' ? 'د.ع' : '%'}</Button>
+            <Button type="button" variant="outline" onClick={() => setDiscountMode(mode => mode === 'amount' ? 'percent' : 'amount')}>{discountMode === 'amount' ? currencySymbol() : '%'}</Button>
             <Input type="number" min="0" max={discountMode === 'percent' ? 100 : undefined} placeholder="خصم" value={discount} onChange={(e) => setDiscount(Math.max(0, Number(e.target.value)))} className="bg-slate-50 border-slate-200/80" />
           </div>
           <div className="font-bold text-xl flex justify-between"><span>الإجمالي:</span> <span>{total}</span></div>

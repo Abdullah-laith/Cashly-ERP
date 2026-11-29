@@ -1,4 +1,5 @@
 'use client';
+import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import { useState, useEffect } from 'react';
 import { getAgingReport } from '@/lib/reports_advanced';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -7,9 +8,10 @@ import { printReportPDF } from '@/lib/print-engine';
 import { useOrganization } from '@/components/organization-provider';
 
 export default function AgingReportPage() {
+  useCurrencySubscription();
   const [data, setData] = useState<any[]>([]);
   const { organization } = useOrganization();
-  const printReport = () => void printReportPDF({ title: 'تقرير أعمار الديون', period: 'الحالي', organization, columns: [{ label: 'العميل', key: 'name' }, { label: 'الرصيد', key: 'balance', align: 'left' }, { label: 'الفئة العمرية', key: 'ageGroup', align: 'center' }], rows: data.map(d => ({ name: d.name, balance: `${Number(d.balance || 0).toLocaleString('en-US')} د.ع`, ageGroup: d.ageGroup })), totalLabel: 'إجمالي الأرصدة', totalValue: `${data.reduce((sum, d) => sum + Number(d.balance || 0), 0).toLocaleString('en-US')} د.ع` });
+  const printReport = () => void printReportPDF({ title: 'تقرير أعمار الديون', period: 'الحالي', organization, columns: [{ label: 'العميل', key: 'name' }, { label: 'الرصيد', key: 'balance', align: 'left' }, { label: 'الفئة العمرية', key: 'ageGroup', align: 'center' }], rows: data.map(d => ({ name: d.name, balance: `${Number(d.balance || 0).toLocaleString('en-US')} ${currencySymbol()}`, ageGroup: d.ageGroup })), totalLabel: 'إجمالي الأرصدة', totalValue: `${data.reduce((sum, d) => sum + Number(d.balance || 0), 0).toLocaleString('en-US')} ${currencySymbol()}` });
 
   useEffect(() => {
     getAgingReport().then(setData);
@@ -33,7 +35,7 @@ export default function AgingReportPage() {
           {data.map((d, i) => (
             <TableRow key={i}>
               <TableCell>{d.name}</TableCell>
-              <TableCell>{d.balance.toLocaleString()}</TableCell>
+              <TableCell>{d.balance.toLocaleString('en-US')}</TableCell>
               <TableCell>{d.ageGroup}</TableCell>
             </TableRow>
           ))}

@@ -1,4 +1,5 @@
 'use client';
+import { currencySymbol } from '@/lib/currency';
 
 export type ExcelColumn = {
   header: string;
@@ -27,10 +28,10 @@ export async function exportToExcel({ fileName, sheetName, title, storeName, col
   workbook.created = new Date();
   const worksheet = workbook.addWorksheet(sheetName.slice(0, 31), { views: [{ rightToLeft: true }] });
   const lastColumn = String.fromCharCode(64 + Math.max(columns.length, 1));
-  const heading = [storeName, title].filter(Boolean).join(' — ');
+  const heading = [storeName, title, 'العملة: ' + currencySymbol()].filter(Boolean).join(' — ');
   worksheet.mergeCells(`A1:${lastColumn}1`);
   const titleCell = worksheet.getCell('A1');
-  titleCell.value = `${heading || title}\nتاريخ التصدير: ${new Date().toLocaleString('ar-IQ')}`;
+  titleCell.value = `${heading || title}\nتاريخ التصدير: ${new Date().toLocaleString('en-US')}`;
   titleCell.font = { name: 'Arial', size: 16, bold: true, color: { argb: 'FFFFFFFF' } };
   titleCell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
   titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };

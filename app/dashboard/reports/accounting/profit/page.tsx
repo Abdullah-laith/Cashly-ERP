@@ -1,4 +1,5 @@
 'use client';
+import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import { useState, useEffect } from 'react';
 import { getProfitReport } from '@/lib/reports_comprehensive';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -7,9 +8,10 @@ import { printReportPDF } from '@/lib/print-engine';
 import { useOrganization } from '@/components/organization-provider';
 
 export default function ProfitReportPage() {
+  useCurrencySubscription();
   const [data, setData] = useState<any[]>([]);
   const { organization } = useOrganization();
-  const printReport = () => void printReportPDF({ title: 'تقرير الأرباح والخسائر', period: 'اليوم', organization, columns: [{ label: 'الفاتورة', key: 'invoice' }, { label: 'صافي المبيعات', key: 'sales', align: 'left' }, { label: 'التكلفة', key: 'cost', align: 'left' }, { label: 'الربح', key: 'profit', align: 'left' }], rows: data.map(d => ({ invoice: d.invoice_number, sales: `${Number(d.sales || 0).toLocaleString('en-US')} د.ع`, cost: `${Number(d.cost || 0).toLocaleString('en-US')} د.ع`, profit: `${Number((d.sales || 0) - (d.cost || 0)).toLocaleString('en-US')} د.ع` })), totalLabel: 'إجمالي الربح', totalValue: `${data.reduce((sum, d) => sum + Number(d.sales || 0) - Number(d.cost || 0), 0).toLocaleString('en-US')} د.ع` });
+  const printReport = () => void printReportPDF({ title: 'تقرير الأرباح والخسائر', period: 'اليوم', organization, columns: [{ label: 'الفاتورة', key: 'invoice' }, { label: 'صافي المبيعات', key: 'sales', align: 'left' }, { label: 'التكلفة', key: 'cost', align: 'left' }, { label: 'الربح', key: 'profit', align: 'left' }], rows: data.map(d => ({ invoice: d.invoice_number, sales: `${Number(d.sales || 0).toLocaleString('en-US')} ${currencySymbol()}`, cost: `${Number(d.cost || 0).toLocaleString('en-US')} ${currencySymbol()}`, profit: `${Number((d.sales || 0) - (d.cost || 0)).toLocaleString('en-US')} ${currencySymbol()}` })), totalLabel: 'إجمالي الربح', totalValue: `${data.reduce((sum, d) => sum + Number(d.sales || 0) - Number(d.cost || 0), 0).toLocaleString('en-US')} ${currencySymbol()}` });
 
   useEffect(() => {
     const today = new Date().toISOString().split('T')[0];
@@ -35,9 +37,9 @@ export default function ProfitReportPage() {
           {data.map((d, i) => (
             <TableRow key={i}>
               <TableCell>{d.invoice_number}</TableCell>
-              <TableCell>{d.sales.toLocaleString()} د.ع</TableCell>
-              <TableCell>{d.cost.toLocaleString()} د.ع</TableCell>
-              <TableCell className="text-emerald-500 font-bold">{(d.sales - d.cost).toLocaleString()} د.ع</TableCell>
+              <TableCell>{d.sales.toLocaleString('en-US')} {currencySymbol()}</TableCell>
+              <TableCell>{d.cost.toLocaleString('en-US')} {currencySymbol()}</TableCell>
+              <TableCell className="text-emerald-500 font-bold">{(d.sales - d.cost).toLocaleString('en-US')} {currencySymbol()}</TableCell>
             </TableRow>
           ))}
         </TableBody>
