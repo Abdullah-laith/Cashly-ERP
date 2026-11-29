@@ -36,14 +36,20 @@ type Invoice = {
 type InvoiceItem = { invoice_id: string; product_id: string | null; quantity: number | string; price: number | string; cost_price?: number | string | null; products?: { cost_price?: number | string | null; buy_price?: number | string | null } | null };
 type Point = { key: string; label: string; amount: number; profit: number; invoices: number; fullDate: string };
 
-const IQD = new Intl.NumberFormat('ar-IQ', { maximumFractionDigits: 0 });
+const BAGHDAD_TIME_ZONE = 'Asia/Baghdad';
+const IQD = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 const money = (value: number) => `${IQD.format(Math.round(value))} د.ع`;
-const compactMoney = (value: number) => {
-  const absolute = Math.abs(value);
-  if (absolute >= 1_000_000_000) return `${IQD.format(Math.round(value / 1_000_000_000))} مليار`;
-  if (absolute >= 1_000_000) return `${IQD.format(Math.round(value / 1_000_000))} مليون`;
-  if (absolute >= 1_000) return `${IQD.format(Math.round(value / 1_000))} ألف`;
-  return IQD.format(Math.round(value));
+const compactMoney = (value: number) => `${IQD.format(Math.round(value))} د.ع`;
+const baghdadDateFormatter = new Intl.DateTimeFormat('en-US', { timeZone: BAGHDAD_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
+const baghdadHourFormatter = new Intl.DateTimeFormat('en-US', { timeZone: BAGHDAD_TIME_ZONE, hour: 'numeric', hour12: false });
+const baghdadDateKey = (value: string | Date) => {
+  const parts = baghdadDateFormatter.formatToParts(new Date(value));
+  const part = (type: string) => parts.find(item => item.type === type)?.value || '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
+};
+const baghdadHour = (value: string | Date) => {
+  const hour = Number(baghdadHourFormatter.format(new Date(value)));
+  return hour === 24 ? 0 : hour;
 };
 const dateKey = (date: Date) => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
 const periodLabel: Record<Period, string> = { today: 'مبيعات اليوم', month: 'هذا الشهر', year: 'هذا العام', all: 'المبيعات الكلية' };
@@ -145,10 +151,10 @@ export default function DashboardPage() {
 
   const points = useMemo<Point[]>(() => {
     if (!now) return [];
-    const count = period === 'today' ? 15 : period === 'month' ? new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() : period === 'year' ? 12 : 12;
+    const count = period === 'today' ? 24 : period === 'month' ? new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() : period === 'year' ? 12 : 12;
     const dates = Array.from({ length: count }, (_, index) => {
       const date = new Date(now);
-      if (period === 'today') date.setHours(9 + index, 0, 0, 0);
+      if (period === 'today') date.setHours(index, 0, 0, 0);
       else if (period === 'month') { date.setHours(0, 0, 0, 0); date.setDate(index + 1); }
       else if (period === 'year') date.setMonth(index, 1);
       else { date.setHours(0, 0, 0, 0); date.setMonth(date.getMonth() - 11 + index, 1); }
@@ -157,8 +163,9 @@ export default function DashboardPage() {
     return dates.map((date, index) => {
       const matching = invoices.filter(invoice => {
         if (invoice.status === 'returned') return false;
-        const created = new Date(invoice.created_at);
-        return period === 'today' ? created.toDateString() === now.toDateString() && created.getHours() === date.getHours() : period === 'year' || period === 'all' ? created.getFullYear() === date.getFullYear() && created.getMonth() === date.getMonth() : dateKey(created) === dateKey(date);
+        const created = invoice.created_at ? new Date(invoice.created_at) : null;
+        if (!created || Number.isNaN(created.getTime())) return false;
+        return period === 'today' ? baghdadDateKey(created) === periodSelection.date && baghdadHour(created) === index : period === 'year' || period === 'all' ? created.getFullYear() === date.getFullYear() && created.getMonth() === date.getMonth() : dateKey(created) === dateKey(date);
       });
       const amount = matching.reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
       const invoiceIds = new Set(matching.map(invoice => invoice.id));
@@ -166,16 +173,17 @@ export default function DashboardPage() {
       const pointNetSales = matching.reduce((sum, invoice) => { const subtotal = Number(invoice.subtotal_amount || 0) || Number(invoice.total_amount || 0) - Number(invoice.shipping_amount || 0); const discount = invoice.discount_mode === 'percent' ? subtotal * Number(invoice.discount_amount || 0) / 100 : Number(invoice.discount_amount || 0); return sum + Math.max(0, subtotal - discount); }, 0);
       const labelStep = period === 'today' ? 3 : period === 'year' || period === 'all' ? 1 : Math.max(1, Math.ceil(count / 7));
       const shouldShowLabel = period === 'year' || period === 'all' || index === 0 || index === count - 1 || index % labelStep === 0;
-      return { key: `${date.toISOString()}-${index}`, label: shouldShowLabel ? period === 'today' ? `${String(date.getHours()).padStart(2, '0')}:00` : period === 'year' || period === 'all' ? date.toLocaleDateString('ar-IQ', { month: 'short' }) : `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}` : '', amount, profit: pointNetSales - pointCogs, invoices: matching.length, fullDate: date.toLocaleDateString('ar-IQ', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }) };
+      const label = period === 'today' ? `${String(index).padStart(2, '0')}:00` : period === 'year' || period === 'all' ? date.toLocaleDateString('ar-IQ', { month: 'short' }) : `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}`;
+      return { key: `${date.toISOString()}-${index}`, label: shouldShowLabel ? label : '', amount, profit: pointNetSales - pointCogs, invoices: matching.length, fullDate: period === 'today' ? `${label} · ${periodSelection.date}` : date.toLocaleDateString('ar-IQ', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }) };
     });
-  }, [invoices, invoiceItems, period, now]);
+  }, [invoices, invoiceItems, period, periodSelection.date, now]);
 
   const sales = invoices.filter(invoice => invoice.status !== 'returned').reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
   const profit = stats.netSales - stats.cogs - stats.expenses;
   const profitMargin = stats.netSales > 0 ? profit / stats.netSales * 100 : 0;
   const rawChartMax = Math.max(...points.map(point => point.amount), 0);
-  const chartStep = rawChartMax > 0 ? 10 ** Math.floor(Math.log10(rawChartMax)) / 2 : 1000;
-  const chartMax = rawChartMax > 0 ? Math.ceil(rawChartMax / chartStep) * chartStep : chartStep;
+  const chartStep = rawChartMax > 0 ? Math.max(1, Math.ceil(rawChartMax / 4)) : 1;
+  const chartMax = rawChartMax > 0 ? chartStep * 4 : chartStep;
   const chartAverage = points.reduce((sum, point) => sum + point.amount, 0) / Math.max(points.length, 1);
   const peak = points.reduce((best, point) => point.amount > best.amount ? point : best, points[0] || { amount: 0, fullDate: '' });
   const chartWidth = 900, chartHeight = 300, padding = { top: 22, right: 54, bottom: 56, left: 76 };
@@ -184,7 +192,7 @@ export default function DashboardPage() {
   const linePath = coordinates.length ? coordinates.map((point, index) => { if (!index) return `M ${point.x} ${point.y}`; const previous = coordinates[index - 1]; const midpoint = (previous.x + point.x) / 2; return `C ${midpoint} ${previous.y}, ${midpoint} ${point.y}, ${point.x} ${point.y}`; }).join(' ') : '';
   const areaPath = linePath ? `${linePath} L ${padding.left + plotWidth} ${padding.top + plotHeight} L ${padding.left} ${padding.top + plotHeight} Z` : '';
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map(ratio => Math.round(chartMax * ratio / chartStep) * chartStep);
-  const todayInvoices = now ? invoices.filter(invoice => invoice.status !== 'returned' && new Date(invoice.created_at).toDateString() === now.toDateString()).slice(0, 6) : [];
+  const todayInvoices = now ? invoices.filter(invoice => invoice.status !== 'returned' && baghdadDateKey(invoice.created_at) === periodSelection.date).slice(0, 6) : [];
   const paymentMix = [
     { label: 'نقدي', value: invoices.filter(i => i.payment_type === 'cash' || i.payment_type === 'نقدي').reduce((s, i) => s + Number(i.total_amount || 0), 0), color: '#10b981' },
     { label: 'آجل / دين', value: invoices.filter(i => i.payment_type === 'credit' || i.payment_type === 'آجل').reduce((s, i) => s + Number(i.total_amount || 0), 0), color: '#f59e0b' },
@@ -201,7 +209,7 @@ export default function DashboardPage() {
   };
 
   const kpiCards = [
-    { title: period === 'today' ? 'مبيعات اليوم' : `مبيعات ${periodLabel[period]}`, value: sales, href: '/dashboard/sales', icon: TrendingUp, tone: 'emerald' as const, note: `${invoices.length.toLocaleString('ar-IQ')} فاتورة مكتملة` },
+    { title: period === 'today' ? 'مبيعات اليوم' : `مبيعات ${periodLabel[period]}`, value: sales, href: '/dashboard/sales', icon: TrendingUp, tone: 'emerald' as const, note: `${invoices.length.toLocaleString('en-US')} فاتورة مكتملة` },
     { title: `المصاريف والمشتريات — ${periodLabel[period]}`, value: stats.expenses, href: '/dashboard/finance/expenses', icon: Receipt, tone: 'violet' as const, note: `تشغيل: ${money(stats.expenses)} · مخزون: ${money(stats.purchases)}` },
     { title: `صافي الربح الفعلي — ${periodLabel[period]}`, value: profit, href: '/dashboard/reports', icon: profit >= 0 ? Activity : TrendingDown, tone: profit >= 0 ? 'blue' as const : 'rose' as const, note: `هامش ${profitMargin.toFixed(1)}% · تكلفة: ${money(stats.cogs)} · مصاريف: ${money(stats.expenses)}` },
     { title: `السيولة والديون — ${periodLabel[period]}`, value: stats.cashIn, href: '/dashboard/debts', icon: Wallet, tone: 'amber' as const, note: `${money(stats.receivables)} · رصيد كلي تراكمي` },
