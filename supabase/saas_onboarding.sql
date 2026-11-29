@@ -14,7 +14,7 @@ ALTER TABLE IF EXISTS public.organization_settings
   ADD COLUMN IF NOT EXISTS default_currency TEXT DEFAULT 'IQD',
   ADD COLUMN IF NOT EXISTS onboarding_completed BOOLEAN DEFAULT FALSE,
   ADD COLUMN IF NOT EXISTS trial_starts_at TIMESTAMPTZ DEFAULT NOW(),
-  ADD COLUMN IF NOT EXISTS trial_ends_at TIMESTAMPTZ DEFAULT (NOW() + INTERVAL '10 days'),
+  ADD COLUMN IF NOT EXISTS trial_ends_at TIMESTAMPTZ DEFAULT (NOW() + INTERVAL '7 days'),
   ADD COLUMN IF NOT EXISTS subscription_status TEXT DEFAULT 'trial';
 
 -- The legacy schema used organization_id as the primary key. The current app

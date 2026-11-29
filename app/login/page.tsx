@@ -7,6 +7,7 @@ import { supabase } from '@/lib/supabase';
 import { saveOrganizationSettings } from '@/lib/organization-settings';
 import { AuthShowcase } from '@/components/auth/AuthShowcase';
 import { soundEngine } from '@/lib/sound-engine';
+import { getWhatsAppUrl } from '@/lib/support';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -41,7 +42,7 @@ export default function LoginPage() {
     const { data: { user } } = await supabase.auth.getUser();
     if (user) {
       const { data: settings } = await supabase.from('organization_settings').select('user_id').eq('user_id', user.id).maybeSingle();
-      if (!settings) await saveOrganizationSettings(user.id, { default_currency: 'IQD', onboarding_completed: false, trial_starts_at: new Date().toISOString(), trial_ends_at: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString(), subscription_status: 'trial' });
+      if (!settings) await saveOrganizationSettings(user.id, { default_currency: 'IQD', onboarding_completed: false, trial_starts_at: new Date().toISOString(), trial_ends_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(), subscription_status: 'trial' });
     }
     soundEngine.playSuccess();
     setMessage({ type: 'success', text: 'تم تسجيل الدخول، جاري التحويل...' });
@@ -64,6 +65,7 @@ export default function LoginPage() {
               {showRecovery && <div className="rounded-2xl border border-orange-100 bg-orange-50 p-3 text-sm text-slate-600"><p className="mb-2">سنرسل رابطاً آمناً لإعادة تعيين كلمة المرور إلى هذا البريد.</p><button type="button" onClick={sendRecovery} disabled={resending} className="flex items-center gap-2 font-bold text-orange-700 hover:underline"><KeyRound className="h-4 w-4" /> إرسال رابط الاستعادة</button></div>}
               <button type="submit" disabled={loading || resending} className="auth-shimmer h-13 flex w-full items-center justify-center rounded-2xl bg-gradient-to-l from-orange-500 to-amber-500 text-base font-black text-white shadow-lg shadow-orange-500/25 transition-all hover:from-orange-600 hover:to-amber-600 active:scale-[.98]">{loading ? <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/30 border-t-white" /> : 'دخول النظام'}</button>
             </form>
+            <a href={getWhatsAppUrl('مرحباً، أحتاج مساعدة بخصوص تسجيل الدخول أو الاشتراك في نظام Cashly.')} target="_blank" rel="noopener noreferrer" className="mt-6 flex items-center justify-center gap-2 rounded-2xl border border-green-200 bg-green-50 px-4 py-3 text-sm font-bold text-green-700 hover:bg-green-100"><span className="text-lg text-green-500">◉</span><span><span className="block">تواصل معنا عبر واتساب</span><small className="font-normal text-green-600">هل تحتاج مساعدة أو ترغب بتفعيل حساب؟</small></span></a>
             <p className="mt-7 text-center text-sm text-slate-500">ليس لديك حساب؟ <Link href="/signup" className="font-black text-orange-600 hover:underline">أنشئ حساباً مجاناً</Link></p>
           </div>
         </section>
