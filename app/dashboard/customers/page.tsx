@@ -7,7 +7,7 @@ import { MapPin, Plus, Trash2, UsersRound } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { exportToCSV } from '@/lib/export-csv';
+import { exportToExcel } from '@/lib/export-excel';
 import { soundEngine } from '@/lib/sound-engine';
 import { useUserRole, canManageProducts, canAddCustomers } from '@/lib/permissions';
 import { useUndoToast } from '@/components/ui/UndoToastProvider';
@@ -59,7 +59,7 @@ export default function CustomersPage() {
     });
   };
 
-  const exportCustomers = () => { soundEngine.playPrint(); exportToCSV('customers.csv', ['الاسم', 'الهاتف', 'المحافظة', 'النوع', 'الرصيد'], filteredCustomers.map(c => [c.name, c.phone || '', c.governorate || '', c.customer_type === 'online' ? 'أونلاين' : 'زيارة للمحل', c.balance || 0])); };
+  const exportCustomers = () => { soundEngine.playPrint(); void exportToExcel({ fileName: 'customers.xlsx', sheetName: 'العملاء', title: 'دليل العملاء', columns: [{ header: 'الاسم', key: 'name' }, { header: 'الهاتف', key: 'phone' }, { header: 'المحافظة', key: 'governorate' }, { header: 'النوع', key: 'type' }, { header: 'الرصيد', key: 'balance', numeric: true }], rows: filteredCustomers.map(c => ({ name: c.name, phone: c.phone || '', governorate: c.governorate || '', type: c.customer_type === 'online' ? 'أونلاين' : 'زيارة للمحل', balance: Number(c.balance || 0) })), summaryRow: { name: 'الإجمالي', phone: '', governorate: '', type: '', balance: filteredCustomers.reduce((sum, c) => sum + Number(c.balance || 0), 0) } }); };
 
   const filteredCustomers = customers
     .filter((c) => !q || `${c.name} ${c.phone || ''} ${c.governorate || ''}`.toLowerCase().includes(q.toLowerCase()))

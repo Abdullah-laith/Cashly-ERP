@@ -3,12 +3,14 @@ import { useState, useEffect } from 'react';
 import { getTreasuries, addVoucher } from '@/lib/finance';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CurrencyInput } from '@/components/ui/CurrencyInput';
 import { toast } from 'sonner';
 import { soundEngine } from '@/lib/sound-engine';
 
 export default function AddVoucherPage({ type }: { type: 'expense' | 'receipt' }) {
   const [treasuries, setTreasuries] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [amount, setAmount] = useState('');
 
   useEffect(() => {
     getTreasuries().then(setTreasuries);
@@ -32,7 +34,7 @@ export default function AddVoucherPage({ type }: { type: 'expense' | 'receipt' }
   return (
     <form onSubmit={handleSubmit} className="p-6 space-y-4 max-w-2xl bg-white rounded-xl border border-slate-200/80">
       <h2 className="text-xl font-bold mb-4">{type === 'expense' ? 'سند صرف جديد' : 'سند قبض جديد'}</h2>
-      <Input type="number" placeholder="المبلغ" required />
+      <CurrencyInput placeholder="المبلغ" value={amount} onValueChange={setAmount} required />
       <Input placeholder="البيان / الوصف" />
       <Button type="submit" className="w-full bg-[#FF685B]" disabled={loading}>حفظ السند</Button>
     </form>

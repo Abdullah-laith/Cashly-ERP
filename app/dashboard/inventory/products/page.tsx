@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { CurrencyInput } from '@/components/ui/CurrencyInput';
 import { Plus, Pencil, Trash2, X, Check, Loader2, Minus } from 'lucide-react';
 import { soundEngine } from '@/lib/sound-engine';
 import { logAuditEvent } from '@/lib/audit';
@@ -146,8 +147,8 @@ export default function ProductsPage() {
       <label className="space-y-1 text-right text-sm font-semibold">اسم المنتج *<Input required autoComplete="off" className="text-right" value={form.name} onChange={event => setField('name', event.target.value)} /></label>
       <label className="space-y-1 text-right text-sm font-semibold">الباركود / SKU<Input autoComplete="off" className="text-right" value={form.sku} onChange={event => setField('sku', event.target.value)} /></label>
       <label className="space-y-1 text-right text-sm font-semibold">التصنيف<Input autoComplete="off" className="text-right" value={form.category} onChange={event => setField('category', event.target.value)} /></label>
-      <label className="space-y-1 text-right text-sm font-semibold">سعر التكلفة (د.ع) *<Input required inputMode="decimal" autoComplete="off" className="text-right" value={form.costPrice} onChange={event => setField('costPrice', normalizeDigits(event.target.value))} /></label>
-      <label className="space-y-1 text-right text-sm font-semibold">سعر البيع (د.ع) *<Input required inputMode="decimal" autoComplete="off" className="text-right" value={form.sellPrice} onChange={event => setField('sellPrice', normalizeDigits(event.target.value))} /></label>
+      <label className="space-y-1 text-right text-sm font-semibold">سعر التكلفة (د.ع) *<CurrencyInput required autoComplete="off" className="text-right" value={form.costPrice} onValueChange={value => setField('costPrice', value)} /></label>
+      <label className="space-y-1 text-right text-sm font-semibold">سعر البيع (د.ع) *<CurrencyInput required autoComplete="off" className="text-right" value={form.sellPrice} onValueChange={value => setField('sellPrice', value)} /></label>
       <label className="space-y-1 text-right text-sm font-semibold">الكمية في المخزن *<Input required inputMode="decimal" autoComplete="off" className="text-right" value={form.quantity} onChange={event => setField('quantity', normalizeDigits(event.target.value))} /></label>
       <label className="space-y-1 text-right text-sm font-semibold">المخزن *<select required autoComplete="off" className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-right font-normal" value={form.warehouseId} onChange={event => setField('warehouseId', event.target.value)}><option value="">اختر المخزن</option>{warehouses.map(warehouse => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label>
       <label className="space-y-1 text-right text-sm font-semibold">حد التنبيه<Input inputMode="numeric" autoComplete="off" className="text-right" value={form.minStock} onChange={event => setField('minStock', normalizeDigits(event.target.value))} /></label>

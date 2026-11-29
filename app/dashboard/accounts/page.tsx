@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { CurrencyInput } from '@/components/ui/CurrencyInput';
 import { MessageCircle, Plus, Trash2 } from 'lucide-react';
 import { logTransaction } from '@/lib/ledger';
 import { useToast } from '@/components/ui/toast-provider';
@@ -90,7 +91,7 @@ export default function AccountsPage() {
           <Card className="bg-white border-slate-200/80 p-6 space-y-4">
             <div className="flex gap-2">
               <Input placeholder="عنوان المصروف" value={newExpense.title} onChange={e => setNewExpense({...newExpense, title: e.target.value})} />
-              <Input type="number" placeholder="المبلغ (د.ع)" value={newExpense.amount} onChange={e => setNewExpense({...newExpense, amount: Number(e.target.value)})} />
+              <CurrencyInput placeholder="المبلغ (د.ع)" value={newExpense.amount ? String(newExpense.amount) : ''} onValueChange={value => setNewExpense({...newExpense, amount: Number(value) || 0})} />
               <Input type="date" value={newExpense.date} onChange={e => setNewExpense({...newExpense, date: e.target.value})} className="w-40" />
               <Button onClick={addExpense} className="bg-blue-600"><Plus className="w-4 h-4 mr-2"/> تسجيل</Button>
             </div>

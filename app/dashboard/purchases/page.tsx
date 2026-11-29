@@ -8,6 +8,9 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Plus } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { CurrencyInput } from '@/components/ui/CurrencyInput';
+import { exportToExcel } from '@/lib/export-excel';
+import { soundEngine } from '@/lib/sound-engine';
 import { logAuditEvent } from '@/lib/audit';
 import { getCached, setCached, invalidateCache } from '@/src/lib/fast-cache';
 
@@ -16,8 +19,14 @@ type Supplier = { id: string; name: string };
 type Warehouse = { id: string; name: string; is_default: boolean };
 type Purchase = { id: string; supplier_name: string | null; product_id: string | null; product_name: string | null; quantity: number | null; unit_cost: number | null; total_cost: number; created_at: string };
 
-type PurchaseForm = { supplierName: string; productId: string; productName: string; warehouseId: string; quantity: string; unitCost: string; extraCosts: string };
-const emptyForm: PurchaseForm = { supplierName: '', productId: '', productName: '', warehouseId: '', quantity: '', unitCost: '', extraCosts: '' };
+type PurchaseForm = { supplierName: string; productId: string; productName: string; warehouseId: string; quantity: string; unitCost: string; sellPrice: string; extraCosts: string; addToInventory: boolean };
+const emptyForm: PurchaseForm = { supplierName: '', productId: '', productName: '', warehouseId: '', quantity: '', unitCost: '', sellPrice: '', extraCosts: '', addToInventory: true };
+
+type SupabaseErrorLike = { message?: string; details?: string; hint?: string; code?: string };
+const getSupabaseErrorMessage = (error: unknown, fallback: string) => {
+  const details = error as SupabaseErrorLike;
+  return [details.message, details.details, details.hint].filter(Boolean).join(' — ') || fallback;
+};
 
 export default function PurchasesPage() {
   const [products, setProducts] = useState<Product[]>([]);
@@ -81,6 +90,7 @@ export default function PurchasesPage() {
     if (saving) return;
     const quantity = Number(form.quantity);
     const unitCost = Number(form.unitCost);
+    const sellPrice = Number(form.sellPrice) || 0;
     const extraCosts = Number(form.extraCosts) || 0;
     const product = products.find((item) => item.id === form.productId);
     const productName = product?.name || form.productName.trim();
@@ -92,9 +102,16 @@ export default function PurchasesPage() {
     setMessage(null);
     try {
       const totalCost = quantity * unitCost + extraCosts;
+      let productId = product?.id || null;
+      if (!productId && form.addToInventory) {
+        const code = `PUR-${crypto.randomUUID()}`;
+        const { data: createdProduct, error: productError } = await supabase.from('products').insert({ code, sku: code, name: productName, cost_price: unitCost, buy_price: unitCost, sell_price: sellPrice, quantity: 0, supplier_name: form.supplierName.trim() || null }).select('id').single();
+        if (productError) throw productError;
+        productId = createdProduct?.id || null;
+      }
       const { error: purchaseError } = await supabase.rpc('create_purchase_with_stock', {
         supplier_name_param: form.supplierName.trim(),
-        product_id_param: product?.id || null,
+        product_id_param: productId,
         product_name_param: productName,
         warehouse_id_param: form.warehouseId,
         quantity_param: quantity,
@@ -102,7 +119,8 @@ export default function PurchasesPage() {
         total_cost_param: totalCost,
       });
       if (purchaseError) throw purchaseError;
-      void logAuditEvent({ action: 'create_purchase', entityType: 'purchase', details: { supplier: form.supplierName.trim(), product: productName, quantity, unit_cost: unitCost, total: totalCost } });
+      void logAuditEvent({ action: 'create_purchase', entityType: 'purchase', entityId: productId || undefined, details: { supplier: form.supplierName.trim(), product: productName, quantity, unit_cost: unitCost, sell_price: sellPrice, total: totalCost } });
+      soundEngine.playSave();
       invalidateCache('products');
       invalidateCache('purchases');
       invalidateCache('dashboard');
@@ -110,7 +128,9 @@ export default function PurchasesPage() {
       await loadData();
       setMessage({ type: 'success', text: product ? 'تم حفظ الشراء وتحديث كمية المخزون' : 'تم حفظ المنتج اليدوي في سجل المشتريات' });
     } catch (error) {
-      setMessage({ type: 'error', text: error instanceof Error ? error.message : 'تعذر حفظ الشراء' });
+      console.error('Purchase save failed:', error);
+      soundEngine.playError();
+      setMessage({ type: 'error', text: getSupabaseErrorMessage(error, error instanceof Error ? error.message : 'تعذر حفظ الشراء') });
     } finally {
       setSaving(false);
     }
@@ -124,18 +144,20 @@ export default function PurchasesPage() {
           <h2 className="text-lg font-bold">إضافة شراء سريع</h2>
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             <div><label className="mb-1 block text-sm">اسم المورد</label><Input list="supplier-names" placeholder="اختر أو اكتب مورداً" value={form.supplierName} onChange={(event) => setForm({ ...form, supplierName: event.target.value })} required /><datalist id="supplier-names">{suppliers.map((supplier) => <option key={supplier.id} value={supplier.name} />)}</datalist></div>
-            <div><label className="mb-1 block text-sm">المنتج الموجود</label><select className="h-9 w-full rounded-xl border border-white/10 bg-white/[0.045] px-3 text-sm" value={form.productId} onChange={(event) => setForm({ ...form, productId: event.target.value, productName: '' })}><option value="">شراء منتج جديد يدوياً</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select></div>
+            <div><label className="mb-1 block text-sm">المنتج الموجود</label><select className="h-9 w-full rounded-xl border border-white/10 bg-white/[0.045] px-3 text-sm" value={form.productId} onChange={(event) => { const product = products.find(item => item.id === event.target.value); setForm({ ...form, productId: event.target.value, productName: '', unitCost: product?.cost_price != null ? String(product.cost_price) : form.unitCost }); }}><option value="">شراء منتج جديد يدوياً</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select></div>
             <div><label className="mb-1 block text-sm">المخزن المستلم</label><select className="h-9 w-full rounded-xl border border-white/10 bg-white/[0.045] px-3 text-sm" value={form.warehouseId} onChange={(event) => setForm({ ...form, warehouseId: event.target.value })} required><option value="">اختر المخزن</option>{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></div>
             <div><label className="mb-1 block text-sm">اسم المنتج اليدوي</label><Input placeholder="يُستخدم عند عدم اختيار منتج" value={form.productName} disabled={Boolean(form.productId)} onChange={(event) => setForm({ ...form, productName: event.target.value })} /></div>
-            <div><label className="mb-1 block text-sm">الكمية</label><Input type="number" min="0.01" step="0.01" value={form.quantity} onChange={(event) => setForm({ ...form, quantity: event.target.value })} required /></div>
-            <div><label className="mb-1 block text-sm">سعر الشراء للوحدة</label><Input type="number" min="0" step="0.01" value={form.unitCost} onChange={(event) => setForm({ ...form, unitCost: event.target.value })} required /></div>
-            <div><label className="mb-1 block text-sm">مصاريف إضافية</label><Input type="number" min="0" step="0.01" value={form.extraCosts} onChange={(event) => setForm({ ...form, extraCosts: event.target.value })} /></div>
+            <div><label className="mb-1 block text-sm">الكمية</label><Input inputMode="decimal" min="0.01" step="0.01" value={form.quantity} onChange={(event) => setForm({ ...form, quantity: event.target.value })} required /></div>
+            <div><label className="mb-1 block text-sm">سعر الشراء للوحدة</label><CurrencyInput value={form.unitCost} onValueChange={value => setForm({ ...form, unitCost: value })} required /></div>
+            {!form.productId && <div><label className="mb-1 block text-sm">سعر البيع (د.ع)</label><CurrencyInput value={form.sellPrice} onValueChange={value => setForm({ ...form, sellPrice: value })} /></div>}
+            <div><label className="mb-1 block text-sm">مصاريف إضافية</label><CurrencyInput value={form.extraCosts} onValueChange={value => setForm({ ...form, extraCosts: value })} /></div>
+            {!form.productId && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.addToInventory} onChange={event => setForm({ ...form, addToInventory: event.target.checked })} />إضافة المنتج إلى المخزون تلقائياً</label>}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border pt-4"><p className="text-lg font-bold">الإجمالي: {total.toLocaleString()} د.ع</p><Button type="submit" disabled={saving} className="bg-orange-500 text-white hover:bg-orange-600"><Plus className="ml-2 h-4 w-4" />{saving ? 'جارٍ الحفظ...' : 'حفظ الشراء'}</Button></div>
         </form>
       </CardContent></Card>
       {message && <p role="status" className={message.type === 'error' ? 'text-sm text-red-500' : 'text-sm text-emerald-500'}>{message.text}</p>}
-      {purchases.length === 0 ? <EmptyState title="لا توجد مشتريات بعد" description="سجّل أول عملية شراء لتحديث المخزون ومتابعة التكلفة." actionLabel="إضافة أول شراء" onAction={() => document.querySelector('form')?.scrollIntoView({ behavior: 'smooth' })} /> : <div className="overflow-x-auto rounded-xl border border-border"><Table><TableHeader><TableRow><TableHead className="px-4 py-3 text-right whitespace-nowrap">المورد</TableHead><TableHead className="px-4 py-3 text-right whitespace-nowrap">المنتج</TableHead><TableHead className="px-4 py-3 text-right whitespace-nowrap">الكمية</TableHead><TableHead className="px-4 py-3 text-right whitespace-nowrap">سعر الوحدة</TableHead><TableHead className="px-4 py-3 text-right whitespace-nowrap">الإجمالي</TableHead><TableHead className="px-4 py-3 text-right whitespace-nowrap">التاريخ</TableHead></TableRow></TableHeader><TableBody>{purchases.map((purchase) => <TableRow key={purchase.id}><TableCell className="px-4 py-3 text-right whitespace-nowrap">{purchase.supplier_name || '—'}</TableCell><TableCell className="px-4 py-3 text-right whitespace-nowrap">{purchase.product_name || '—'}</TableCell><TableCell className="px-4 py-3 text-right whitespace-nowrap">{(purchase.quantity ?? 0).toLocaleString()}</TableCell><TableCell className="px-4 py-3 text-right whitespace-nowrap">{(purchase.unit_cost ?? 0).toLocaleString()} د.ع</TableCell><TableCell className="px-4 py-3 text-right whitespace-nowrap font-bold">{Number(purchase.total_cost || 0).toLocaleString()} د.ع</TableCell><TableCell className="px-4 py-3 text-right whitespace-nowrap">{new Date(purchase.created_at).toLocaleDateString('ar-IQ')}</TableCell></TableRow>)}</TableBody></Table></div>}
+      {purchases.length === 0 ? <EmptyState title="لا توجد مشتريات بعد" description="سجّل أول عملية شراء لتحديث المخزون ومتابعة التكلفة." actionLabel="إضافة أول شراء" onAction={() => document.querySelector('form')?.scrollIntoView({ behavior: 'smooth' })} /> : <div className="space-y-3"><div className="flex justify-end"><Button type="button" variant="outline" onClick={() => { soundEngine.playPrint(); void exportToExcel({ fileName: 'purchases.xlsx', sheetName: 'المشتريات', title: 'سجل المشتريات', columns: [{ header: 'المورد', key: 'supplier' }, { header: 'المنتج', key: 'product' }, { header: 'الكمية', key: 'quantity', numeric: true }, { header: 'سعر الوحدة', key: 'unitCost', numeric: true }, { header: 'الإجمالي', key: 'total', numeric: true }, { header: 'التاريخ', key: 'date' }], rows: purchases.map(purchase => ({ supplier: purchase.supplier_name || '', product: purchase.product_name || '', quantity: Number(purchase.quantity || 0), unitCost: Number(purchase.unit_cost || 0), total: Number(purchase.total_cost || 0), date: new Date(purchase.created_at).toLocaleDateString('ar-IQ') })), summaryRow: { supplier: 'الإجمالي', product: '', quantity: purchases.reduce((sum, purchase) => sum + Number(purchase.quantity || 0), 0), unitCost: '', total: purchases.reduce((sum, purchase) => sum + Number(purchase.total_cost || 0), 0), date: '' } }); }}>تصدير Excel</Button></div><div className="overflow-x-auto rounded-xl border border-border"><Table><TableHeader><TableRow><TableHead className="px-4 py-3 text-right whitespace-nowrap">المورد</TableHead><TableHead className="px-4 py-3 text-right whitespace-nowrap">المنتج</TableHead><TableHead className="px-4 py-3 text-right whitespace-nowrap">الكمية</TableHead><TableHead className="px-4 py-3 text-right whitespace-nowrap">سعر الوحدة</TableHead><TableHead className="px-4 py-3 text-right whitespace-nowrap">الإجمالي</TableHead><TableHead className="px-4 py-3 text-right whitespace-nowrap">التاريخ</TableHead></TableRow></TableHeader><TableBody>{purchases.map((purchase) => <TableRow key={purchase.id}><TableCell className="px-4 py-3 text-right whitespace-nowrap">{purchase.supplier_name || '—'}</TableCell><TableCell className="px-4 py-3 text-right whitespace-nowrap">{purchase.product_name || '—'}</TableCell><TableCell className="px-4 py-3 text-right whitespace-nowrap">{(purchase.quantity ?? 0).toLocaleString()}</TableCell><TableCell className="px-4 py-3 text-right whitespace-nowrap">{(purchase.unit_cost ?? 0).toLocaleString()} د.ع</TableCell><TableCell className="px-4 py-3 text-right whitespace-nowrap font-bold">{Number(purchase.total_cost || 0).toLocaleString()} د.ع</TableCell><TableCell className="px-4 py-3 text-right whitespace-nowrap">{new Date(purchase.created_at).toLocaleDateString('ar-IQ')}</TableCell></TableRow>)}</TableBody></Table></div></div>}
     </div>
   );
 }

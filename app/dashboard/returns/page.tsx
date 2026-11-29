@@ -16,7 +16,7 @@ import { shareInvoiceViaWhatsApp } from '@/lib/whatsapp-invoice';
 import { soundEngine } from '@/lib/sound-engine';
 import { useOrganization } from '@/components/organization-provider';
 import { useToast } from '@/components/ui/toast-provider';
-import { exportToCSV } from '@/lib/export-csv';
+import { exportToExcel } from '@/lib/export-excel';
 import { logAuditEvent } from '@/lib/audit';
 import { getCached, setCached, invalidateCache } from '@/src/lib/fast-cache';
 
@@ -143,7 +143,7 @@ export default function ReturnsPage() {
     setUndoing(null);
   };
 
-  const exportReturns = () => { soundEngine.playPrint(); exportToCSV('returns_report.csv', ['الفاتورة', 'العميل', 'السبب', 'المبلغ', 'وقت الإرجاع'], visibleInvoices.map(invoice => [invoice.invoice_number || invoice.id.slice(0, 8), invoice.customer_name || 'عميل نقدي', invoice.return_reason || 'غير محدد', invoice.total_amount, invoice.returned_at || invoice.created_at])); };
+  const exportReturns = () => { soundEngine.playPrint(); void exportToExcel({ fileName: 'returns_report.xlsx', sheetName: 'الطلبات الراجعة', title: 'تقرير الطلبات الراجعة', columns: [{ header: 'الفاتورة', key: 'invoice' }, { header: 'العميل', key: 'customer' }, { header: 'السبب', key: 'reason' }, { header: 'المبلغ', key: 'total', numeric: true }, { header: 'وقت الإرجاع', key: 'returnedAt' }], rows: visibleInvoices.map(invoice => ({ invoice: invoice.invoice_number || invoice.id.slice(0, 8), customer: invoice.customer_name || 'عميل نقدي', reason: invoice.return_reason || 'غير محدد', total: Number(invoice.total_amount || 0), returnedAt: invoice.returned_at || invoice.created_at })), summaryRow: { invoice: 'الإجمالي', customer: '', reason: '', total: totalReturned, returnedAt: '' } }); };
 
   const printReport = async () => {
     await printReportPDF({
