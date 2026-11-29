@@ -112,9 +112,18 @@ export default function InventoryPage() {
       else { const { data, error } = await supabase.from('products').insert({ ...payload, quantity }).select('id').single(); if (error) throw error; productId = data.id; }
       const { error: stockError } = await supabase.from('product_warehouse_stock').upsert({ product_id: productId, warehouse_id: form.warehouseId, quantity, avg_cost: cost }, { onConflict: 'product_id,warehouse_id' }); if (stockError) throw stockError;
       const { error: syncError } = await supabase.rpc('sync_product_total', { product_id_param: productId }); if (syncError) throw syncError;
-      await logAuditEvent({ action: editingProduct ? 'edit_product' : 'create_product', entityType: 'product', entityId: productId, details: { name: payload.name, sku: payload.sku } });
-      invalidateCache('products'); invalidateCache('dashboard'); soundEngine.playSave(); setShowProductForm(false); setEditingProduct(null); setForm(emptyForm); await load(); setMessage({ type: 'success', text: editingProduct ? 'تم تعديل المنتج بنجاح' : 'تمت إضافة المنتج بنجاح' });
-    } catch (error) { setMessage({ type: 'error', text: error instanceof Error ? error.message : 'تعذر حفظ المنتج' }); soundEngine.playError(); } finally { setSaving(false); }
+      invalidateCache('products'); invalidateCache('dashboard');
+      setShowProductForm(false); setEditingProduct(null); setForm(emptyForm);
+      setMessage({ type: 'success', text: editingProduct ? 'تم تعديل المنتج بنجاح' : 'تمت إضافة المنتج بنجاح' });
+      try { await logAuditEvent({ action: editingProduct ? 'edit_product' : 'create_product', entityType: 'product', entityId: productId, details: { name: payload.name, sku: payload.sku } }); } catch (auditError) { console.warn('Product audit log failed:', auditError); }
+      try { soundEngine.playSave(); } catch (soundError) { console.warn('Product save sound failed:', soundError); }
+      try { await load(); } catch (reloadError) { console.warn('Product list refresh failed after save:', reloadError); }
+    } catch (error) {
+      console.error('Product save failed:', error);
+      const errorMessage = error instanceof Error ? error.message : 'تعذر حفظ المنتج';
+      setMessage({ type: 'error', text: errorMessage });
+      try { soundEngine.playError(); } catch (soundError) { console.warn('Product error sound failed:', soundError); }
+    } finally { setSaving(false); }
   };
 
   const changeQuantity = async (row: ProductRow, delta: number) => { if (!selectedWarehouseId) return setMessage({ type: 'error', text: 'اختر مخزناً محدداً لتعديل الكمية' }); const next = row.selectedQuantity + delta; if (next < 0) return; const { error } = await supabase.from('product_warehouse_stock').upsert({ product_id: row.id, warehouse_id: selectedWarehouseId, quantity: next, avg_cost: Number(row.cost_price || 0) }, { onConflict: 'product_id,warehouse_id' }); if (error) return setMessage({ type: 'error', text: error.message }); await supabase.rpc('sync_product_total', { product_id_param: row.id }); await logAuditEvent({ action: 'update_stock', entityType: 'product', entityId: row.id, details: { product: row.name, old_quantity: row.selectedQuantity, new_quantity: next } }); invalidateCache('products'); invalidateCache('dashboard'); soundEngine.playSave(); await load(); };
