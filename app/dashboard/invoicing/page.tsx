@@ -211,7 +211,7 @@ export default function InvoicingPage() {
         throw new Error('لم تُرجع قاعدة البيانات رقم الفاتورة المحفوظة؛ لم يتم تأكيد البيع');
       }
       const invoiceForPrint: InvoiceData = {
-        invoiceNumber,
+        invoiceNumber: String((invoice as { invoice_number?: string }).invoice_number || invoiceNumber),
         createdAt: payload.created_at,
         customerName: payload.customer_name,
         customerPhone: payload.customer_phone,

@@ -100,10 +100,16 @@ export default function ReturnsPage() {
 
   useEffect(() => { void loadData(); }, [loadData]);
 
-  const visibleInvoices = useMemo(() => invoices.filter(invoice => {
-    const haystack = `${invoice.invoice_number || ''} ${invoice.customer_name || ''} ${invoice.customer_phone || ''}`.toLowerCase();
-    return haystack.includes(searchTerm.toLowerCase()) && (customerFilter === 'all' || (invoice.customer_type || 'in_store') === customerFilter);
-  }), [customerFilter, invoices, searchTerm]);
+  const visibleInvoices = useMemo(() => {
+    const rawSearch = searchTerm.trim().toLowerCase();
+    const numericSearch = rawSearch.replace(/^inv[-\s#]*/i, '').replace(/^0+/, '');
+    return invoices.filter(invoice => {
+      const invoiceNumber = (invoice.invoice_number || '').toLowerCase();
+      const invoiceDigits = invoiceNumber.replace(/^inv[-\s#]*/i, '').replace(/^0+/, '');
+      const matchesSearch = `${invoice.customer_name || ''} ${invoice.customer_phone || ''}`.toLowerCase().includes(rawSearch) || invoiceNumber.includes(rawSearch) || (numericSearch.length > 0 && invoiceDigits === numericSearch);
+      return matchesSearch && (customerFilter === 'all' || (invoice.customer_type || 'in_store') === customerFilter);
+    });
+  }, [customerFilter, invoices, searchTerm]);
 
   const totalReturned = visibleInvoices.reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
   const reason = visibleInvoices.reduce((best, invoice) => {

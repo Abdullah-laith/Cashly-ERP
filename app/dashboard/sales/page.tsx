@@ -171,12 +171,18 @@ export default function SalesHistoryPage() {
     }
   };
 
-  const filteredInvoices = useMemo(() => invoices.filter(inv => {
-    const matchesSearch = (inv.customer_name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         Boolean(inv.customer_phone?.includes(searchTerm)) ||
-                         Boolean(inv.invoice_number?.toLowerCase().includes(searchTerm.toLowerCase()));
-    return matchesSearch;
-  }), [invoices, searchTerm]);
+  const filteredInvoices = useMemo(() => {
+    const rawSearch = searchTerm.trim().toLowerCase();
+    const numericSearch = rawSearch.replace(/^inv[-\s#]*/i, '').replace(/^0+/, '');
+    return invoices.filter(inv => {
+      const invoiceNumber = (inv.invoice_number || '').toLowerCase();
+      const invoiceDigits = invoiceNumber.replace(/^inv[-\s#]*/i, '').replace(/^0+/, '');
+      return (inv.customer_name || '').toLowerCase().includes(rawSearch) ||
+        Boolean(inv.customer_phone?.includes(searchTerm.trim())) ||
+        invoiceNumber.includes(rawSearch) ||
+        (numericSearch.length > 0 && invoiceDigits === numericSearch);
+    });
+  }, [invoices, searchTerm]);
   const pageSize = 30;
   const [page, setPage] = useState(1);
   const pageCount = Math.max(1, Math.ceil(filteredInvoices.length / pageSize));
@@ -272,6 +278,7 @@ export default function SalesHistoryPage() {
               <TableHeader>
                 <TableRow className="border-slate-200/80 hover:bg-transparent">
                   <TableHead className="text-right px-4 py-3.5 text-slate-500">التاريخ</TableHead>
+                  <TableHead className="text-right px-4 py-3.5 text-slate-500">رقم الفاتورة</TableHead>
                   <TableHead className="text-right px-4 py-3.5 text-slate-500">العميل</TableHead>
                   <TableHead className="text-right px-4 py-3.5 text-slate-500">المنتجات</TableHead>
                   <TableHead className="text-right px-4 py-3.5 text-slate-500">رقم الهاتف</TableHead>
@@ -283,6 +290,7 @@ export default function SalesHistoryPage() {
                 {paginatedInvoices.map((inv) => (
                   <TableRow key={inv.id} className={`border-slate-200/80 ${inv.status === 'returned' ? 'border-r-4 border-rose-500 bg-rose-50/60 hover:bg-rose-50' : 'hover:bg-slate-50'}`}>
                     <TableCell className="text-right px-4 py-3.5 text-sm"><span className="block">{formatBaghdadDateTime(inv.created_at).date}</span><span className="mt-1 block text-xs text-slate-500">{formatBaghdadDateTime(inv.created_at).time}</span></TableCell>
+                    <TableCell className="text-right px-4 py-3.5 font-bold text-orange-700">{inv.invoice_number || inv.id.slice(0, 8)}</TableCell>
                     <TableCell className="text-right px-4 py-3.5 font-medium">{inv.customer_name}</TableCell>
                     <TableCell className="text-right px-4 py-3.5">
                       <div className="flex flex-wrap gap-1">

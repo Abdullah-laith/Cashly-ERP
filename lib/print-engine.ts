@@ -54,7 +54,7 @@ const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c
 const numberFormatter = new Intl.NumberFormat('en-US');
 export const formatPrintNumber = (value: unknown) => numberFormatter.format(Number(value || 0));
 export const formatPrintMoney = (value: unknown, currency: 'IQD' | 'USD' = 'IQD') => `${formatPrintNumber(value)} ${currency === 'IQD' ? 'د.ع' : '$'}`;
-const ltr = (value: unknown) => `<span dir="ltr" style="unicode-bidi:isolate">${escapeHtml(value)}</span>`;
+const ltr = (value: unknown) => escapeHtml(value);
 
 const printStyles = `
   @page { size: A4; margin: 0; }
