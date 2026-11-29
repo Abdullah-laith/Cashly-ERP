@@ -53,7 +53,7 @@ const baghdadHour = (value: string | Date) => {
   const hour = Number(baghdadHourFormatter.format(new Date(value)));
   return hour === 24 ? 0 : hour;
 };
-const dateKey = (date: Date) => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+const dateKey = (date: Date) => baghdadDateKey(date);
 const periodLabel: Record<Period, string> = { today: 'مبيعات اليوم', month: 'هذا الشهر', year: 'هذا العام', all: 'المبيعات الكلية' };
 
 function AnimatedNumber({ value, format = money }: { value: number; format?: (value: number) => string }) {
@@ -92,7 +92,7 @@ export default function DashboardPage() {
   useCurrencySubscription();
   const router = useRouter();
   const { organization } = useOrganization();
-  const [periodSelection, setPeriodSelection] = useState<PeriodSelection>(() => createPeriodSelection());
+  const [periodSelection, setPeriodSelection] = useState<PeriodSelection>(() => createPeriodSelection(new Date(), 'monthly'));
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [hoveredSegment, setHoveredSegment] = useState<string | null>(null);
   const [stats, setStats] = useState({ purchases: 0, expenses: 0, receivables: 0, cogs: 0, netSales: 0, cashIn: 0 });
@@ -112,21 +112,23 @@ export default function DashboardPage() {
     setLoadError('');
     const invoiceQuery = supabase.from('invoices').select('id,invoice_number,customer_name,total_amount,subtotal_amount,discount_amount,discount_mode,shipping_amount,remaining_debt,payment_type,status,created_at').is('deleted_at', null).neq('status', 'returned').order('created_at', { ascending: false });
     const purchasesQuery = supabase.from('purchases').select('total_cost');
-    const expensesQuery = supabase.from('expenses').select('amount');
-    const receiptsQuery = supabase.from('vouchers').select('amount').eq('type', 'receipt');
-    const [invoiceResult, purchasesResult, expensesResult, debtsResult, receiptsResult] = await Promise.all([
+    const expensesQuery = supabase.from('expenses').select('amount,created_at');
+    const expenseVouchersQuery = supabase.from('vouchers').select('amount,created_at').eq('type', 'expense');
+    const receiptsQuery = supabase.from('vouchers').select('amount,created_at').eq('type', 'receipt');
+    const [invoiceResult, purchasesResult, expensesResult, expenseVouchersResult, debtsResult, receiptsResult] = await Promise.all([
       range ? invoiceQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : invoiceQuery,
       range ? purchasesQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : purchasesQuery,
       range ? expensesQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : expensesQuery,
+      range ? expenseVouchersQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : expenseVouchersQuery,
       supabase.from('invoices').select('remaining_debt').is('deleted_at', null).neq('status', 'returned').gt('remaining_debt', 0),
       range ? receiptsQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : receiptsQuery,
     ]);
     const invoiceIds = (invoiceResult.data || []).map(invoice => invoice.id).filter(Boolean);
     const itemsResult = invoiceIds.length ? await supabase.from('invoice_items').select('invoice_id, product_id, quantity, price, cost_price, products(cost_price, buy_price)').in('invoice_id', invoiceIds) : { data: [], error: null };
-    for (const [label, result] of [['invoices', invoiceResult], ['purchases', purchasesResult], ['expenses', expensesResult], ['receivables', debtsResult], ['receipts', receiptsResult]] as const) {
+    for (const [label, result] of [['invoices', invoiceResult], ['purchases', purchasesResult], ['expenses', expensesResult], ['expense vouchers', expenseVouchersResult], ['receivables', debtsResult], ['receipts', receiptsResult]] as const) {
       if (result.error) console.error(`Failed to load dashboard ${label}:`, result.error.message);
     }
-    const failed = [invoiceResult, purchasesResult, expensesResult, debtsResult, receiptsResult, itemsResult].find(result => result.error);
+    const failed = [invoiceResult, purchasesResult, expensesResult, expenseVouchersResult, debtsResult, receiptsResult, itemsResult].find(result => result.error);
     if (failed?.error) {
       setLoadError(`تعذر تحميل ملخص لوحة التحكم: ${failed.error.message}`);
       setLoading(false);
@@ -144,7 +146,7 @@ export default function DashboardPage() {
     const cashSales = activeInvoices.filter(invoice => invoice.payment_type === 'cash' || invoice.payment_type === 'نقدي').reduce((total, invoice) => total + Number(invoice.total_amount || 0), 0);
     setInvoices(activeInvoices);
     setInvoiceItems(rows);
-    const nextStats = { purchases: sum((purchasesResult.data || []).map(row => row.total_cost)), expenses: sum((expensesResult.data || []).map(row => row.amount)), receivables: sum((debtsResult.data || []).map(row => row.remaining_debt)), cogs, netSales, cashIn: cashSales + sum((receiptsResult.data || []).map(row => row.amount)) };
+    const nextStats = { purchases: sum((purchasesResult.data || []).map(row => row.total_cost)), expenses: sum((expensesResult.data || []).map(row => row.amount)) + sum((expenseVouchersResult.data || []).map(row => row.amount)), receivables: sum((debtsResult.data || []).map(row => row.remaining_debt)), cogs, netSales, cashIn: cashSales + sum((receiptsResult.data || []).map(row => row.amount)) };
     setCached(cacheKey, { invoices: activeInvoices, invoiceItems: rows, stats: nextStats });
     setStats(nextStats);
     setLoading(false);
@@ -159,21 +161,31 @@ export default function DashboardPage() {
 
   const points = useMemo<Point[]>(() => {
     if (!now) return [];
-    const count = period === 'today' ? 24 : period === 'month' ? new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() : period === 'year' ? 12 : 12;
+    const selectedMonth = periodSelection.month.match(/^(\d{4})-(\d{2})$/);
+    const selectedYear = periodSelection.year;
+    const monthYear = selectedMonth ? Number(selectedMonth[1]) : Number(baghdadDateKey(now).slice(0, 4));
+    const monthNumber = selectedMonth ? Number(selectedMonth[2]) : Number(baghdadDateKey(now).slice(5, 7));
+    const count = period === 'today' ? 24 : period === 'month' ? new Date(Date.UTC(monthYear, monthNumber, 0)).getUTCDate() : 12;
     const dates = Array.from({ length: count }, (_, index) => {
+      if (period === 'today') return new Date(`${periodSelection.date}T${String(index).padStart(2, '0')}:00:00+03:00`);
+      if (period === 'month') return new Date(`${monthYear}-${String(monthNumber).padStart(2, '0')}-${String(index + 1).padStart(2, '0')}T00:00:00+03:00`);
+      if (period === 'year') return new Date(`${selectedYear}-${String(index + 1).padStart(2, '0')}-01T00:00:00+03:00`);
       const date = new Date(now);
-      if (period === 'today') date.setHours(index, 0, 0, 0);
-      else if (period === 'month') { date.setHours(0, 0, 0, 0); date.setDate(index + 1); }
-      else if (period === 'year') date.setMonth(index, 1);
-      else { date.setHours(0, 0, 0, 0); date.setMonth(date.getMonth() - 11 + index, 1); }
-      return date;
+      const parts = baghdadDateKey(date).split('-').map(Number);
+      return new Date(Date.UTC(parts[0], parts[1] - 1 - 11 + index, 1, 0, 0, 0));
     });
     return dates.map((date, index) => {
       const matching = invoices.filter(invoice => {
         if (invoice.status === 'returned') return false;
         const created = invoice.created_at ? new Date(invoice.created_at) : null;
         if (!created || Number.isNaN(created.getTime())) return false;
-        return period === 'today' ? baghdadDateKey(created) === periodSelection.date && baghdadHour(created) === index : period === 'year' || period === 'all' ? created.getFullYear() === date.getFullYear() && created.getMonth() === date.getMonth() : dateKey(created) === dateKey(date);
+        const createdParts = baghdadDateKey(created).split('-').map(Number);
+        const dateParts = baghdadDateKey(date).split('-').map(Number);
+        return period === 'today'
+          ? baghdadDateKey(created) === periodSelection.date && baghdadHour(created) === index
+          : period === 'year' || period === 'all'
+            ? createdParts[0] === dateParts[0] && createdParts[1] === dateParts[1]
+            : dateKey(created) === dateKey(date);
       });
       const amount = matching.reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
       const invoiceIds = new Set(matching.map(invoice => invoice.id));
@@ -218,14 +230,14 @@ export default function DashboardPage() {
 
   const kpiCards = [
     { title: period === 'today' ? 'مبيعات اليوم' : `مبيعات ${periodLabel[period]}`, value: sales, href: '/dashboard/sales', icon: TrendingUp, tone: 'emerald' as const, note: `${invoices.length.toLocaleString('en-US')} فاتورة مكتملة` },
-    { title: `المصاريف والمشتريات — ${periodLabel[period]}`, value: stats.expenses, href: '/dashboard/finance/expenses', icon: Receipt, tone: 'violet' as const, note: `تشغيل: ${money(stats.expenses)} · مخزون: ${money(stats.purchases)}` },
+    { title: `المصاريف والمشتريات — ${periodLabel[period]}`, value: stats.expenses + stats.purchases, href: '/dashboard/finance/expenses', icon: Receipt, tone: 'violet' as const, note: `تشغيل: ${money(stats.expenses)} · مخزون: ${money(stats.purchases)}` },
     { title: `صافي الربح الفعلي — ${periodLabel[period]}`, value: profit, href: '/dashboard/reports', icon: profit >= 0 ? Activity : TrendingDown, tone: profit >= 0 ? 'blue' as const : 'rose' as const, note: `هامش ${profitMargin.toFixed(1)}% · تكلفة: ${money(stats.cogs)} · مصاريف: ${money(stats.expenses)}` },
     { title: `السيولة والديون — ${periodLabel[period]}`, value: stats.cashIn, href: '/dashboard/debts', icon: Wallet, tone: 'amber' as const, note: `${money(stats.receivables)} · رصيد كلي تراكمي` },
   ];
   const quickActions = [
     { name: 'فاتورة بيع سريعة', href: '/dashboard/invoicing', icon: FileText, tone: 'orange' as const },
-    { name: 'سند قبض', href: '/dashboard/finance/vouchers/new/receipt', icon: Wallet, tone: 'emerald' as const },
-    { name: 'مصروف يومي', href: '/dashboard/finance/vouchers/new/expense', icon: ArrowDownLeft, tone: 'rose' as const },
+    { name: 'سند قبض', href: '/dashboard/finance/expenses?action=new-receipt', icon: Wallet, tone: 'emerald' as const },
+    { name: 'مصروف يومي', href: '/dashboard/finance/expenses?action=new-expense', icon: ArrowDownLeft, tone: 'rose' as const },
     { name: 'منتج جديد', href: '/dashboard/inventory', icon: PackagePlus, tone: 'blue' as const },
   ];
 

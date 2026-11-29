@@ -31,8 +31,8 @@ export const baghdadDateRange = (dateKey: string) => {
   return { start, end };
 };
 
-export const createPeriodSelection = (date = new Date()): PeriodSelection => ({
-  mode: 'daily',
+export const createPeriodSelection = (date = new Date(), mode: PeriodMode = 'daily'): PeriodSelection => ({
+  mode,
   date: localDateKey(date),
   month: `${baghdadParts(date).year}-${String(baghdadParts(date).month).padStart(2, '0')}`,
   year: baghdadParts(date).year,
