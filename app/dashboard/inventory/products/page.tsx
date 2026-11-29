@@ -1,161 +1,50 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Plus, Pencil, Trash2, X } from 'lucide-react';
+import { Plus, Pencil, Trash2, X, Check, Loader2 } from 'lucide-react';
 import { soundEngine } from '@/lib/sound-engine';
 import { logAuditEvent } from '@/lib/audit';
 import { useUndoToast } from '@/components/ui/UndoToastProvider';
 import { getCached, setCached, invalidateCache } from '@/src/lib/fast-cache';
+import { useUserRole, canViewSensitiveInventory, canManageProducts } from '@/lib/permissions';
 
-type Product = { id: string; name: string; serial_number: string | null; sell_price: number | null; quantity: number | null; cost_price: number | null };
+type Product = { id: string; name: string; serial_number: string | null; code?: string | null; sku?: string | null; category?: string | null; unit?: string | null; supplier_id?: string | null; supplier_name?: string | null; sell_price: number | null; quantity: number | null; cost_price: number | null; min_stock?: number | null; notes?: string | null };
 type Warehouse = { id: string; name: string; is_default: boolean };
-type Stock = { product_id: string; warehouse_id: string; quantity: number };
-type ProductForm = { name: string; serial_number: string; sell_price: string; cost_price: string; quantity: string; warehouseId: string };
-const emptyForm: ProductForm = { name: '', serial_number: '', sell_price: '0', cost_price: '0', quantity: '0', warehouseId: '' };
+type Stock = { product_id: string; warehouse_id: string; quantity: number; avg_cost?: number };
+type Supplier = { id: string; name: string };
+type ProductForm = { name: string; code: string; category: string; unit: string; supplierId: string; supplierName: string; sellPrice: string; costPrice: string; quantity: string; minStock: string; notes: string; warehouseId: string };
+const emptyForm: ProductForm = { name: '', code: '', category: '', unit: 'قطعة', supplierId: '', supplierName: '', sellPrice: '0', costPrice: '0', quantity: '0', minStock: '5', notes: '', warehouseId: '' };
 const parseNumber = (value: string) => Number(value.replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[٬،]/g, '').replace(/٫/g, '.')) || 0;
 
 export default function ProductsPage() {
-  const [products, setProducts] = useState<Product[]>([]);
-  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-  const [stocks, setStocks] = useState<Stock[]>([]);
-  const [selectedWarehouseId, setSelectedWarehouseId] = useState('all');
-  const [form, setForm] = useState<ProductForm>(emptyForm);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [showForm, setShowForm] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [page, setPage] = useState(1);
-  const { showUndo } = useUndoToast();
+  const [products, setProducts] = useState<Product[]>([]); const [warehouses, setWarehouses] = useState<Warehouse[]>([]); const [stocks, setStocks] = useState<Stock[]>([]); const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [selectedWarehouseId, setSelectedWarehouseId] = useState('all'); const [form, setForm] = useState<ProductForm>(emptyForm); const [editingId, setEditingId] = useState<string | null>(null); const [showForm, setShowForm] = useState(false); const [saving, setSaving] = useState(false); const [quantityDrafts, setQuantityDrafts] = useState<Record<string, string>>({}); const [quantitySaving, setQuantitySaving] = useState<string | null>(null); const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null); const { showUndo } = useUndoToast(); const { role } = useUserRole(); const canManage = canManageProducts(role); const canSeeSensitive = canViewSensitiveInventory(role);
 
   const load = async () => {
-    const cached = getCached<{ products: Product[]; warehouses: Warehouse[]; stocks: Stock[] }>('products');
-    if (cached) {
-      setProducts(cached.products);
-      setWarehouses(cached.warehouses);
-      setStocks(cached.stocks);
-    }
-    const [productsResult, warehousesResult, stocksResult] = await Promise.all([
-      (async () => {
-        const active = await supabase.from('products').select('*').is('deleted_at', null).order('created_at', { ascending: false });
-        if (!active.error) return active;
-        console.error('Failed to load active products:', active.error.message);
-
-        const withoutSerial = await supabase.from('products').select('*').is('deleted_at', null).order('created_at', { ascending: false });
-        if (!withoutSerial.error) return withoutSerial;
-
-        const legacy = await supabase.from('products').select('*').order('created_at', { ascending: false });
-        if (!legacy.error) return { ...legacy, warning: `تعذر تطبيق فلتر المنتجات المحذوفة: ${active.error.message}` };
-
-        const minimal = await supabase.from('products').select('*');
-        if (!minimal.error) return { ...minimal, warning: `تعذر تطبيق فلتر الحذف: ${active.error.message}` };
-
-        return { data: null, error: new Error(`تعذر تحميل المنتجات: ${active.error.message}`) };
-      })(),
-      (async () => {
-        const current = await supabase.from('warehouses').select('id, name, is_default').order('name');
-        if (!current.error) return current;
-        console.error('Failed to load warehouse default flags:', current.error.message);
-        const legacy = await supabase.from('warehouses').select('id, name').order('name');
-        if (!legacy.error) return { ...legacy, data: (legacy.data || []).map(warehouse => ({ ...warehouse, is_default: false })) };
-        return { data: null, error: new Error(`تعذر تحميل المخازن: ${current.error.message}`) };
-      })(),
-      supabase.from('product_warehouse_stock').select('product_id, warehouse_id, quantity'),
-    ]);
-
-    const errors = [productsResult.error, warehousesResult.error, stocksResult.error].filter(Boolean);
-    if (errors.length > 0) throw new Error(errors.map(error => error?.message).join(' | '));
-
-    const warehouseData = warehousesResult.data || [];
-    setCached('products', { products: (productsResult.data || []) as Product[], warehouses: warehouseData as Warehouse[], stocks: (stocksResult.data || []).map(stock => ({ ...stock, quantity: Number(stock.quantity || 0) })) as Stock[] });
-    setProducts((productsResult.data || []) as Product[]);
-    setWarehouses(warehouseData as Warehouse[]);
-    setStocks((stocksResult.data || []).map(stock => ({ ...stock, quantity: Number(stock.quantity || 0) })) as Stock[]);
-    setForm(current => current.warehouseId || !warehouseData.length ? current : { ...current, warehouseId: (warehouseData.find(warehouse => warehouse.is_default) || warehouseData[0]).id });
-    if ('warning' in productsResult && productsResult.warning) setMessage({ type: 'error', text: productsResult.warning });
+    const cached = getCached<{ products: Product[]; warehouses: Warehouse[]; stocks: Stock[]; suppliers: Supplier[] }>('products'); if (cached) { setProducts(cached.products); setWarehouses(cached.warehouses); setStocks(cached.stocks); setSuppliers(cached.suppliers); }
+    const [productsResult, warehousesResult, stocksResult, supplierResult] = await Promise.all([supabase.from('products').select('*').is('deleted_at', null).order('created_at', { ascending: false }), supabase.from('warehouses').select('id, name, is_default').order('name'), supabase.from('product_warehouse_stock').select('product_id, warehouse_id, quantity, avg_cost'), supabase.from('suppliers').select('id, name').is('deleted_at', null).order('name')]);
+    const errors = [productsResult.error, warehousesResult.error, stocksResult.error, supplierResult.error].filter(Boolean); if (errors.length) throw new Error(errors.map(error => error?.message).join(' | '));
+    const next = { products: (productsResult.data || []) as Product[], warehouses: (warehousesResult.data || []) as Warehouse[], stocks: (stocksResult.data || []).map(stock => ({ ...stock, quantity: Number(stock.quantity || 0), avg_cost: Number(stock.avg_cost || 0) })) as Stock[], suppliers: (supplierResult.data || []) as Supplier[] }; setCached('products', next); setProducts(next.products); setWarehouses(next.warehouses); setStocks(next.stocks); setSuppliers(next.suppliers);
   };
+  useEffect(() => { load().catch(error => { setMessage({ type: 'error', text: error instanceof Error ? error.message : 'تعذر تحميل المنتجات' }); soundEngine.playError(); }); }, []);
+  const selectedWarehouse = selectedWarehouseId === 'all' ? null : selectedWarehouseId;
+  const rows = useMemo(() => products.map(product => { const productStocks = stocks.filter(stock => stock.product_id === product.id); const quantity = selectedWarehouse ? productStocks.find(stock => stock.warehouse_id === selectedWarehouse)?.quantity || 0 : Number(product.quantity || 0); return { ...product, quantity, productStocks }; }), [products, stocks, selectedWarehouse]);
+  const setField = (key: keyof ProductForm, value: string) => setForm(current => ({ ...current, [key]: value }));
+  const warehouseForForm = () => selectedWarehouse || warehouses.find(warehouse => warehouse.is_default)?.id || warehouses[0]?.id || '';
+  const openCreate = () => { setEditingId(null); setForm({ ...emptyForm, warehouseId: warehouseForForm() }); setMessage(null); setShowForm(true); };
+  const openEdit = (product: Product) => { setEditingId(product.id); setForm({ name: product.name, code: product.code || product.sku || product.serial_number || '', category: product.category || '', unit: product.unit || 'قطعة', supplierId: product.supplier_id || '', supplierName: product.supplier_name || '', sellPrice: String(product.sell_price ?? 0), costPrice: String(product.cost_price ?? 0), quantity: String(product.quantity ?? 0), minStock: String(product.min_stock ?? 5), notes: product.notes || '', warehouseId: warehouseForForm() }); setMessage(null); setShowForm(true); };
 
-  useEffect(() => { load().catch((error) => { const message = error instanceof Error ? error.message : 'تعذر تحميل المنتجات'; console.error('Failed to load products page:', message); setMessage({ type: 'error', text: message }); }); }, []);
-  useEffect(() => { setPage(1); }, [selectedWarehouseId]);
+  const save = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); if (!canManage || saving) return; const quantity = parseNumber(form.quantity); if (!form.name.trim() || !form.warehouseId || quantity < 0) { setMessage({ type: 'error', text: 'أكمل اسم المنتج والمخزن والكمية بشكل صحيح' }); soundEngine.playError(); return; } setSaving(true); setMessage(null); const payload = { name: form.name.trim(), code: form.code.trim() || null, sku: form.code.trim() || null, category: form.category.trim() || null, unit: form.unit.trim() || 'قطعة', supplier_id: form.supplierId || null, supplier_name: form.supplierName.trim() || null, sell_price: parseNumber(form.sellPrice), cost_price: parseNumber(form.costPrice), min_stock: Math.max(0, Math.floor(parseNumber(form.minStock))), notes: form.notes.trim() || null }; try { let productId = editingId; if (editingId) { const { error } = await supabase.from('products').update(payload).eq('id', editingId); if (error) throw error; } else { const { data, error } = await supabase.from('products').insert({ ...payload, quantity }).select('id').single(); if (error) throw error; productId = data.id; } const { error: stockError } = await supabase.from('product_warehouse_stock').upsert({ product_id: productId, warehouse_id: form.warehouseId, quantity, avg_cost: payload.cost_price }, { onConflict: 'product_id,warehouse_id' }); if (stockError) throw stockError; const { error: syncError } = await supabase.rpc('sync_product_total', { product_id_param: productId }); if (syncError) throw syncError; await logAuditEvent({ action: editingId ? 'edit_product' : 'create_product', entityType: 'product', entityId: productId, details: { name: payload.name } }); invalidateCache('products'); invalidateCache('dashboard'); soundEngine.playSave(); setShowForm(false); setEditingId(null); setForm(emptyForm); await load(); setMessage({ type: 'success', text: editingId ? 'تم تعديل المنتج بنجاح' : 'تمت إضافة المنتج بنجاح' }); } catch (error) { setMessage({ type: 'error', text: error instanceof Error ? error.message : 'تعذر حفظ المنتج' }); soundEngine.playError(); } finally { setSaving(false); } };
 
-  const openCreate = () => { setEditingId(null); setForm({ ...emptyForm, warehouseId: selectedWarehouseId === 'all' ? (warehouses.find(warehouse => warehouse.is_default) || warehouses[0])?.id || '' : selectedWarehouseId }); setMessage(null); setShowForm(true); };
-  const openEdit = (product: Product) => {
-    setEditingId(product.id);
-    setForm({ name: product.name, serial_number: product.serial_number || '', sell_price: String(product.sell_price ?? 0), cost_price: String(product.cost_price ?? 0), quantity: String(product.quantity ?? 0), warehouseId: selectedWarehouseId === 'all' ? (warehouses.find(warehouse => warehouse.is_default) || warehouses[0])?.id || '' : selectedWarehouseId });
-    setMessage(null);
-    setShowForm(true);
-  };
+  const saveQuantity = async (product: Product & { quantity: number }, value: string) => { if (!canManage || !selectedWarehouse || quantitySaving) return; const next = parseNumber(value); const old = product.quantity; if (!value.trim() || next < 0) { setMessage({ type: 'error', text: 'الكمية يجب أن تكون صفراً أو أكبر' }); soundEngine.playError(); return; } if (next === old) return; setQuantitySaving(product.id); try { const { error } = await supabase.from('product_warehouse_stock').upsert({ product_id: product.id, warehouse_id: selectedWarehouse, quantity: next, avg_cost: Number(product.cost_price || 0) }, { onConflict: 'product_id,warehouse_id' }); if (error) throw error; const { error: syncError } = await supabase.rpc('sync_product_total', { product_id_param: product.id }); if (syncError) throw syncError; await logAuditEvent({ action: 'update_stock', entityType: 'product', entityId: product.id, details: { product: product.name, old_quantity: old, new_quantity: next, warehouse_id: selectedWarehouse } }); invalidateCache('products'); invalidateCache('dashboard'); soundEngine.playSave(); await load(); setMessage({ type: 'success', text: `تم تحديث كمية ${product.name}` }); } catch (error) { setMessage({ type: 'error', text: error instanceof Error ? error.message : 'تعذر تحديث الكمية' }); soundEngine.playError(); } finally { setQuantitySaving(null); } };
+  const remove = async (id: string) => { if (!canManage || !window.confirm('هل أنت متأكد من حذف المنتج؟')) return; const { error } = await supabase.from('products').update({ deleted_at: new Date().toISOString() }).eq('id', id).is('deleted_at', null); if (error) { setMessage({ type: 'error', text: error.message }); soundEngine.playError(); return; } invalidateCache('products'); invalidateCache('dashboard'); void logAuditEvent({ action: 'delete_product', entityType: 'product', entityId: id }); setProducts(current => current.filter(product => product.id !== id)); showUndo('تم نقل المنتج إلى سلة المحذوفات', async () => { await supabase.from('products').update({ deleted_at: null }).eq('id', id); await load(); soundEngine.playSave(); }); soundEngine.playSave(); };
+  const profit = parseNumber(form.sellPrice) - parseNumber(form.costPrice); const margin = parseNumber(form.sellPrice) > 0 ? profit / parseNumber(form.sellPrice) * 100 : 0;
 
-  const save = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (saving) return;
-    if (!form.name.trim()) { setMessage({ type: 'error', text: 'اكتب اسم المنتج أولاً' }); return; }
-    if (!form.warehouseId) { setMessage({ type: 'error', text: 'اختر المخزن أولاً' }); return; }
-    const payload = { name: form.name.trim(), serial_number: form.serial_number.trim() || null, sell_price: parseNumber(form.sell_price), cost_price: parseNumber(form.cost_price) };
-    const quantity = parseNumber(form.quantity);
-    setSaving(true); setMessage(null);
-    try {
-      let productId = editingId;
-      if (editingId) {
-        const { error } = await supabase.from('products').update(payload).eq('id', editingId);
-        if (error) throw error;
-      } else {
-        const { data, error } = await supabase.from('products').insert({ ...payload, quantity }).select('id').single();
-        if (error) throw error;
-        productId = data.id;
-      }
-      const { error: stockError } = await supabase.from('product_warehouse_stock').upsert({ product_id: productId, warehouse_id: form.warehouseId, quantity, avg_cost: payload.cost_price }, { onConflict: 'product_id,warehouse_id' });
-      if (stockError) throw stockError;
-      const { error: syncError } = await supabase.rpc('sync_product_total', { product_id_param: productId });
-      if (syncError) throw syncError;
-      soundEngine.playSave();
-      invalidateCache('products');
-      invalidateCache('dashboard');
-      setForm(emptyForm); setEditingId(null); setShowForm(false); await load(); setMessage({ type: 'success', text: editingId ? 'تم تعديل المنتج بنجاح' : 'تمت إضافة المنتج بنجاح' });
-    } catch (error) {
-      setMessage({ type: 'error', text: error instanceof Error ? error.message : 'تعذر حفظ المنتج' });
-    } finally { setSaving(false); }
-  };
-
-  const remove = async (id: string) => {
-    if (!window.confirm('هل أنت متأكد من حذف المنتج؟')) return;
-    const { error } = await supabase.from('products').update({ deleted_at: new Date().toISOString() }).eq('id', id).is('deleted_at', null);
-    if (error) { soundEngine.playError(); setMessage({ type: 'error', text: error.message }); return; }
-    soundEngine.playDelete();
-    invalidateCache('products');
-    invalidateCache('dashboard');
-    setProducts((current) => current.filter((product) => product.id !== id));
-    void logAuditEvent({ action: 'delete_product', entityType: 'product', entityId: id });
-    const product = products.find(item => item.id === id);
-    showUndo(`تم نقل المنتج ${product?.name || ''} إلى سلة المحذوفات`, async () => {
-      const { error: restoreError } = await supabase.from('products').update({ deleted_at: null, deleted_by: null }).eq('id', id);
-      if (restoreError) { setMessage({ type: 'error', text: restoreError.message }); return; }
-      void logAuditEvent({ action: 'restore_deleted', entityType: 'product', entityId: id });
-      await load(); soundEngine.playSave();
-    });
-    setMessage({ type: 'success', text: 'تم نقل المنتج إلى سلة المحذوفات' });
-  };
-
-  return (
-    <div dir="rtl" className="p-6 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4"><h1 className="text-2xl font-bold">المنتجات</h1><Button type="button" onClick={openCreate} className="bg-[#FF685B] text-white"><Plus className="ml-2 h-4 w-4" /> إضافة منتج</Button></div>
-      <div className="flex gap-2 overflow-x-auto rounded-xl border border-slate-200/80 bg-white p-2"><Button type="button" variant={selectedWarehouseId === 'all' ? 'default' : 'outline'} onClick={() => setSelectedWarehouseId('all')} className={selectedWarehouseId === 'all' ? 'bg-orange-500 text-white' : ''}>كل المخازن</Button>{warehouses.map(warehouse => <Button type="button" key={warehouse.id} variant={selectedWarehouseId === warehouse.id ? 'default' : 'outline'} onClick={() => setSelectedWarehouseId(warehouse.id)} className={selectedWarehouseId === warehouse.id ? 'bg-orange-500 text-white' : ''}>{warehouse.name} ({stocks.filter(stock => stock.warehouse_id === warehouse.id).reduce((sum, stock) => sum + stock.quantity, 0).toLocaleString()})</Button>)}</div>
-      {message && <p role="status" className={message.type === 'error' ? 'text-sm text-red-500' : 'text-sm text-emerald-500'}>{message.text}</p>}
-      {showForm && <form onSubmit={save} className="space-y-4 rounded-xl border border-slate-200/80 bg-white p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">{editingId ? 'تعديل المنتج' : 'إضافة منتج'}</h2><Button type="button" variant="ghost" size="icon" aria-label="إغلاق" onClick={() => setShowForm(false)}><X className="h-4 w-4" /></Button></div><div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5"><Input placeholder="اسم المنتج" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /><Input placeholder="الرقم التسلسلي / SKU" value={form.serial_number} onChange={(event) => setForm({ ...form, serial_number: event.target.value })} /><Input type="number" min="0" step="0.01" placeholder="سعر البيع" value={form.sell_price} onChange={(event) => setForm({ ...form, sell_price: event.target.value })} /><div><Input type="text" inputMode="decimal" placeholder="سعر التكلفة" value={form.cost_price} onChange={(event) => setForm({ ...form, cost_price: event.target.value })} />{parseNumber(form.cost_price) === 0 && <p className="mt-1 text-[11px] text-amber-600">أضف التكلفة لحساب الربح بدقة</p>}</div><Input type="number" min="0" step="0.01" placeholder="الكمية" value={form.quantity} onChange={(event) => setForm({ ...form, quantity: event.target.value })} /><select className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-sm" value={form.warehouseId} onChange={(event) => setForm({ ...form, warehouseId: event.target.value })} required><option value="">اختر المخزن</option>{warehouses.map(warehouse => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></div><Button type="submit" disabled={saving} className="bg-[#FF685B] text-white">{saving ? 'جارٍ الحفظ...' : 'حفظ المنتج'}</Button></form>}
-      {(() => {
-        const filteredProducts = products.filter(product => selectedWarehouseId === 'all' || stocks.some(stock => stock.product_id === product.id && stock.warehouse_id === selectedWarehouseId));
-        const pageSize = 30;
-        const pageCount = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
-        const pageProducts = filteredProducts.slice((page - 1) * pageSize, page * pageSize);
-        return <>
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-500"><span>عرض {Math.min(page * pageSize, filteredProducts.length)} من أصل {filteredProducts.length}</span><span>صفحة {page} من {pageCount}</span></div>
-          <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-white"><Table><TableHeader><TableRow><TableHead className="px-4 py-3 text-right whitespace-nowrap">الاسم</TableHead><TableHead className="px-4 py-3 text-right whitespace-nowrap">الرقم التسلسلي / SKU</TableHead><TableHead className="px-4 py-3 text-right whitespace-nowrap">سعر البيع</TableHead><TableHead className="px-4 py-3 text-right whitespace-nowrap">الكمية</TableHead><TableHead className="px-4 py-3 text-right whitespace-nowrap">إجراءات</TableHead></TableRow></TableHeader><TableBody>{pageProducts.map((product) => <TableRow key={product.id}><TableCell className="px-4 py-3 text-right whitespace-nowrap">{product.name}{selectedWarehouseId === 'all' && <div className="mt-1 flex flex-wrap gap-1">{stocks.filter(stock => stock.product_id === product.id && stock.quantity > 0).map(stock => <span key={stock.warehouse_id} className="rounded-full bg-orange-50 px-2 py-0.5 text-[11px] text-orange-700">{warehouses.find(warehouse => warehouse.id === stock.warehouse_id)?.name}: {stock.quantity}</span>)}</div>}</TableCell><TableCell className="px-4 py-3 text-right whitespace-nowrap">{product.serial_number || '—'}</TableCell><TableCell className="px-4 py-3 text-right whitespace-nowrap">{(product.sell_price ?? 0).toLocaleString()} د.ع</TableCell><TableCell className="px-4 py-3 text-right whitespace-nowrap">{Number(selectedWarehouseId === 'all' ? product.quantity : stocks.find(stock => stock.product_id === product.id && stock.warehouse_id === selectedWarehouseId)?.quantity || 0).toLocaleString()}</TableCell><TableCell className="px-4 py-3 text-right whitespace-nowrap"><Button variant="ghost" size="icon" aria-label="تعديل" onClick={() => openEdit(product)}><Pencil className="h-4 w-4" /></Button><Button variant="ghost" size="icon" aria-label="حذف" onClick={() => remove(product.id)}><Trash2 className="h-4 w-4 text-red-500" /></Button></TableCell></TableRow>)}</TableBody></Table></div>
-          {filteredProducts.length > 0 && <div className="mt-3 flex justify-end gap-2"><Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(current => current - 1)}>السابق</Button><Button variant="outline" size="sm" disabled={page >= pageCount} onClick={() => setPage(current => current + 1)}>التالي</Button></div>}
-        </>;
-      })()}
-    </div>
-  );
+  return <div dir="rtl" className="min-h-screen space-y-6 bg-[#F3F5F9] p-6 text-slate-900"><div className="flex flex-wrap items-center justify-between gap-4"><div><p className="text-sm text-slate-500">المخزون</p><h1 className="text-2xl font-bold">إدارة المنتجات</h1></div>{canManage && <Button type="button" onClick={openCreate} className="bg-gradient-to-r from-orange-500 to-amber-500 text-white"><Plus className="ml-2 h-4 w-4" /> إضافة منتج</Button>}</div><div className="flex gap-2 overflow-x-auto rounded-xl border border-slate-200/80 bg-white p-2"><Button type="button" variant={selectedWarehouseId === 'all' ? 'default' : 'outline'} onClick={() => setSelectedWarehouseId('all')} className={selectedWarehouseId === 'all' ? 'bg-orange-500 text-white' : ''}>كل المخازن</Button>{warehouses.map(warehouse => <Button key={warehouse.id} type="button" variant={selectedWarehouseId === warehouse.id ? 'default' : 'outline'} onClick={() => setSelectedWarehouseId(warehouse.id)} className={selectedWarehouseId === warehouse.id ? 'bg-orange-500 text-white' : ''}>{warehouse.name}</Button>)}</div>{selectedWarehouseId === 'all' && canManage && <p className="text-sm text-amber-700">اختر مخزناً محدداً لتعديل الكمية مباشرة؛ وضع «كل المخازن» للعرض فقط.</p>}{message && <p role="status" className={message.type === 'error' ? 'text-sm text-red-600' : 'text-sm text-emerald-600'}>{message.text}</p>}
+    {showForm && <form onSubmit={save} className="space-y-5 rounded-2xl border border-orange-100 bg-white p-5 shadow-lg"><div className="flex items-center justify-between"><h2 className="text-lg font-bold">{editingId ? 'تعديل المنتج' : 'إضافة منتج'}</h2><Button type="button" variant="ghost" size="icon" onClick={() => setShowForm(false)}><X className="h-4 w-4" /></Button></div><section className="space-y-3"><h3 className="font-bold text-orange-700">المعلومات الأساسية</h3><div className="grid gap-3 md:grid-cols-4"><label className="space-y-1 text-sm font-semibold">اسم المنتج *<Input placeholder="مثال: زيت نباتي" value={form.name} onChange={event => setField('name', event.target.value)} required /></label><label className="space-y-1 text-sm font-semibold">الباركود / SKU<Input placeholder="الكود أو الباركود" value={form.code} onChange={event => setField('code', event.target.value)} /></label><label className="space-y-1 text-sm font-semibold">التصنيف<Input placeholder="مثال: مواد غذائية" value={form.category} onChange={event => setField('category', event.target.value)} /></label><label className="space-y-1 text-sm font-semibold">وحدة القياس<Input placeholder="قطعة، كرتون..." value={form.unit} onChange={event => setField('unit', event.target.value)} /></label></div></section><section className="space-y-3"><h3 className="font-bold text-orange-700">المورد والمخزن</h3><div className="grid gap-3 md:grid-cols-4"><label className="space-y-1 text-sm font-semibold">المورد<select className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-normal" value={form.supplierId} onChange={event => setField('supplierId', event.target.value)}><option value="">غير مسجل / اكتب يدوياً</option>{suppliers.map(supplier => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select></label><label className="space-y-1 text-sm font-semibold">اسم المورد يدوياً<Input placeholder="اسم المورد" value={form.supplierName} onChange={event => setField('supplierName', event.target.value)} /></label><label className="space-y-1 text-sm font-semibold">المخزن<select className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-normal" value={form.warehouseId} onChange={event => setField('warehouseId', event.target.value)} required><option value="">اختر المخزن</option>{warehouses.map(warehouse => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></label><label className="space-y-1 text-sm font-semibold">الكمية الحالية<Input inputMode="decimal" placeholder="0" value={form.quantity} onChange={event => setField('quantity', event.target.value)} /></label><label className="space-y-1 text-sm font-semibold">حد التنبيه<Input inputMode="numeric" placeholder="5" value={form.minStock} onChange={event => setField('minStock', event.target.value)} /></label></div></section><section className="space-y-3"><h3 className="font-bold text-orange-700">الأسعار والربح</h3><div className="grid gap-3 md:grid-cols-3"><label className="space-y-1 text-sm font-semibold">سعر التكلفة (د.ع)<Input inputMode="decimal" placeholder="سعر الشراء" value={form.costPrice} onChange={event => setField('costPrice', event.target.value)} /></label><label className="space-y-1 text-sm font-semibold">سعر البيع (د.ع)<Input inputMode="decimal" placeholder="سعر البيع" value={form.sellPrice} onChange={event => setField('sellPrice', event.target.value)} /></label><div className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">الربح المتوقع: <b>{profit.toLocaleString()} د.ع</b><br />النسبة: <b>{margin.toFixed(1)}%</b></div><label className="space-y-1 text-sm font-semibold md:col-span-3">ملاحظات المنتج<textarea className="min-h-20 w-full rounded-xl border border-slate-200 p-3 font-normal" placeholder="ملاحظات اختيارية" value={form.notes} onChange={event => setField('notes', event.target.value)} /></label></div></section><Button type="submit" disabled={saving} className="bg-orange-500 text-white">{saving ? 'جارٍ الحفظ...' : 'حفظ المنتج'}</Button></form>}
+    <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white"><Table><TableHeader><TableRow><TableHead>المنتج</TableHead><TableHead>الكود</TableHead><TableHead>المورد / التصنيف</TableHead>{canSeeSensitive && <TableHead>التكلفة</TableHead>}<TableHead>سعر البيع</TableHead><TableHead>الكمية</TableHead><TableHead>إجراءات</TableHead></TableRow></TableHeader><TableBody>{rows.map(product => { const draft = quantityDrafts[product.id] ?? String(product.quantity); return <TableRow key={product.id}><TableCell className="font-bold">{product.name}<div className="text-xs font-normal text-slate-500">{product.unit || 'قطعة'}</div></TableCell><TableCell>{product.code || product.sku || '—'}</TableCell><TableCell><div>{product.supplier_name || suppliers.find(supplier => supplier.id === product.supplier_id)?.name || '—'}</div><div className="text-xs text-slate-500">{product.category || 'بدون تصنيف'}</div></TableCell>{canSeeSensitive && <TableCell>{Number(product.cost_price || 0).toLocaleString()} د.ع</TableCell>}<TableCell className="text-emerald-600">{Number(product.sell_price || 0).toLocaleString()} د.ع</TableCell><TableCell><div className="flex items-center gap-1">{canManage && selectedWarehouse && <Button type="button" size="icon" variant="outline" className="h-7 w-7" onClick={() => setQuantityDrafts(current => ({ ...current, [product.id]: String(Math.max(0, parseNumber(draft) - 1)) }))}>−</Button>}<Input aria-label={`كمية ${product.name}`} className="h-8 w-20 text-center" inputMode="decimal" value={draft} disabled={!canManage || !selectedWarehouse} onChange={event => setQuantityDrafts(current => ({ ...current, [product.id]: event.target.value }))} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void saveQuantity(product, draft); } }} onBlur={() => { if (draft !== String(product.quantity)) void saveQuantity(product, draft); }} />{canManage && selectedWarehouse && <>{quantitySaving === product.id ? <Loader2 className="h-4 w-4 animate-spin text-orange-500" /> : <Button type="button" size="icon" variant="ghost" className="h-7 w-7 text-emerald-600" aria-label="تأكيد الكمية" onClick={() => void saveQuantity(product, draft)}><Check className="h-4 w-4" /></Button>}<Button type="button" size="icon" variant="outline" className="h-7 w-7" onClick={() => setQuantityDrafts(current => ({ ...current, [product.id]: String(parseNumber(draft) + 1) }))}>+</Button></>}</div></TableCell><TableCell>{canManage && <><Button type="button" variant="ghost" size="icon" aria-label="تعديل" onClick={() => openEdit(product)}><Pencil className="h-4 w-4" /></Button><Button type="button" variant="ghost" size="icon" aria-label="حذف" onClick={() => void remove(product.id)}><Trash2 className="h-4 w-4 text-red-500" /></Button></>}</TableCell></TableRow>; })}</TableBody></Table></div></div>;
 }
