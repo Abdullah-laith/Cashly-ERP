@@ -46,7 +46,7 @@ export default function PurchasesPage() {
   };
 
   return (
-    <div className="p-8 space-y-8 bg-[#0F172A] min-h-screen text-slate-100">
+    <div className="min-w-0 space-y-8 bg-[#0F172A] p-3 sm:p-4 md:p-8 min-h-screen text-slate-100">
       <h1 className="text-3xl font-bold">سجل المشتريات والمخزون</h1>
 
       <Card className="bg-[#1E293B] border-slate-700 p-6">

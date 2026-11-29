@@ -87,18 +87,18 @@ export default function InvoicingPage() {
   const total = cart.reduce((sum, item) => sum + item.product.sell_price * item.qty, 0);
 
   return (
-    <div className="p-8 space-y-6 bg-[#0F172A] min-h-screen text-white">
+    <div className="min-w-0 space-y-6 bg-[#0F172A] p-3 sm:p-4 md:p-8 min-h-screen text-white">
       <h1 className="text-3xl font-bold">نقطة البيع (POS)</h1>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-4">
-          <Input placeholder="بحث عن منتج..." className="bg-[#1E293B] border-slate-700" onChange={(e) => setSearchTerm(e.target.value)} />
+          <Input placeholder="بحث عن منتج..." className="min-h-11 bg-[#1E293B] border-slate-700" onChange={(e) => setSearchTerm(e.target.value)} />
           <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
             {products.filter(p => p.name.includes(searchTerm)).map(p => (
-              <div key={p.id} className="bg-[#1E293B] p-4 rounded-xl border border-slate-700">
+              <div key={p.id} className="min-w-0 bg-[#1E293B] p-3 sm:p-4 rounded-xl border border-slate-700">
                 <h3 className="font-bold">{p.name}</h3>
                 <p className="text-xs text-slate-400">المتوفر: {p.quantity}</p>
                 <p className="text-[#FF6B5B] font-bold">{p.sell_price.toLocaleString()} د.ع</p>
-                <Button onClick={() => addToCart(p)} className="w-full mt-2">إضافة</Button>
+                <Button onClick={() => addToCart(p)} className="mt-2 min-h-11 w-full">إضافة</Button>
               </div>
             ))}
           </div>
@@ -113,22 +113,22 @@ export default function InvoicingPage() {
             </div>
             <Input placeholder="اسم الزبون" value={customerName} onChange={(e) => setCustomerName(e.target.value)} />
             <Input placeholder="رقم الهاتف" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} />
-            <Input type="number" placeholder="خصم الفاتورة" value={discount} onChange={(e) => setDiscount(Number(e.target.value))} />
-            {paymentType === 'credit' && <Input type="number" placeholder="المبلغ المدفوع مقدماً" onChange={(e) => setPaidAmount(Number(e.target.value))} />}
+            <Input type="number" inputMode="numeric" placeholder="خصم الفاتورة" value={discount} onChange={(e) => setDiscount(Number(e.target.value))} />
+            {paymentType === 'credit' && <Input type="number" inputMode="numeric" placeholder="المبلغ المدفوع مقدماً" onChange={(e) => setPaidAmount(Number(e.target.value))} />}
 
             {cart.map((item, i) => (
               <div key={i} className="flex justify-between items-center text-sm">
                 <span>{item.product.name}</span>
                 <div className="flex items-center gap-2">
-                  <Button size="sm" onClick={() => updateQty(i, -1)}><Minus className="w-3 h-3"/></Button>
+                  <Button size="sm" className="min-h-11 min-w-11" onClick={() => updateQty(i, -1)}><Minus className="w-3 h-3"/></Button>
                   <span>{item.qty}</span>
-                  <Button size="sm" onClick={() => updateQty(i, 1)}><Plus className="w-3 h-3"/></Button>
-                  <Button size="sm" variant="destructive" onClick={() => setCart(cart.filter((_, idx) => idx !== i))}><Trash2 className="w-3 h-3"/></Button>
+                  <Button size="sm" className="min-h-11 min-w-11" onClick={() => updateQty(i, 1)}><Plus className="w-3 h-3"/></Button>
+                  <Button size="sm" variant="destructive" className="min-h-11 min-w-11" onClick={() => setCart(cart.filter((_, idx) => idx !== i))}><Trash2 className="w-3 h-3"/></Button>
                 </div>
               </div>
             ))}
             <div className="text-xl font-bold pt-4 border-t">الإجمالي: {(total - discount).toLocaleString()} د.ع</div>
-            <Button onClick={completeSale} className="w-full bg-[#10B981]">إتمام البيع</Button>
+            <Button onClick={completeSale} className="min-h-11 w-full bg-[#10B981]">إتمام البيع</Button>
           </CardContent>
         </Card>
       </div>

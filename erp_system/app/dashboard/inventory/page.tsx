@@ -69,7 +69,7 @@ export default function InventoryPage() {
   const lowStock = products.filter(p => p.quantity < 5).length;
 
   return (
-    <div className="p-8 bg-[#0F172A] min-h-screen text-slate-100">
+    <div className="min-w-0 bg-[#0F172A] p-3 sm:p-4 md:p-8 min-h-screen text-slate-100">
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
         <Card className="bg-slate-900/60 border-slate-800"><CardContent className="p-4"><p className="text-xs text-slate-400">إجمالي المواد</p><p className="text-2xl font-bold">{products.length}</p></CardContent></Card>
         <Card className="bg-slate-900/60 border-slate-800"><CardContent className="p-4"><p className="text-xs text-slate-400">رأس مال المخزن</p><p className="text-lg font-bold text-blue-400">{totalCost.toLocaleString()} د.ع</p></CardContent></Card>
@@ -77,22 +77,22 @@ export default function InventoryPage() {
         <Card className="bg-slate-900/60 border-slate-800"><CardContent className="p-4"><p className="text-xs text-slate-400">مواد قاربت على النفاد</p><p className="text-2xl font-bold text-rose-500">{lowStock}</p></CardContent></Card>
       </div>
 
-      <div className="flex items-center justify-between mb-6">
-        <Input placeholder="بحث عن منتج..." className="w-64 bg-slate-900 border-slate-800" onChange={e => setSearchTerm(e.target.value)} />
-        <Button className="bg-[#10B981]" onClick={() => setIsAdding(!isAdding)}><Plus className="w-4 h-4 mr-2"/> إضافة منتج جديد</Button>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <Input placeholder="بحث عن منتج..." className="min-h-11 w-full bg-slate-900 border-slate-800 sm:w-64" onChange={e => setSearchTerm(e.target.value)} />
+        <Button className="min-h-11 w-full bg-[#10B981] sm:w-auto" onClick={() => setIsAdding(!isAdding)}><Plus className="w-4 h-4 mr-2"/> إضافة منتج جديد</Button>
       </div>
 
       {isAdding && (
-        <Card className="mb-6 bg-slate-900 border-slate-800 p-4 flex gap-4">
+        <Card className="mb-6 grid grid-cols-1 gap-3 bg-slate-900 border-slate-800 p-4 sm:grid-cols-2 lg:flex">
           <Input placeholder="اسم المنتج" onChange={e => setNewProduct({...newProduct, name: e.target.value})} />
-          <Input type="number" placeholder="التكلفة" onChange={e => setNewProduct({...newProduct, cost_price: Number(e.target.value)})} />
-          <Input type="number" placeholder="البيع" onChange={e => setNewProduct({...newProduct, sell_price: Number(e.target.value)})} />
-          <Input type="number" placeholder="الكمية" onChange={e => setNewProduct({...newProduct, quantity: Number(e.target.value)})} />
-          <Button onClick={addProduct}>حفظ</Button>
+          <Input type="number" inputMode="numeric" placeholder="التكلفة" onChange={e => setNewProduct({...newProduct, cost_price: Number(e.target.value)})} />
+          <Input type="number" inputMode="numeric" placeholder="البيع" onChange={e => setNewProduct({...newProduct, sell_price: Number(e.target.value)})} />
+          <Input type="number" inputMode="numeric" placeholder="الكمية" onChange={e => setNewProduct({...newProduct, quantity: Number(e.target.value)})} />
+          <Button className="min-h-11" onClick={addProduct}>حفظ</Button>
         </Card>
       )}
 
-      <div className="border border-slate-800 bg-slate-900/60 rounded-2xl overflow-hidden">
+      <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/60">
         <Table>
           <TableHeader className="bg-slate-950/80 text-slate-400">
             <TableRow className="hover:bg-transparent border-slate-800">
@@ -127,10 +127,10 @@ export default function InventoryPage() {
 
       {confirmDelete && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50">
-          <Card className="bg-slate-900 border-slate-700 p-6 w-96 shadow-2xl">
+          <Card className="max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-md overflow-y-auto bg-slate-900 border-slate-700 p-4 shadow-2xl sm:p-6">
             <h3 className="font-bold text-lg mb-2">تأكيد الحذف</h3>
             <p className="text-slate-400 mb-6">هل أنت متأكد؟ لا يمكن التراجع عن هذا الإجراء.</p>
-            <div className="flex gap-3 justify-end">
+            <div className="flex flex-wrap justify-end gap-3">
               <Button variant="ghost" onClick={() => setConfirmDelete(null)}>إلغاء</Button>
               <Button className="bg-red-600 hover:bg-red-700" onClick={() => deleteProduct(confirmDelete)}>حذف نهائي</Button>
             </div>

@@ -66,10 +66,10 @@ export default function SalesHistoryPage() {
   );
 
   return (
-    <div className="p-8 space-y-6 bg-[#0F172A] min-h-screen text-slate-100">
-      <div className="flex justify-between items-center">
+    <div className="min-w-0 space-y-6 bg-[#0F172A] p-3 sm:p-4 md:p-8 min-h-screen text-slate-100">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-bold">سجل المبيعات</h1>
-        <div className="relative w-64">
+        <div className="relative w-full sm:w-64">
           <Search className="absolute right-3 top-3 w-4 h-4 text-slate-400" />
           <Input
             placeholder="بحث عن عميل أو هاتف..."
@@ -86,7 +86,7 @@ export default function SalesHistoryPage() {
           {loading ? (
             <p className="text-center py-10 text-slate-400">جاري التحميل...</p>
           ) : (
-            <Table>
+            <div className="overflow-x-auto"><Table className="min-w-[640px]">
               <TableHeader>
                 <TableRow className="border-slate-700 hover:bg-transparent">
                   <TableHead className="text-slate-400">التاريخ</TableHead>
@@ -111,17 +111,17 @@ export default function SalesHistoryPage() {
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
+            </Table></div>
           )}
         </CardContent>
       </Card>
 
       {confirmDelete && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50">
-          <Card className="bg-slate-900 border-slate-700 p-6 w-96 shadow-2xl">
+          <Card className="max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-md overflow-y-auto bg-slate-900 border-slate-700 p-4 shadow-2xl sm:p-6">
             <h3 className="font-bold text-lg mb-2">تأكيد الحذف</h3>
             <p className="text-slate-400 mb-6">هل أنت متأكد من حذف هذه الفاتورة؟</p>
-            <div className="flex gap-3 justify-end">
+            <div className="flex flex-wrap justify-end gap-3">
               <Button variant="ghost" onClick={() => setConfirmDelete(null)}>إلغاء</Button>
               <Button className="bg-red-600 hover:bg-red-700" onClick={() => deleteInvoice(confirmDelete)}>حذف نهائي</Button>
             </div>

@@ -42,7 +42,7 @@ export default function CashClosingPage() {
   };
 
   return (
-    <div className="p-8 space-y-6 bg-[#0F172A] min-h-screen text-slate-100">
+    <div className="min-w-0 space-y-6 bg-[#0F172A] p-3 sm:p-4 md:p-8 min-h-screen text-slate-100">
       <h1 className="text-3xl font-bold">تقفيل الصندوق اليومي</h1>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

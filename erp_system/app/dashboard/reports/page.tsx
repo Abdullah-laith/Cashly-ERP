@@ -42,7 +42,7 @@ export default function ReportsPage() {
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto p-4 md:p-8">
-      <div className="flex justify-between items-center border-b border-slate-700/60 pb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-700/60 pb-6">
         <div>
           <h1 className="text-3xl font-extrabold text-white tracking-tight">التقارير التحليلية</h1>
           <p className="text-slate-400 text-sm mt-1">تصدير تقارير الأداء.</p>

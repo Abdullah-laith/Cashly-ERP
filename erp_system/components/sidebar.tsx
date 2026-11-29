@@ -2,13 +2,15 @@ import { cn } from "@/lib/utils";
 import { LayoutDashboard, Wallet, Boxes, Receipt, Settings, PieChart, History, Calculator } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 
-export default function Sidebar({ settings }: { settings: { use_inventory: boolean; use_invoicing: boolean } }) {
+export default function Sidebar({ settings, onNavigate }: { settings: { use_inventory: boolean; use_invoicing: boolean }; onNavigate?: () => void }) {
   const pathname = usePathname();
 
   const isActive = (path: string) => pathname === path;
 
+  const linkClass = (path: string) => cn("flex items-center gap-3 px-4 py-3 min-h-11 rounded-lg transition-all", isActive(path) ? "bg-[#FF6B5B]/10 text-[#FF6B5B] font-medium" : "text-slate-400 hover:text-white hover:bg-slate-800");
+
   return (
-    <nav className="flex-1 px-4 space-y-2 mt-4">
+    <nav className="flex-1 px-4 space-y-2 mt-4" onClick={onNavigate}>
       <a href="/dashboard" className={cn("flex items-center gap-3 px-4 py-3 rounded-lg transition-all", isActive('/dashboard') ? "bg-[#FF6B5B]/10 text-[#FF6B5B] font-medium" : "text-slate-400 hover:text-white hover:bg-slate-800")}>
         <LayoutDashboard className="w-5 h-5" /> الرئيسية
       </a>

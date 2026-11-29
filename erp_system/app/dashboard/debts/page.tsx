@@ -41,7 +41,7 @@ export default function DebtsPage() {
   };
 
   return (
-    <div className="p-8 space-y-6 bg-[#0F172A] min-h-screen text-slate-100">
+    <div className="min-w-0 space-y-6 bg-[#0F172A] p-3 sm:p-4 md:p-8 min-h-screen text-slate-100">
       <h1 className="text-3xl font-bold">إدارة الديون والزبائن</h1>
       <Card className="bg-[#1E293B] border-slate-700">
         <CardHeader><CardTitle>قائمة الزبائن المدينين</CardTitle></CardHeader>

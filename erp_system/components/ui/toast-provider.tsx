@@ -20,7 +20,7 @@ export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
     <ToastContext.Provider value={{ showToast }}>
       {children}
       {toast && (
-        <div className="fixed bottom-8 left-8 bg-blue-600 text-white px-6 py-3 rounded-xl shadow-2xl z-[100] animate-in fade-in slide-in-from-bottom-5">
+        <div className="fixed inset-x-3 bottom-4 z-[100] rounded-xl bg-blue-600 px-4 py-3 text-center text-sm text-white shadow-2xl animate-in fade-in slide-in-from-bottom-5 sm:inset-x-auto sm:bottom-8 sm:left-8 sm:px-6">
           {toast}
         </div>
       )}

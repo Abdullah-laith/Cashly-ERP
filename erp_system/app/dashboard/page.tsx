@@ -74,19 +74,20 @@ export default function DashboardPage() {
   ];
 
   return (
-    <div className="space-y-6 p-8 bg-[#0F172A] min-h-screen text-slate-100">
-      <div className="flex justify-between items-center">
+    <div className="min-w-0 space-y-6 bg-[#0F172A] p-3 sm:p-4 md:p-8 min-h-screen text-slate-100">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+
         <h1 className="text-3xl font-extrabold text-white">لوحة قيادة الأعمال</h1>
-        <div className="flex gap-3">
-          <Button onClick={() => router.push('/dashboard/invoicing')} className="bg-[#14213D] border border-slate-700 hover:bg-[#1E293B]">+ فاتورة بيع سريعة</Button>
-          <Button onClick={() => router.push('/dashboard/accounts')} className="bg-[#14213D] border border-slate-700 hover:bg-[#1E293B]">+ مصروف جديد</Button>
+        <div className="grid w-full grid-cols-2 gap-2.5 sm:flex sm:w-auto sm:gap-3">
+          <Button onClick={() => router.push('/dashboard/invoicing')} className="min-h-11 bg-[#14213D] text-xs sm:text-sm border border-slate-700 hover:bg-[#1E293B]">+ فاتورة بيع سريعة</Button>
+          <Button onClick={() => router.push('/dashboard/accounts')} className="min-h-11 bg-[#14213D] text-xs sm:text-sm border border-slate-700 hover:bg-[#1E293B]">+ مصروف جديد</Button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
         {kpiCards.map((kpi, i) => (
           <Card key={i} className="bg-slate-900/60 border-slate-800 cursor-pointer hover:border-blue-500/50 transition-all" onClick={() => router.push(kpi.link)}>
-            <CardContent className="flex items-center gap-4 pt-6">
+            <CardContent className="flex min-w-0 items-center gap-2 p-3 pt-5 sm:gap-4 sm:p-6">
               <div className={`p-3 rounded-full ${kpi.bg}`}><kpi.icon className={`w-6 h-6 ${kpi.color}`} /></div>
               <div>
                 <p className="text-xs text-slate-400">{kpi.title}</p>

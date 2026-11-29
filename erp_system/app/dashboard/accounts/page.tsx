@@ -58,7 +58,7 @@ export default function AccountsPage() {
   };
 
   return (
-    <div className="p-8 space-y-6 bg-[#0F172A] min-h-screen text-slate-100">
+    <div className="min-w-0 space-y-6 bg-[#0F172A] p-3 sm:p-4 md:p-8 min-h-screen text-slate-100">
       <div className="flex bg-slate-900 p-1 rounded-xl border border-slate-800 w-fit">
         <button className={`px-6 py-2 rounded-lg transition-all ${activeTab === 'debts' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-400'}`} onClick={() => setActiveTab('debts')}>سجل الديون</button>
         <button className={`px-6 py-2 rounded-lg transition-all ${activeTab === 'expenses' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-400'}`} onClick={() => setActiveTab('expenses')}>المصاريف التشغيلية</button>
