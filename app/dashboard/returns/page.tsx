@@ -18,6 +18,7 @@ import { useOrganization } from '@/components/organization-provider';
 import { useToast } from '@/components/ui/toast-provider';
 import { exportToCSV } from '@/lib/export-csv';
 import { logAuditEvent } from '@/lib/audit';
+import { getCached, setCached, invalidateCache } from '@/src/lib/fast-cache';
 
 type ReturnInvoice = {
   id: string;
@@ -62,7 +63,10 @@ export default function ReturnsPage() {
   const endDateIso = range?.end.toISOString() ?? '';
 
   const loadData = useCallback(async () => {
-    setLoading(true);
+    const cacheKey = `returns:${startDateIso}:${endDateIso}`;
+    const cached = getCached<{ invoices: ReturnInvoice[]; totalPeriodInvoices: number }>(cacheKey);
+    if (cached) { setInvoices(cached.invoices); setTotalPeriodInvoices(cached.totalPeriodInvoices); setLoading(false); }
+    else setLoading(true);
     try {
       let returnedQuery = supabase.from('invoices').select('*').eq('status', 'returned').is('deleted_at', null).order('returned_at', { ascending: false });
       let totalQuery = supabase.from('invoices').select('id', { count: 'exact', head: true }).is('deleted_at', null).neq('status', 'returned');
@@ -84,6 +88,7 @@ export default function ReturnsPage() {
         }
         for (const row of rows) row.items = grouped.get(row.id) || [];
       }
+      setCached(cacheKey, { invoices: rows, totalPeriodInvoices: count || 0 });
       setInvoices(rows);
       setTotalPeriodInvoices(count || 0);
     } finally {
@@ -134,7 +139,7 @@ export default function ReturnsPage() {
       soundEngine.playError();
       showToast(`تعذر استعادة الطلب: ${error.message}`);
     }
-    else { void logAuditEvent({ action: 'undo_return', entityType: 'invoice', entityId: invoice.id, details: { invoice_number: invoice.invoice_number } }); soundEngine.playSave(); showToast('تمت استعادة الفاتورة كمباعة'); setInvoices(prev => prev.filter(row => row.id !== invoice.id)); }
+    else { void logAuditEvent({ action: 'undo_return', entityType: 'invoice', entityId: invoice.id, details: { invoice_number: invoice.invoice_number } }); invalidateCache('returns'); invalidateCache('sales'); invalidateCache('dashboard'); soundEngine.playSave(); showToast('تمت استعادة الفاتورة كمباعة'); setInvoices(prev => prev.filter(row => row.id !== invoice.id)); }
     setUndoing(null);
   };
 

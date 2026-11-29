@@ -12,6 +12,7 @@ import { soundEngine } from '@/lib/sound-engine';
 import { useUserRole, canManageProducts, canAddCustomers } from '@/lib/permissions';
 import { useUndoToast } from '@/components/ui/UndoToastProvider';
 import { logAuditEvent } from '@/lib/audit';
+import { staleWhileRevalidate, invalidateCache } from '@/src/lib/fast-cache';
 
 export default function CustomersPage() {
   const router = useRouter();
@@ -27,8 +28,7 @@ export default function CustomersPage() {
     setQ(new URLSearchParams(window.location.search).get('q') || '');
 
     let active = true;
-    getCustomers()
-      .then((data) => {
+    staleWhileRevalidate('customers', getCustomers, (data) => {
         if (active) setCustomers(data || []);
       })
       .catch((e: unknown) => {
@@ -47,6 +47,7 @@ export default function CustomersPage() {
       return;
     }
     const customer = customers.find(item => item.id === id);
+    invalidateCache('customers');
     setCustomers((current) => current.filter((item) => item.id !== id));
     void logAuditEvent({ action: 'delete_customer', entityType: 'customer', entityId: id });
     showUndo(`تم نقل العميل ${customer?.name || ''} إلى سلة المحذوفات`, async () => {

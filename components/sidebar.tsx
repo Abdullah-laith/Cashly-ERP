@@ -5,6 +5,7 @@ import {
   LogOut, ChevronDown, X, Crown, RotateCcw, Trash2
 } from 'lucide-react';
 import { usePathname } from 'next/navigation';
+import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { useState } from 'react';
 import { useOrganization } from '@/components/organization-provider';
@@ -93,30 +94,30 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
                 {openItems.includes(item.name) && (
                   <div className="pl-4 pr-8 py-1 space-y-1">
                     {item.children.map(child => (
-                      <a key={child.path} href={child.path} onClick={onNavigate} className={cn("sidebar-sub-link flex items-center justify-between gap-2 px-4 py-2 text-sm", pathname === child.path ? "is-active font-medium" : "")}>
+                      <Link key={child.path} href={child.path} prefetch={true} onClick={onNavigate} className={cn("sidebar-sub-link flex items-center justify-between gap-2 px-4 py-2 text-sm", pathname === child.path ? "is-active font-medium" : "")}>
                         <span>{child.name}</span>
                         {child.path === '/dashboard/returns' && returnedCount > 0 && <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold leading-none text-rose-700">{returnedCount}</span>}
-                      </a>
+                      </Link>
                     ))}
                   </div>
                 )}
               </div>
             ) : (
-              <a href={item.path} onClick={onNavigate} className={cn("sidebar-link flex items-center gap-3 px-3.5 py-3", pathname === item.path ? "is-active font-medium" : "")}>
+              <Link href={item.path!} prefetch={true} onClick={onNavigate} className={cn("sidebar-link flex items-center gap-3 px-3.5 py-3", pathname === item.path ? "is-active font-medium" : "")}>
                 <Icon3D icon={item.icon} tone="orange" size="sm" /> <span className="truncate">{item.name}</span>
-              </a>
+              </Link>
             )}
           </div>
         ))}
       </div>
       {isAdminRole(role) && <>
-        <a href="/dashboard/audit-log" onClick={onNavigate} className={cn("sidebar-link mt-3 flex items-center gap-3 px-3.5 py-3", pathname === '/dashboard/audit-log' ? 'is-active font-medium' : '')}><Icon3D icon={ActivityIcon} tone="orange" size="sm" /><span>سجل الحركات</span></a>
-        <a href="/dashboard/trash" onClick={onNavigate} className={cn("sidebar-link flex items-center justify-between gap-3 px-3.5 py-3", pathname === '/dashboard/trash' ? 'is-active font-medium' : '')}><span className="flex items-center gap-3"><Icon3D icon={Trash2} tone="orange" size="sm" /><span>سلة المحذوفات</span></span>{trashCount > 0 && <span className="rounded-full bg-orange-100 px-2 py-0.5 text-xs font-bold text-orange-700">{trashCount}</span>}</a>
+        <Link href="/dashboard/audit-log" prefetch={true} onClick={onNavigate} className={cn("sidebar-link mt-3 flex items-center gap-3 px-3.5 py-3", pathname === '/dashboard/audit-log' ? 'is-active font-medium' : '')}><Icon3D icon={ActivityIcon} tone="orange" size="sm" /><span>سجل الحركات</span></Link>
+        <Link href="/dashboard/trash" prefetch={true} onClick={onNavigate} className={cn("sidebar-link flex items-center justify-between gap-3 px-3.5 py-3", pathname === '/dashboard/trash' ? 'is-active font-medium' : '')}><span className="flex items-center gap-3"><Icon3D icon={Trash2} tone="orange" size="sm" /><span>سلة المحذوفات</span></span>{trashCount > 0 && <span className="rounded-full bg-orange-100 px-2 py-0.5 text-xs font-bold text-orange-700">{trashCount}</span>}</Link>
       </>}
       <div className="mt-auto space-y-3 pt-5">
-        {trialDaysRemaining !== null && <a href="/dashboard/settings" className="block rounded-xl border border-orange-200/80 bg-orange-50/90 px-3 py-2 shadow-sm transition-transform duration-200 hover:-translate-y-0.5" aria-label={`الباقة التجريبية، متبقي ${trialDaysRemaining} أيام`}>
+        {trialDaysRemaining !== null && <Link href="/dashboard/settings" prefetch={true} className="block rounded-xl border border-orange-200/80 bg-orange-50/90 px-3 py-2 shadow-sm transition-transform duration-200 hover:-translate-y-0.5" aria-label={`الباقة التجريبية، متبقي ${trialDaysRemaining} أيام`}>
           <div className="flex items-center gap-2"><Crown className="h-3.5 w-3.5 shrink-0 text-orange-500" /><div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-2"><p className="truncate text-xs font-semibold text-orange-900">الباقة التجريبية</p><p className="shrink-0 text-xs text-orange-600">متبقي {trialDaysRemaining} أيام</p></div><div className="mt-1 h-1 overflow-hidden rounded-full bg-orange-200/70"><span className="block h-full rounded-full bg-orange-500 transition-all duration-300" style={{ width: `${Math.min(100, Math.max(0, trialDaysRemaining / 10 * 100))}%` }} /></div></div></div>
-        </a>}
+        </Link>}
         <button onClick={handleLogout} className="sidebar-link sidebar-logout flex w-full items-center gap-3 px-3.5 py-3 text-slate-500">
           <LogOut className="w-5 h-5" /> تسجيل الخروج
         </button>

@@ -9,6 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Plus } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { logAuditEvent } from '@/lib/audit';
+import { getCached, setCached, invalidateCache } from '@/src/lib/fast-cache';
 
 type Product = { id: string; name: string; quantity: number | null; cost_price: number | null };
 type Supplier = { id: string; name: string };
@@ -28,6 +29,8 @@ export default function PurchasesPage() {
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const loadData = async () => {
+    const cached = getCached<{ products: Product[]; suppliers: Supplier[]; warehouses: Warehouse[]; purchases: Purchase[] }>('purchases');
+    if (cached) { setProducts(cached.products); setSuppliers(cached.suppliers); setWarehouses(cached.warehouses); setPurchases(cached.purchases); }
     const [{ data: productData, error: productError }, supplierResult, warehouseResult, purchaseResult] = await Promise.all([
       supabase.from('products').select('*').is('deleted_at', null).order('name'),
       supabase.from('suppliers').select('*').is('deleted_at', null).order('name'),
@@ -62,6 +65,7 @@ export default function PurchasesPage() {
     setSuppliers((supplierResult.data || []) as Supplier[]);
     setWarehouses((warehouseResult.data || []) as Warehouse[]);
     setForm((current) => current.warehouseId || !warehouseResult.data?.length ? current : { ...current, warehouseId: (warehouseResult.data.find(warehouse => warehouse.is_default) || warehouseResult.data[0]).id });
+    setCached('purchases', { products: (productData || []) as Product[], suppliers: (supplierResult.data || []) as Supplier[], warehouses: (warehouseResult.data || []) as Warehouse[], purchases: purchasesWithNames as Purchase[] });
     setPurchases(purchasesWithNames as Purchase[]);
   };
 
@@ -99,6 +103,9 @@ export default function PurchasesPage() {
       });
       if (purchaseError) throw purchaseError;
       void logAuditEvent({ action: 'create_purchase', entityType: 'purchase', details: { supplier: form.supplierName.trim(), product: productName, quantity, unit_cost: unitCost, total: totalCost } });
+      invalidateCache('products');
+      invalidateCache('purchases');
+      invalidateCache('dashboard');
       setForm(emptyForm);
       await loadData();
       setMessage({ type: 'success', text: product ? 'تم حفظ الشراء وتحديث كمية المخزون' : 'تم حفظ المنتج اليدوي في سجل المشتريات' });

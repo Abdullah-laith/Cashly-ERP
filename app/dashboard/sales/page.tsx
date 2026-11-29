@@ -20,6 +20,7 @@ import { exportToCSV } from '@/lib/export-csv';
 import { logAuditEvent } from '@/lib/audit';
 import { useUserRole, canDeleteSales } from '@/lib/permissions';
 import { useUndoToast } from '@/components/ui/UndoToastProvider';
+import { getCached, setCached, invalidateCache } from '@/src/lib/fast-cache';
 
 interface Product {
   productId?: string;
@@ -84,7 +85,10 @@ export default function SalesHistoryPage() {
   const endDateIso = range?.end.toISOString() ?? '';
 
   const fetchInvoices = useCallback(async () => {
-    setLoading(true);
+    const cacheKey = `sales:${startDateIso}:${endDateIso}`;
+    const cached = getCached<Invoice[]>(cacheKey);
+    if (cached) { setInvoices(cached); setLoading(false); }
+    else setLoading(true);
     try {
       let query = supabase.from('invoices').select('*').is('deleted_at', null).order('created_at', { ascending: false });
       if (startDateIso && endDateIso) query = query.gte('created_at', startDateIso).lte('created_at', endDateIso);
@@ -94,6 +98,7 @@ export default function SalesHistoryPage() {
         console.error('Failed to fetch sales invoices:', error.message);
         showToast(`تعذر تحميل سجل المبيعات: ${error.message}`);
       } else if (data) {
+        setCached(cacheKey, data as Invoice[]);
         setInvoices(data);
       }
     } catch (error) {
@@ -125,6 +130,10 @@ export default function SalesHistoryPage() {
       void logAuditEvent({ action: 'return_invoice', entityType: 'invoice', entityId: id, details: { reason: returnReason, restore_stock: restoreStock } });
       showToast(restoreStock ? 'تم إرجاع الطلب وإعادة الكميات للمخزن' : 'تم تسجيل الطلب الراجع دون إعادة المخزون');
       soundEngine.playDelete();
+      invalidateCache('sales');
+      invalidateCache('returns');
+      invalidateCache('products');
+      invalidateCache('dashboard');
       setInvoices(prev => prev.map(invoice => invoice.id === id ? { ...invoice, status: 'returned', remaining_debt: 0, return_reason: returnReason, return_note: returnNote || null, returned_at: new Date().toISOString(), stock_restored: restoreStock } : invoice));
       setConfirmReturn(null);
       setReturnNote('');
@@ -145,6 +154,8 @@ export default function SalesHistoryPage() {
         void logAuditEvent({ action: 'delete_invoice', entityType: 'invoice', entityId: id, details: { result: 'deleted' } });
         const deleted = invoices.find(invoice => invoice.id === id);
         showToast('تم نقل الفاتورة إلى سلة المحذوفات');
+        invalidateCache('sales');
+        invalidateCache('dashboard');
         setInvoices(prev => prev.filter(inv => inv.id !== id));
         showUndo(`تم نقل الفاتورة ${deleted?.invoice_number || id.slice(0, 8)} إلى سلة المحذوفات`, async () => {
           const { error } = await supabase.rpc('restore_invoice_atomic', { p_invoice_id: id });

@@ -1,14 +1,15 @@
 'use client';
 
-import { Suspense, useState, useEffect } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { useOrganization } from '@/components/organization-provider';
+import { useDashboard } from '@/src/context/DashboardContext';
 import { canAccessRoute } from '@/lib/permissions';
-import Sidebar from "@/components/sidebar";
-import Topbar from "@/components/layout/Topbar";
-import GlobalSoundProvider from "@/components/global-sound-provider";
-import { OrganizationProvider } from '@/components/organization-provider';
+import Sidebar from '@/components/sidebar';
+import Topbar from '@/components/layout/Topbar';
+import GlobalSoundProvider from '@/components/global-sound-provider';
+import { DashboardProvider } from '@/src/context/DashboardContext';
+import InstallPrompt from '@/components/pwa/InstallPrompt';
 import TrialGuard from '@/components/trial-guard';
 import OfflineBanner from '@/components/ui/OfflineBanner';
 import { UndoToastProvider } from '@/components/ui/UndoToastProvider';
@@ -18,12 +19,11 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
   const [checkingOnboarding, setCheckingOnboarding] = useState(true);
   const [accessDenied, setAccessDenied] = useState(false);
   const pathname = usePathname();
-  const { role } = useOrganization();
+  const { role, user } = useDashboard();
 
   useEffect(() => {
     let active = true;
     const fetchData = async () => {
-      const { data: { user } } = await supabase.auth.getUser();
       if (user) {
         const { data: settingsData, error } = await supabase.from('organization_settings').select('onboarding_completed').eq('user_id', user.id).maybeSingle();
         if (error) console.error('Failed to load onboarding status:', error.message);
@@ -33,44 +33,16 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
     };
     void fetchData();
     return () => { active = false; };
-  }, []);
+  }, [user]);
 
-  useEffect(() => {
-    setAccessDenied(Boolean(role && !canAccessRoute(role, pathname)));
-  }, [role, pathname]);
+  useEffect(() => { setAccessDenied(Boolean(role && !canAccessRoute(role, pathname))); }, [role, pathname]);
 
   if (checkingOnboarding) return <div className="grid min-h-screen place-items-center bg-[#F8FAFC] text-slate-500" dir="rtl">جاري التحقق من إعداد مشروعك...</div>;
   if (accessDenied) return <div dir="rtl" className="grid min-h-screen place-items-center bg-[#F8FAFC] p-6 text-center"><div><h1 className="text-2xl font-bold text-slate-900">ليس لديك صلاحية للوصول لهذه الصفحة</h1><p className="mt-2 text-slate-500">يمكنك العودة إلى نقطة البيع ومتابعة العمليات المسموحة لك.</p><a href="/dashboard/invoicing" className="mt-6 inline-flex rounded-xl bg-orange-500 px-5 py-3 font-semibold text-white hover:bg-orange-600">العودة إلى نقطة البيع</a></div></div>;
 
-  return (
-      <GlobalSoundProvider>
-      <UndoToastProvider>
-      <div className="dashboard-shell min-h-screen bg-[#F8FAFC] text-[#0F172A]">
-        <OfflineBanner />
-        <aside className="sidebar-slot hidden md:flex">
-          <Sidebar />
-        </aside>
-        {mobileMenuOpen && (
-          <button
-            type="button"
-            aria-label="إغلاق القائمة"
-            className="mobile-sidebar-backdrop md:hidden"
-            onClick={() => setMobileMenuOpen(false)}
-          />
-        )}
-        <aside className={`mobile-sidebar ${mobileMenuOpen ? 'is-open' : ''}`} aria-hidden={!mobileMenuOpen}>
-          <Sidebar onNavigate={() => setMobileMenuOpen(false)} />
-        </aside>
-        <div className="workspace">
-          <Topbar onMenuClick={() => setMobileMenuOpen(true)} />
-          <main className="dashboard-main"><TrialGuard>{children}</TrialGuard></main>
-        </div>
-      </div>
-      </UndoToastProvider>
-      </GlobalSoundProvider>
-  );
+  return <GlobalSoundProvider><UndoToastProvider><div className="dashboard-shell min-h-screen bg-[#F8FAFC] text-[#0F172A]"><OfflineBanner /><InstallPrompt /><aside className="sidebar-slot hidden md:flex"><Sidebar /></aside>{mobileMenuOpen && <button type="button" aria-label="إغلاق القائمة" className="mobile-sidebar-backdrop md:hidden" onClick={() => setMobileMenuOpen(false)} />}<aside className={`mobile-sidebar ${mobileMenuOpen ? 'is-open' : ''}`} aria-hidden={!mobileMenuOpen}><Sidebar onNavigate={() => setMobileMenuOpen(false)} /></aside><div className="workspace"><Topbar onMenuClick={() => setMobileMenuOpen(true)} /><main className="dashboard-main"><TrialGuard>{children}</TrialGuard></main></div></div></UndoToastProvider></GlobalSoundProvider>;
 }
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
-  return <OrganizationProvider><Suspense fallback={<div className="min-h-screen bg-[#F8FAFC]" /> }><DashboardContent>{children}</DashboardContent></Suspense></OrganizationProvider>;
+  return <DashboardProvider><Suspense fallback={<div className="min-h-screen bg-[#F8FAFC]" />}><DashboardContent>{children}</DashboardContent></Suspense></DashboardProvider>;
 }

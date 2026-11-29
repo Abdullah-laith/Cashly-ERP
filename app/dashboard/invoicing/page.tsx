@@ -11,6 +11,7 @@ import { printInvoicePDF, type InvoiceData } from '@/lib/print-invoice';
 import { CheckCircle2 } from 'lucide-react';
 import { shareInvoiceViaWhatsApp } from '@/lib/whatsapp-invoice';
 import { logAuditEvent } from '@/lib/audit';
+import { invalidateCache } from '@/src/lib/fast-cache';
 
 type Product = {
   id: string;
@@ -226,6 +227,10 @@ export default function InvoicingPage() {
       };
       soundEngine.playSaleSuccess();
       void logAuditEvent({ action: 'create_sale', entityType: 'invoice', entityId: String((invoice as { id: string }).id), details: { invoice_number: invoiceNumber, customer: payload.customer_name, total: total, items: cart.length } });
+      invalidateCache('customers');
+      invalidateCache('products');
+      invalidateCache('sales');
+      invalidateCache('dashboard');
       toast.success('تم حفظ البيع وتحديث المخزون');
       setPostSaleInvoice(invoiceForPrint);
       if (print) {

@@ -9,6 +9,7 @@ import { Plus, Pencil, Trash2, X } from 'lucide-react';
 import { soundEngine } from '@/lib/sound-engine';
 import { logAuditEvent } from '@/lib/audit';
 import { useUndoToast } from '@/components/ui/UndoToastProvider';
+import { getCached, setCached, invalidateCache } from '@/src/lib/fast-cache';
 
 type Product = { id: string; name: string; serial_number: string | null; sell_price: number | null; quantity: number | null; cost_price: number | null };
 type Warehouse = { id: string; name: string; is_default: boolean };
@@ -31,6 +32,12 @@ export default function ProductsPage() {
   const { showUndo } = useUndoToast();
 
   const load = async () => {
+    const cached = getCached<{ products: Product[]; warehouses: Warehouse[]; stocks: Stock[] }>('products');
+    if (cached) {
+      setProducts(cached.products);
+      setWarehouses(cached.warehouses);
+      setStocks(cached.stocks);
+    }
     const [productsResult, warehousesResult, stocksResult] = await Promise.all([
       (async () => {
         const active = await supabase.from('products').select('*').is('deleted_at', null).order('created_at', { ascending: false });
@@ -63,6 +70,7 @@ export default function ProductsPage() {
     if (errors.length > 0) throw new Error(errors.map(error => error?.message).join(' | '));
 
     const warehouseData = warehousesResult.data || [];
+    setCached('products', { products: (productsResult.data || []) as Product[], warehouses: warehouseData as Warehouse[], stocks: (stocksResult.data || []).map(stock => ({ ...stock, quantity: Number(stock.quantity || 0) })) as Stock[] });
     setProducts((productsResult.data || []) as Product[]);
     setWarehouses(warehouseData as Warehouse[]);
     setStocks((stocksResult.data || []).map(stock => ({ ...stock, quantity: Number(stock.quantity || 0) })) as Stock[]);
@@ -104,6 +112,8 @@ export default function ProductsPage() {
       const { error: syncError } = await supabase.rpc('sync_product_total', { product_id_param: productId });
       if (syncError) throw syncError;
       soundEngine.playSave();
+      invalidateCache('products');
+      invalidateCache('dashboard');
       setForm(emptyForm); setEditingId(null); setShowForm(false); await load(); setMessage({ type: 'success', text: editingId ? 'تم تعديل المنتج بنجاح' : 'تمت إضافة المنتج بنجاح' });
     } catch (error) {
       setMessage({ type: 'error', text: error instanceof Error ? error.message : 'تعذر حفظ المنتج' });
@@ -115,6 +125,8 @@ export default function ProductsPage() {
     const { error } = await supabase.from('products').update({ deleted_at: new Date().toISOString() }).eq('id', id).is('deleted_at', null);
     if (error) { soundEngine.playError(); setMessage({ type: 'error', text: error.message }); return; }
     soundEngine.playDelete();
+    invalidateCache('products');
+    invalidateCache('dashboard');
     setProducts((current) => current.filter((product) => product.id !== id));
     void logAuditEvent({ action: 'delete_product', entityType: 'product', entityId: id });
     const product = products.find(item => item.id === id);

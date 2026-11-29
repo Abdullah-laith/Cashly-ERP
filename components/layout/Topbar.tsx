@@ -1,16 +1,15 @@
 'use client';
 import { Bell, Menu, User, AlertTriangle, CreditCard } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import SoundToggle from '@/components/sound-toggle';
-import { useOrganization } from '@/components/organization-provider';
+import { useDashboard } from '@/src/context/DashboardContext';
 
 type Notice = { id: string; text: string; href: string; kind: 'stock' | 'debt' };
 
 export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
-  const router = useRouter();
-  const { organization, trialDaysRemaining } = useOrganization();
+  const { organization, role: dashboardRole, user } = useDashboard();
   const [open, setOpen] = useState(false);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [name, setName] = useState('');
@@ -35,19 +34,15 @@ export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
 
   useEffect(() => {
     loadNotices();
-    supabase.auth.getUser().then(async ({ data: { user } }) => {
-      if (!user) return;
-      setName(user.user_metadata?.full_name || user.email?.split('@')[0] || '');
-      const { data } = await supabase.from('user_roles').select('role').eq('user_id', user.id).maybeSingle();
-      const labels: Record<string, string> = { admin: 'مدير النظام', manager: 'مدير', cashier: 'كاشير' };
-      setRole(data?.role ? labels[data.role] || data.role : '');
-    });
+    if (user) setName(user.user_metadata?.full_name || user.email?.split('@')[0] || '');
+    const labels: Record<string, string> = { admin: 'مدير النظام', manager: 'مدير', cashier: 'كاشير' };
+    setRole(dashboardRole ? labels[dashboardRole] || dashboardRole : '');
     const close = (e: MouseEvent) => {
       if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
     };
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
-  }, []);
+  }, [dashboardRole, user]);
 
   return (
     <header className="topbar sticky top-0 z-40 flex items-center px-6">
@@ -73,17 +68,16 @@ export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
               <div className="px-4 py-3 border-b border-slate-200/80 font-bold text-sm">الإشعارات</div>
               {notices.length === 0 && <div className="px-4 py-6 text-sm text-slate-500 text-center">لا توجد إشعارات</div>}
               {notices.map((n) => (
-                <button
+                <Link
                   key={n.id}
-                  onClick={() => {
-                    setOpen(false);
-                    router.push(n.href);
-                  }}
+                  href={n.href}
+                  prefetch={true}
+                  onClick={() => setOpen(false)}
                   className="w-full flex items-start gap-3 px-4 py-3 text-right text-sm text-slate-800 hover:bg-orange-50 border-b border-slate-100 last:border-0"
                 >
                   {n.kind === 'stock' ? <AlertTriangle className="w-4 h-4 mt-0.5 text-amber-500 shrink-0" /> : <CreditCard className="w-4 h-4 mt-0.5 text-rose-500 shrink-0" />}
                   <span>{n.text}</span>
-                </button>
+                </Link>
               ))}
             </div>
           )}

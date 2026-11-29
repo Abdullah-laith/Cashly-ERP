@@ -17,6 +17,7 @@ import { PeriodNavigator, createPeriodSelection, periodRange, type PeriodSelecti
 import { formatBaghdadDateTime } from '@/lib/date-format';
 import { soundEngine } from '@/lib/sound-engine';
 import { EmptyState, CardSkeleton } from '@/components/ui/EmptyState';
+import { getCached, setCached, invalidateCache } from '@/src/lib/fast-cache';
 
 type Period = 'today' | 'month' | 'year' | 'all';
 type Invoice = {
@@ -101,9 +102,12 @@ export default function DashboardPage() {
 
   const period = periodSelection.mode === 'daily' ? 'today' : periodSelection.mode === 'monthly' ? 'month' : periodSelection.mode === 'yearly' ? 'year' : 'all';
   const fetchDashboard = useCallback(async () => {
-    setLoading(true);
-    setLoadError('');
     const range = periodRange(periodSelection);
+    const cacheKey = `dashboard:${range?.start.toISOString() || 'all'}:${range?.end.toISOString() || 'all'}`;
+    const cached = getCached<{ invoices: Invoice[]; invoiceItems: InvoiceItem[]; stats: typeof stats }>(cacheKey);
+    if (cached) { setInvoices(cached.invoices); setInvoiceItems(cached.invoiceItems); setStats(cached.stats); setLoading(false); }
+    else setLoading(true);
+    setLoadError('');
     const invoiceQuery = supabase.from('invoices').select('id,invoice_number,customer_name,total_amount,subtotal_amount,discount_amount,discount_mode,shipping_amount,remaining_debt,payment_type,status,created_at').is('deleted_at', null).neq('status', 'returned').order('created_at', { ascending: false });
     const purchasesQuery = supabase.from('purchases').select('total_cost');
     const expensesQuery = supabase.from('expenses').select('amount');
@@ -138,7 +142,9 @@ export default function DashboardPage() {
     const cashSales = activeInvoices.filter(invoice => invoice.payment_type === 'cash' || invoice.payment_type === 'نقدي').reduce((total, invoice) => total + Number(invoice.total_amount || 0), 0);
     setInvoices(activeInvoices);
     setInvoiceItems(rows);
-    setStats({ purchases: sum((purchasesResult.data || []).map(row => row.total_cost)), expenses: sum((expensesResult.data || []).map(row => row.amount)), receivables: sum((debtsResult.data || []).map(row => row.remaining_debt)), cogs, netSales, cashIn: cashSales + sum((receiptsResult.data || []).map(row => row.amount)) });
+    const nextStats = { purchases: sum((purchasesResult.data || []).map(row => row.total_cost)), expenses: sum((expensesResult.data || []).map(row => row.amount)), receivables: sum((debtsResult.data || []).map(row => row.remaining_debt)), cogs, netSales, cashIn: cashSales + sum((receiptsResult.data || []).map(row => row.amount)) };
+    setCached(cacheKey, { invoices: activeInvoices, invoiceItems: rows, stats: nextStats });
+    setStats(nextStats);
     setLoading(false);
   }, [periodSelection]);
 

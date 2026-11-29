@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { staleWhileRevalidate, invalidateCache } from '@/src/lib/fast-cache';
 
 export type Customer = {
   id: string;
@@ -15,17 +16,20 @@ export type Customer = {
 export type CustomerInput = Pick<Customer, 'name' | 'phone' | 'address' | 'governorate' | 'customer_type'>;
 
 export async function getCustomers(): Promise<Customer[]> {
-  const { data, error } = await supabase.from('customers').select('*').is('deleted_at', null).order('created_at', { ascending: false });
-  if (error) {
-    console.error('Failed to load customers:', error.message);
-    throw new Error(`تعذر تحميل العملاء: ${error.message}`);
-  }
-  return data as Customer[];
+  return staleWhileRevalidate('customers', async () => {
+    const { data, error } = await supabase.from('customers').select('*').is('deleted_at', null).order('created_at', { ascending: false });
+    if (error) {
+      console.error('Failed to load customers:', error.message);
+      throw new Error(`تعذر تحميل العملاء: ${error.message}`);
+    }
+    return data as Customer[];
+  });
 }
 
 export async function addCustomer(customerData: CustomerInput): Promise<Customer> {
   const { data, error } = await supabase.from('customers').insert([customerData]).select().single();
   if (error) throw error;
+  invalidateCache('customers');
   return data;
 }
 
