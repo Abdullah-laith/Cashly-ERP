@@ -48,8 +48,8 @@ ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS is_super_admin BOOLEAN
 
 -- Bridge the current one-settings-row-per-user installation into organizations.
 INSERT INTO public.organizations (owner_id, name, created_at, trial_ends_at, subscription_status, plan_name)
-SELECT s.user_id, COALESCE(NULLIF(s.business_name, ''), 'Cashly'), COALESCE(s.created_at, NOW()),
-       COALESCE(s.trial_ends_at, COALESCE(s.created_at, NOW()) + INTERVAL '7 days'),
+SELECT s.user_id, COALESCE(NULLIF(s.business_name, ''), 'Cashly'), NOW(),
+       COALESCE(s.trial_ends_at, NOW() + INTERVAL '7 days'),
        CASE WHEN s.subscription_status IN ('active','expired','suspended') THEN s.subscription_status ELSE 'trial' END,
        CASE WHEN s.subscription_status = 'active' THEN 'الاشتراك المدفوع' ELSE 'الباقة التجريبية' END
 FROM public.organization_settings s
