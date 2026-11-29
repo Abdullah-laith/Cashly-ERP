@@ -35,16 +35,16 @@ DO $$ BEGIN
   END IF;
 END $$;
 
-CREATE TABLE IF NOT EXISTS public.profiles (
+CREATE TABLE IF NOT EXISTS public.user_profiles (
   id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   email TEXT,
   full_name TEXT,
   is_super_admin BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS email TEXT;
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS full_name TEXT;
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS is_super_admin BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS email TEXT;
+ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS full_name TEXT;
+ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS is_super_admin BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- Bridge the current one-settings-row-per-user installation into organizations.
 INSERT INTO public.organizations (owner_id, name, created_at, trial_ends_at, subscription_status, plan_name)
@@ -60,21 +60,21 @@ UPDATE public.organizations SET name = COALESCE(NULLIF(name, ''), 'Cashly');
 UPDATE public.organizations SET trial_ends_at = created_at + INTERVAL '7 days' WHERE trial_ends_at IS NULL;
 UPDATE public.organizations SET plan_name = 'الباقة التجريبية' WHERE plan_name IS NULL;
 
-INSERT INTO public.profiles (id, email, full_name)
+INSERT INTO public.user_profiles (id, email, full_name)
 SELECT u.id, u.email, COALESCE(u.raw_user_meta_data ->> 'full_name', u.email)
 FROM auth.users u ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email;
 
 ALTER TABLE public.organizations ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.user_profiles ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "users read own organization" ON public.organizations;
 CREATE POLICY "users read own organization" ON public.organizations FOR SELECT TO authenticated USING (owner_id = auth.uid());
-DROP POLICY IF EXISTS "users read own profile" ON public.profiles;
-CREATE POLICY "users read own profile" ON public.profiles FOR SELECT TO authenticated USING (id = auth.uid());
+DROP POLICY IF EXISTS "users read own profile" ON public.user_profiles;
+CREATE POLICY "users read own profile" ON public.user_profiles FOR SELECT TO authenticated USING (id = auth.uid());
 
 CREATE OR REPLACE FUNCTION public.assert_super_admin()
 RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
-  IF auth.uid() IS NULL OR NOT EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND is_super_admin = TRUE) THEN
+  IF auth.uid() IS NULL OR NOT EXISTS (SELECT 1 FROM public.user_profiles WHERE id = auth.uid() AND is_super_admin = TRUE) THEN
     RAISE EXCEPTION 'Unauthorized';
   END IF;
 END;
@@ -93,7 +93,7 @@ BEGIN
          o.subscription_ends_at, o.plan_name, o.created_at, o.admin_notes,
          COALESCE((SELECT COUNT(*) FROM public.invoices i WHERE i.user_id = o.owner_id OR i.organization_id = o.id), 0),
          COALESCE((SELECT COUNT(*) FROM public.products pr WHERE pr.user_id = o.owner_id OR pr.organization_id = o.id), 0)
-  FROM public.organizations o LEFT JOIN public.profiles p ON p.id = o.owner_id
+  FROM public.organizations o LEFT JOIN public.user_profiles p ON p.id = o.owner_id
   ORDER BY o.created_at DESC;
 END;
 $$;
@@ -139,4 +139,7 @@ GRANT EXECUTE ON FUNCTION public.admin_update_subscription(UUID, TEXT, INTEGER, 
 NOTIFY pgrst, 'reload schema';
 
 -- One-time setup for the account owner:
--- UPDATE profiles SET is_super_admin = true WHERE email = 'YOUR_EMAIL_HERE';
+-- UPDATE public.user_profiles up
+-- SET is_super_admin = TRUE
+-- FROM auth.users u
+-- WHERE up.id = u.id AND u.email = 'YOUR_EMAIL_HERE';
