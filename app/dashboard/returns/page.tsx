@@ -44,7 +44,7 @@ type ReturnInvoice = {
 };
 
 type Line = { name: string; qty: number; price: number };
-const money = (value: number) => `${Math.round(value).toLocaleString('ar-IQ')} د.ع`;
+const money = (value: number) => `${Math.round(value).toLocaleString('en-US')} د.ع`;
 const customerTypeLabel = (type?: string | null) => type === 'online' ? 'أونلاين' : 'زيارة للمحل';
 
 export default function ReturnsPage() {
@@ -74,11 +74,13 @@ export default function ReturnsPage() {
         returnedQuery = returnedQuery.gte('returned_at', startDateIso).lte('returned_at', endDateIso);
         totalQuery = totalQuery.gte('created_at', startDateIso).lte('created_at', endDateIso);
       }
-      const [{ data, error }, { count }] = await Promise.all([returnedQuery, totalQuery]);
+      const [{ data, error }, { count, error: totalError }] = await Promise.all([returnedQuery, totalQuery]);
       if (error) showToast(`تعذر تحميل الطلبات الراجعة: ${error.message}`);
+      if (totalError) showToast(`تعذر حساب إجمالي الفواتير: ${totalError.message}`);
       const rows = (data || []) as ReturnInvoice[];
       if (rows.length) {
-        const { data: items } = await supabase.from('invoice_items').select('invoice_id, product_id, quantity, price, products(name)').in('invoice_id', rows.map(row => row.id));
+        const { data: items, error: itemsError } = await supabase.from('invoice_items').select('invoice_id, product_id, quantity, price, products(name)').in('invoice_id', rows.map(row => row.id));
+        if (itemsError) showToast(`تعذر تحميل تفاصيل المنتجات: ${itemsError.message}`);
         const grouped = new Map<string, ReturnInvoice['items']>();
         for (const item of (items || []) as any[]) {
           const product = Array.isArray(item.products) ? item.products[0] : item.products;
@@ -114,7 +116,11 @@ export default function ReturnsPage() {
 
   const loadLines = async (invoice: ReturnInvoice): Promise<Line[]> => {
     if (invoice.items?.length) return invoice.items.map(item => ({ name: item.name, qty: item.quantity, price: Number(item.price || 0) }));
-    const { data } = await supabase.from('invoice_items').select('quantity, price, products(name)').eq('invoice_id', invoice.id);
+    const { data, error } = await supabase.from('invoice_items').select('quantity, price, products(name)').eq('invoice_id', invoice.id);
+    if (error) {
+      showToast(`تعذر تحميل تفاصيل الفاتورة: ${error.message}`);
+      return [];
+    }
     return ((data || []) as any[]).map(item => ({ name: Array.isArray(item.products) ? item.products[0]?.name || 'مبيعات عامة' : item.products?.name || 'مبيعات عامة', qty: Number(item.quantity || 0), price: Number(item.price || 0) }));
   };
 
