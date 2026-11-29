@@ -83,6 +83,7 @@ BEGIN
   ] LOOP
     IF to_regclass('public.' || table_name) IS NOT NULL THEN
       EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS organization_id UUID', table_name);
+      EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL', table_name);
       IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = table_name AND column_name = 'user_id') THEN
         EXECUTE format('UPDATE public.%I t SET organization_id = public.get_my_org_id() WHERE t.organization_id IS NULL AND t.user_id = auth.uid()', table_name);
       END IF;
