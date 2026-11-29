@@ -1,37 +1,35 @@
 'use client';
-import { useState, useEffect } from 'react';
-import { getUsers } from '@/lib/users';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Button } from "@/components/ui/button";
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Copy, KeyRound, PauseCircle, PlayCircle, Plus, Shield, Trash2, UserPlus, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { supabase } from '@/lib/supabase';
+import { useOrganization } from '@/components/organization-provider';
+import { hasPermission, PERMISSIONS, ROLE_LABELS, ROLE_PRESETS, type Permission } from '@/lib/permissions';
+
+type Staff = { id: string; email?: string; full_name?: string; role?: string; permissions?: Record<string, boolean>; is_active?: boolean; is_super_admin?: boolean };
+const permissionLabels: Record<Permission, string> = { view_dashboard_profits: 'رؤية الأرباح وصافي النتائج', view_cost_prices: 'رؤية أسعار التكلفة', pos_sell: 'إنشاء فواتير البيع', apply_discounts: 'تطبيق الخصومات', view_sales: 'عرض سجل المبيعات', manage_returns: 'إدارة المرتجعات', manage_inventory: 'إدارة المخزون والمخازن', manage_purchases: 'إدارة المشتريات والموردين', manage_customers: 'إدارة العملاء', manage_finance: 'إدارة المالية والسندات', view_reports: 'عرض التقارير والتصدير', delete_records: 'الحذف وسلة المحذوفات', view_audit_logs: 'عرض سجل الحركات', manage_users: 'إدارة الموظفين', manage_settings: 'إدارة الإعدادات' };
 
 export default function UsersPage() {
-  const [users, setUsers] = useState<any[]>([]);
-
-  useEffect(() => {
-    getUsers().then(setUsers);
-  }, []);
-
-  return (
-    <div className="p-6 space-y-6">
-      <h1 className="text-2xl font-bold">إدارة المستخدمين والصلاحيات</h1>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>الاسم</TableHead>
-            <TableHead>البريد الإلكتروني</TableHead>
-            <TableHead>الدور الوظيفي</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {users.map((u) => (
-            <TableRow key={u.id}>
-              <TableCell>{u.full_name}</TableCell>
-              <TableCell>{u.email}</TableCell>
-              <TableCell>{u.roles?.name}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
-  );
+  const { can } = useOrganization();
+  const [users, setUsers] = useState<Staff[]>([]); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  const [editing, setEditing] = useState<Staff | null>(null); const [showModal, setShowModal] = useState(false); const [showPermissions, setShowPermissions] = useState(false);
+  const [form, setForm] = useState({ full_name: '', email: '', password: '', role: 'cashier', permissions: {} as Record<string, boolean> });
+  const load = useCallback(async () => { const { data, error: loadError } = await supabase.from('user_profiles').select('id,email,full_name,role,permissions,is_active,is_super_admin').order('created_at'); if (loadError) setError(loadError.message); else setUsers((data || []) as Staff[]); }, []);
+  useEffect(() => { void load(); }, [load]);
+  const openCreate = () => { setEditing(null); setForm({ full_name: '', email: '', password: '', role: 'cashier', permissions: { ...ROLE_PRESETS.cashier } }); setShowPermissions(false); setShowModal(true); };
+  const openEdit = (staff: Staff) => { setEditing(staff); setForm({ full_name: staff.full_name || '', email: staff.email || '', password: '', role: staff.role || 'custom', permissions: { ...(staff.permissions || ROLE_PRESETS[staff.role || 'custom']) } }); setShowPermissions(false); setShowModal(true); };
+  const submit = async (event: React.FormEvent) => { event.preventDefault(); setBusy(true); setError(''); const endpoint = editing ? '/api/staff/update' : '/api/staff/create'; const method = editing ? 'PATCH' : 'POST'; const payload = editing ? { id: editing.id, full_name: form.full_name, role: form.role, permissions: form.permissions, ...(form.password ? { password: form.password } : {}) } : form; const response = await fetch(endpoint, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); const result = await response.json().catch(() => ({})); if (!response.ok) setError(result.error || 'تعذر حفظ البيانات'); else { setShowModal(false); await load(); } setBusy(false); };
+  const toggleActive = async (staff: Staff) => { setBusy(true); const response = await fetch('/api/staff/update', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: staff.id, is_active: !staff.is_active }) }); if (!response.ok) setError((await response.json()).error || 'تعذر تحديث الحالة'); else await load(); setBusy(false); };
+  const remove = async (staff: Staff) => { if (!window.confirm(`حذف الموظف ${staff.full_name || staff.email}؟`)) return; setBusy(true); const response = await fetch('/api/staff/delete', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: staff.id }) }); if (!response.ok) setError((await response.json()).error || 'تعذر حذف الموظف'); else await load(); setBusy(false); };
+  const active = users.filter(user => user.is_active !== false).length; const owners = users.filter(user => user.role === 'owner' || user.is_super_admin).length;
+  const permissionEntries = useMemo(() => PERMISSIONS.map(key => [key, permissionLabels[key]] as const), []);
+  if (!can('manage_users')) return <div dir="rtl" className="p-8 text-center text-slate-500">ليس لديك صلاحية إدارة الموظفين.</div>;
+  return <div dir="rtl" className="space-y-6 p-1"><header className="flex flex-wrap items-center justify-between gap-4"><div><p className="text-sm font-semibold text-orange-600">الأمان والعمل الجماعي</p><h1 className="mt-1 text-3xl font-black text-slate-900">الموظفون والصلاحيات</h1><p className="mt-1 text-sm text-slate-500">تحكم دقيق في وصول فريقك إلى بيانات المتجر.</p></div><Button onClick={openCreate} className="h-11 gap-2 bg-orange-500 text-white"><Plus className="h-4 w-4" /> إضافة موظف جديد</Button></header>
+    <section className="grid gap-3 sm:grid-cols-3"><div className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">إجمالي الحسابات</p><strong className="mt-2 block text-3xl">{users.length}</strong></div><div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-5"><p className="text-sm text-emerald-700">الحسابات النشطة</p><strong className="mt-2 block text-3xl text-emerald-800">{active}</strong></div><div className="rounded-2xl border border-rose-100 bg-rose-50 p-5"><p className="text-sm text-rose-700">الموقوفة</p><strong className="mt-2 block text-3xl text-rose-800">{users.length - active}</strong></div></section>
+    {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="hidden grid-cols-[1.5fr_1.5fr_1fr_1fr_auto] gap-4 border-b border-slate-100 bg-slate-50 px-5 py-3 text-xs font-bold text-slate-500 md:grid"><span>الموظف</span><span>البريد الإلكتروني</span><span>الدور</span><span>الحالة</span><span>إجراءات</span></div>{users.map(staff => <article key={staff.id} className="grid gap-3 border-b border-slate-100 p-5 last:border-0 md:grid-cols-[1.5fr_1.5fr_1fr_1fr_auto] md:items-center md:gap-4"><div className="flex items-center gap-3"><div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-orange-100 font-bold text-orange-700">{(staff.full_name || staff.email || '?').slice(0, 1).toUpperCase()}</div><div><p className="font-bold text-slate-900">{staff.full_name || 'بدون اسم'}</p><p className="text-xs text-slate-500 md:hidden">{staff.email}</p></div></div><span className="hidden text-sm text-slate-600 md:block">{staff.email || '—'}</span><span className="w-fit rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">{ROLE_LABELS[staff.role || 'custom'] || staff.role}</span><span className={`w-fit rounded-full px-3 py-1 text-xs font-bold ${staff.is_active === false ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>{staff.is_active === false ? 'موقوف' : 'نشط'}</span><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => openEdit(staff)} disabled={staff.role === 'owner' || !!staff.is_super_admin}><Shield className="h-3.5 w-3.5" /> تعديل</Button>{staff.role !== 'owner' && !staff.is_super_admin && <><Button size="sm" variant="outline" onClick={() => void toggleActive(staff)} disabled={busy}>{staff.is_active === false ? <PlayCircle className="h-3.5 w-3.5" /> : <PauseCircle className="h-3.5 w-3.5" />}{staff.is_active === false ? 'تفعيل' : 'إيقاف'}</Button><Button size="sm" variant="destructive" onClick={() => void remove(staff)} disabled={busy}><Trash2 className="h-3.5 w-3.5" /> حذف</Button></>}</div></article>)}</section>
+    {showModal && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/40 p-4"><form onSubmit={submit} className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl"><div className="mb-5 flex items-center justify-between"><div><h2 className="text-xl font-black">{editing ? 'تعديل الموظف' : 'إضافة موظف جديد'}</h2><p className="mt-1 text-sm text-slate-500">اختر الدور ثم خصص الصلاحيات عند الحاجة.</p></div><button type="button" onClick={() => setShowModal(false)} aria-label="إغلاق"><X /></button></div><div className="grid gap-4 sm:grid-cols-2"><label className="text-sm font-bold">الاسم الكامل<Input required value={form.full_name} onChange={event => setForm({ ...form, full_name: event.target.value })} className="mt-2" /></label><label className="text-sm font-bold">البريد الإلكتروني<Input required={!editing} disabled={!!editing} type="email" value={form.email} onChange={event => setForm({ ...form, email: event.target.value })} className="mt-2" /></label><label className="text-sm font-bold">الدور<select value={form.role} onChange={event => setForm({ ...form, role: event.target.value, permissions: { ...ROLE_PRESETS[event.target.value] } })} className="mt-2 h-10 w-full rounded-xl border border-slate-300 px-3">{Object.keys(ROLE_PRESETS).map(role => <option key={role} value={role}>{ROLE_LABELS[role]}</option>)}</select></label><label className="text-sm font-bold">{editing ? 'كلمة مرور جديدة (اختياري)' : 'كلمة المرور'}<Input required={!editing} minLength={8} type="password" value={form.password} onChange={event => setForm({ ...form, password: event.target.value })} className="mt-2" /></label></div><button type="button" onClick={() => setShowPermissions(!showPermissions)} className="mt-5 flex w-full items-center justify-between rounded-xl bg-slate-50 px-4 py-3 text-sm font-bold">تخصيص الصلاحيات بدقة <span>{showPermissions ? '−' : '+'}</span></button>{showPermissions && <div className="mt-3 grid gap-2 sm:grid-cols-2">{permissionEntries.map(([key, label]) => <label key={key} className="flex items-center gap-3 rounded-xl border border-slate-100 p-3 text-sm"><input type="checkbox" checked={Boolean(form.permissions[key])} onChange={event => setForm({ ...form, permissions: { ...form.permissions, [key]: event.target.checked } })} />{label}</label>)}</div>}<div className="mt-6 flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setShowModal(false)}>إلغاء</Button><Button disabled={busy} className="bg-orange-500 text-white">{busy ? 'جاري الحفظ...' : 'حفظ البيانات'}</Button></div></form></div>}
+  </div>;
 }

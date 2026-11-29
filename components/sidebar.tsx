@@ -10,7 +10,7 @@ import { supabase } from '@/lib/supabase';
 import { useState } from 'react';
 import { useOrganization } from '@/components/organization-provider';
 import { Icon3D } from '@/components/ui/Icon3D';
-import { useUserRole, isAdminRole } from '@/lib/permissions';
+import { useUserRole, type Permission } from '@/lib/permissions';
 
 const menuItems = [
   { name: 'لوحة التحكم', path: '/dashboard', icon: LayoutDashboard },
@@ -58,8 +58,21 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
   const pathname = usePathname();
   const { organization, trialDaysRemaining, subscriptionDaysRemaining, isSuperAdmin, returnedCount, trashCount } = useOrganization();
   const [openItems, setOpenItems] = useState<string[]>([]);
-  const { role } = useUserRole();
-  const visibleMenuItems = isAdminRole(role) ? menuItems : menuItems.filter(item => ['المبيعات', 'العملاء', 'المخزون والمنتجات'].includes(item.name)).map(item => item.name === 'المبيعات' ? { ...item, children: item.children?.filter(child => ['/dashboard/invoicing', '/dashboard/sales'].includes(child.path)) } : item);
+  const { role, can } = useUserRole();
+  const menuPermission = (path: string): Permission | null => {
+    if (path.startsWith('/dashboard/invoicing')) return 'pos_sell';
+    if (path.startsWith('/dashboard/sales')) return 'view_sales';
+    if (path.startsWith('/dashboard/returns')) return 'manage_returns';
+    if (path.startsWith('/dashboard/customers')) return 'manage_customers';
+    if (path.startsWith('/dashboard/inventory')) return 'manage_inventory';
+    if (path.startsWith('/dashboard/purchases')) return 'manage_purchases';
+    if (path.startsWith('/dashboard/reports')) return 'view_reports';
+    if (path.startsWith('/dashboard/finance') || path.startsWith('/dashboard/accounts') || path.startsWith('/dashboard/debts') || path.startsWith('/dashboard/closing')) return 'manage_finance';
+    if (path.startsWith('/dashboard/users')) return 'manage_users';
+    if (path.startsWith('/dashboard/settings')) return 'manage_settings';
+    return null;
+  };
+  const visibleMenuItems = menuItems.map(item => item.children ? { ...item, children: item.children.filter(child => { const permission = menuPermission(child.path); return !permission || can(permission); }) } : item).filter(item => !item.children || item.children.length > 0).filter(item => { const permission = item.path ? menuPermission(item.path) : null; return !permission || can(permission); });
 
   const toggleAccordion = (name: string) => {
     setOpenItems(prev => prev.includes(name) ? prev.filter(i => i !== name) : [...prev, name]);
@@ -111,7 +124,7 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
         ))}
       </div>
       {isSuperAdmin && <Link href="/dashboard/admin" prefetch={true} onClick={onNavigate} className={cn("sidebar-link mt-3 flex items-center gap-3 px-3.5 py-3", pathname === '/dashboard/admin' ? 'is-active font-medium' : '')}><Icon3D icon={Shield} tone="orange" size="sm" /><span>إدارة الاشتراكات</span></Link>}
-      {isAdminRole(role) && <>
+      {can('view_audit_logs') && <>
         <Link href="/dashboard/audit-log" prefetch={true} onClick={onNavigate} className={cn("sidebar-link mt-3 flex items-center gap-3 px-3.5 py-3", pathname === '/dashboard/audit-log' ? 'is-active font-medium' : '')}><Icon3D icon={ActivityIcon} tone="orange" size="sm" /><span>سجل الحركات</span></Link>
         <Link href="/dashboard/trash" prefetch={true} onClick={onNavigate} className={cn("sidebar-link flex items-center justify-between gap-3 px-3.5 py-3", pathname === '/dashboard/trash' ? 'is-active font-medium' : '')}><span className="flex items-center gap-3"><Icon3D icon={Trash2} tone="orange" size="sm" /><span>سلة المحذوفات</span></span>{trashCount > 0 && <span className="rounded-full bg-orange-100 px-2 py-0.5 text-xs font-bold text-orange-700">{trashCount}</span>}</Link>
       </>}

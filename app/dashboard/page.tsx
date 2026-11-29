@@ -97,7 +97,7 @@ function startForPeriod(period: Period) {
 export default function DashboardPage() {
   useCurrencySubscription();
   const router = useRouter();
-  const { organization } = useOrganization();
+  const { organization, can } = useOrganization();
   const [periodSelection, setPeriodSelection] = useState<PeriodSelection>(() => createPeriodSelection(new Date(), 'monthly'));
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [hoveredSegment, setHoveredSegment] = useState<string | null>(null);
@@ -241,7 +241,7 @@ export default function DashboardPage() {
     { title: `المصاريف والمشتريات — ${periodLabel[period]}`, value: stats.expenses + stats.purchases, href: '/dashboard/finance/expenses', icon: Receipt, tone: 'violet' as const, note: `تشغيل: ${money(stats.expenses)} · مخزون: ${money(stats.purchases)}` },
     { title: `صافي الربح الفعلي — ${periodLabel[period]}`, value: profit, href: '/dashboard/reports', icon: profit >= 0 ? Activity : TrendingDown, tone: profit >= 0 ? 'blue' as const : 'rose' as const, note: `هامش ${profitMargin.toFixed(1)}% · تكلفة: ${money(stats.cogs)} · مصاريف: ${money(stats.expenses)}` },
     { title: `السيولة والديون — ${periodLabel[period]}`, value: stats.cashIn, href: '/dashboard/debts', icon: Wallet, tone: 'amber' as const, note: `${money(stats.receivables)} · رصيد كلي تراكمي` },
-  ];
+  ].filter(card => card.href === '/dashboard/sales' || can('view_dashboard_profits') || can('manage_finance'));
   const quickActions = [
     { name: 'فاتورة بيع سريعة', href: '/dashboard/invoicing', icon: FileText, tone: 'orange' as const },
     { name: 'سند قبض', href: '/dashboard/finance/expenses?action=new-receipt', icon: Wallet, tone: 'emerald' as const },
