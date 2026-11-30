@@ -1,0 +1,89 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { requireSuperAdmin, adminError } from '@/lib/admin-api';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(request: NextRequest) {
+  const auth = await requireSuperAdmin(request);
+  if ('error' in auth) return auth.error;
+  try {
+    const { admin } = auth;
+    const [{ data: organizations, error: orgError }, { data: profiles, error: profileError }, { data: settings, error: settingsError }, usersResult] = await Promise.all([
+      admin.from('organizations').select('*').order('created_at', { ascending: false }),
+      admin.from('user_profiles').select('id,email,full_name,organization_id,role'),
+      admin.from('organization_settings').select('*'),
+      admin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
+    ]);
+    if (orgError || profileError || settingsError || usersResult.error) throw new Error([orgError, profileError, settingsError, usersResult.error].filter(Boolean).map((e) => e!.message).join(' | '));
+    const userMap = new Map((usersResult.data.users || []).map((user) => [user.id, user]));
+    const profileMap = new Map((profiles || []).map((profile) => [profile.id, profile]));
+    const settingsMap = new Map((settings || []).map((setting) => [setting.organization_id || setting.user_id, setting]));
+    const rows = await Promise.all((organizations || []).map(async (org) => {
+      const owner = org.owner_id ? userMap.get(org.owner_id) : undefined;
+      const profile = org.owner_id ? profileMap.get(org.owner_id) : undefined;
+      const setting = settingsMap.get(org.id) || settingsMap.get(org.owner_id);
+      const counts = await Promise.all(['user_profiles', 'invoices', 'products'].map((table) => admin.from(table).select('id', { count: 'exact', head: true }).eq('organization_id', org.id)));
+      const end = org.subscription_status === 'active' ? org.subscription_ends_at : org.trial_ends_at;
+      return { ...org, organization_name: org.name || setting?.business_name || setting?.org_name || 'Cashly', owner_email: owner?.email || profile?.email || null, owner_name: profile?.full_name || owner?.user_metadata?.full_name || null, phone: setting?.business_phone || setting?.phone || null, registered_at: owner?.created_at || org.created_at, last_sign_in_at: owner?.last_sign_in_at || null, staff_count: Math.max(0, (counts[0].count || 0) - 1), invoice_count: counts[1].count || 0, product_count: counts[2].count || 0, days_remaining: org.subscription_status === 'lifetime' ? null : end ? Math.max(0, Math.ceil((new Date(end).getTime() - Date.now()) / 86400000)) : 0 };
+    }));
+    return NextResponse.json({ organizations: rows });
+  } catch (error) { return adminError(error); }
+}
+
+export async function PATCH(request: NextRequest) {
+  const auth = await requireSuperAdmin(request);
+  if ('error' in auth) return auth.error;
+  try {
+    const body = await request.json() as { orgId?: string; action?: string; days?: number; mode?: 'add' | 'exact'; notes?: string };
+    const { orgId, action, days, mode = 'add', notes } = body;
+    if (!orgId || !action) return NextResponse.json({ error: 'orgId و action مطلوبان' }, { status: 422 });
+    const { admin } = auth;
+    const { data: org, error: lookupError } = await admin.from('organizations').select('*').eq('id', orgId).maybeSingle();
+    if (lookupError) throw lookupError;
+    if (!org) return NextResponse.json({ error: 'المتجر غير موجود' }, { status: 404 });
+    if (action === 'lifetime') { org.subscription_status = 'lifetime'; org.subscription_ends_at = null; org.plan_name = 'اشتراك دائمي'; }
+    else if (action === 'suspend') org.subscription_status = 'suspended';
+    else if (action === 'update_notes') org.admin_notes = notes ?? '';
+    else {
+      if (!Number.isInteger(days) || days === 0 || Math.abs(days as number) > 3660) return NextResponse.json({ error: 'عدد الأيام يجب أن يكون رقماً صحيحاً بين -3660 و3660' }, { status: 422 });
+      const safeDays = days as number;
+      if (!['activate', 'extend_trial', 'set_days'].includes(action)) return NextResponse.json({ error: 'الإجراء غير مدعوم' }, { status: 422 });
+      if (action !== 'set_days' && safeDays < 1) return NextResponse.json({ error: 'عدد الأيام يجب أن يكون موجباً لهذا الإجراء' }, { status: 422 });
+      const column = action === 'extend_trial' ? 'trial_ends_at' : 'subscription_ends_at';
+      const current = org[column] && new Date(org[column]).getTime() > Date.now() ? new Date(org[column]) : new Date();
+      const target = action === 'set_days' && mode === 'exact' ? new Date(Date.now() + safeDays * 86400000) : new Date(current.getTime() + safeDays * 86400000);
+      org[column] = target.toISOString(); org.subscription_status = action === 'extend_trial' ? 'trial' : 'active'; org.plan_name = action === 'extend_trial' ? 'الباقة التجريبية' : 'اشتراك مدفوع';
+    }
+    if (notes !== undefined) org.admin_notes = notes;
+    const { data: updated, error } = await admin.from('organizations').update({ subscription_status: org.subscription_status, trial_ends_at: org.trial_ends_at, subscription_ends_at: org.subscription_ends_at, plan_name: org.plan_name, admin_notes: org.admin_notes }).eq('id', orgId).select('*').single();
+    if (error) throw error;
+    await admin.from('organization_settings').update({ organization_id: orgId, subscription_status: updated.subscription_status, trial_ends_at: updated.trial_ends_at, subscription_ends_at: updated.subscription_ends_at, plan_name: updated.plan_name, admin_notes: updated.admin_notes }).eq('user_id', updated.owner_id);
+    return NextResponse.json({ organization: updated });
+  } catch (error) { return adminError(error); }
+}
+
+export async function DELETE(request: NextRequest) {
+  const auth = await requireSuperAdmin(request);
+  if ('error' in auth) return auth.error;
+  try {
+    const orgId = new URL(request.url).searchParams.get('orgId');
+    if (!orgId) return NextResponse.json({ error: 'orgId مطلوب' }, { status: 422 });
+    const { admin, user } = auth;
+    const { data: org, error } = await admin.from('organizations').select('id,owner_id').eq('id', orgId).maybeSingle();
+    if (error) throw error;
+    if (!org) return NextResponse.json({ error: 'المتجر غير موجود' }, { status: 404 });
+    if (org.owner_id === user.id) return NextResponse.json({ error: 'لا يمكن للسوبر أدمن حذف متجر حسابه الحالي' }, { status: 403 });
+    const { data: members, error: membersError } = await admin.from('user_profiles').select('id').eq('organization_id', orgId);
+    if (membersError) throw membersError;
+    const memberIds = new Set((members || []).map((member) => member.id));
+    if (org.owner_id) memberIds.add(org.owner_id);
+    for (const memberId of memberIds) {
+      if (memberId === user.id) throw new Error('تعذر الحذف لأن المتجر مرتبط بحساب السوبر أدمن الحالي');
+      const result = await admin.auth.admin.deleteUser(memberId);
+      if (result.error && result.error.status !== 404) throw result.error;
+    }
+    const { error: deleteError } = await admin.from('organizations').delete().eq('id', orgId);
+    if (deleteError) throw deleteError;
+    return NextResponse.json({ deleted: true });
+  } catch (error) { return adminError(error); }
+}

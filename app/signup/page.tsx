@@ -30,7 +30,7 @@ export default function SignupPage() {
     setTouched({ firstName: true, lastName: true, email: true, phone: true, password: true, confirmPassword: true, terms: true });
     if (Object.values(errors).some(Boolean)) { soundEngine.playError(); return; }
     setLoading(true); setMessage(null);
-    const { data, error } = await supabase.auth.signUp({ email: form.email.trim(), password: form.password, options: { data: { first_name: form.firstName.trim(), last_name: form.lastName.trim(), full_name: `${form.firstName.trim()} ${form.lastName.trim()}`, phone: form.phone.trim() } } });
+    const { data, error } = await supabase.auth.signUp({ email: form.email.trim(), password: form.password, options: { data: { first_name: form.firstName.trim(), last_name: form.lastName.trim(), full_name: `${form.firstName.trim()} ${form.lastName.trim()}`, phone: form.phone.trim(), business_name: 'Cashly' } } });
     if (error || !data.user) { soundEngine.playError(); setMessage({ type: 'error', text: error?.message || 'تعذر إنشاء الحساب، حاول مرة أخرى' }); setLoading(false); return; }
     if (!data.user.identities?.length) { soundEngine.playError(); setMessage({ type: 'error', text: 'هذا البريد مستخدم مسبقاً. سجّل الدخول أو استخدم نسيت كلمة المرور.' }); setLoading(false); return; }
     const trialStartsAt = new Date().toISOString();

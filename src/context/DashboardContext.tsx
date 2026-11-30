@@ -10,7 +10,7 @@ export type OrganizationSettings = {
   id?: string; user_id?: string; business_name: string; org_name?: string; logo_url: string;
   sales_channel: string; business_category: string; business_phone: string; business_address: string;
   address?: string; default_currency: string; currency?: string; trial_starts_at?: string;
-  trial_ends_at?: string; subscription_ends_at?: string; subscription_status: 'trial' | 'active' | 'expired' | 'suspended' | string;
+  trial_ends_at?: string; subscription_ends_at?: string; subscription_status: 'trial' | 'active' | 'lifetime' | 'expired' | 'suspended' | string;
   plan_name?: string; admin_notes?: string; onboarding_completed?: boolean; organization_id?: string | null;
   [key: string]: unknown;
 };
@@ -58,10 +58,10 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   const isAccountActive = profile?.is_active !== false;
   const can = useCallback((permission: Permission) => hasPermission({ ...(profile || {}), role, is_super_admin: isSuperAdmin, is_active: isAccountActive } as StaffProfile, permission), [profile, role, isSuperAdmin, isAccountActive]);
   const subscriptionEnd = organization.subscription_status === 'active' ? organization.subscription_ends_at : organization.trial_ends_at;
-  const daysRemaining = useMemo(() => subscriptionEnd ? Math.max(0, Math.ceil((new Date(subscriptionEnd).getTime() - Date.now()) / 86400000)) : null, [subscriptionEnd]);
+  const daysRemaining = useMemo(() => organization.subscription_status === 'lifetime' ? null : subscriptionEnd ? Math.max(0, Math.ceil((new Date(subscriptionEnd).getTime() - Date.now()) / 86400000)) : null, [organization.subscription_status, subscriptionEnd]);
   const trialDaysRemaining = organization.subscription_status === 'trial' ? daysRemaining : null;
   const subscriptionDaysRemaining = daysRemaining;
-  const subscriptionExpired = !isSuperAdmin && (organization.subscription_status === 'suspended' || (organization.subscription_status !== 'active' && organization.subscription_status !== 'trial') || (daysRemaining !== null && daysRemaining <= 0));
+  const subscriptionExpired = !isSuperAdmin && organization.subscription_status !== 'lifetime' && (organization.subscription_status === 'suspended' || (organization.subscription_status !== 'active' && organization.subscription_status !== 'trial') || (daysRemaining !== null && daysRemaining <= 0));
   return <DashboardContext.Provider value={{ user, profile, organization, organizationId, role, userRole: role, isOwner, isAccountActive, can, isSuperAdmin, loading, refreshOrganization, trialDaysRemaining, subscriptionDaysRemaining, subscriptionExpired, trialExpired: subscriptionExpired, returnedCount, trashCount }}>{children}</DashboardContext.Provider>;
 }
 export function useDashboard() { const context = useContext(DashboardContext); if (!context) throw new Error('useDashboard must be used inside DashboardProvider'); return context; }
