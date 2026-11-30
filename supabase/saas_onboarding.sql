@@ -45,7 +45,7 @@ SET trial_starts_at = NOW()
 WHERE trial_starts_at IS NULL;
 
 UPDATE public.organization_settings
-SET trial_ends_at = trial_starts_at + INTERVAL '10 days'
+SET trial_ends_at = trial_starts_at + INTERVAL '7 days'
 WHERE trial_ends_at IS NULL;
 
 UPDATE public.organization_settings
