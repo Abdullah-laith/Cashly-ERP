@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSuperAdmin, adminError } from '@/lib/admin-api';
+import { getEffectiveStatus } from '@/lib/admin-status';
 
 export async function GET(request: NextRequest) {
   const auth = await requireSuperAdmin(request);
@@ -8,7 +9,7 @@ export async function GET(request: NextRequest) {
     const { admin } = auth;
     const [{ data: organizations, error: orgError }, { data: profiles, error: profileError }, { data: settings, error: settingsError }, usersResult] = await Promise.all([
       admin.from('organizations').select('*').order('created_at', { ascending: false }),
-      admin.from('user_profiles').select('id,email,full_name,organization_id,role'),
+      admin.from('user_profiles').select('id,email,full_name,organization_id,role,is_super_admin,is_active'),
       admin.from('organization_settings').select('*'),
       admin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
     ]);
@@ -20,9 +21,12 @@ export async function GET(request: NextRequest) {
       const owner = org.owner_id ? userMap.get(org.owner_id) : undefined;
       const profile = org.owner_id ? profileMap.get(org.owner_id) : undefined;
       const setting = settingsMap.get(org.id) || settingsMap.get(org.owner_id);
+      const isSuperAdminOrg = profile?.is_super_admin === true;
+      const effectiveStatus = getEffectiveStatus({ ...org, is_super_admin_org: isSuperAdminOrg });
       const counts = await Promise.all(['user_profiles', 'invoices', 'products'].map((table) => admin.from(table).select('id', { count: 'exact', head: true }).eq('organization_id', org.id)));
-      const end = org.subscription_status === 'active' ? org.subscription_ends_at : org.trial_ends_at;
-      return { ...org, organization_name: org.name || setting?.business_name || setting?.org_name || 'Cashly', owner_email: owner?.email || profile?.email || null, owner_name: profile?.full_name || owner?.user_metadata?.full_name || null, phone: setting?.business_phone || setting?.phone || null, registered_at: owner?.created_at || org.created_at, last_sign_in_at: owner?.last_sign_in_at || null, staff_count: Math.max(0, (counts[0].count || 0) - 1), invoice_count: counts[1].count || 0, product_count: counts[2].count || 0, days_remaining: org.subscription_status === 'lifetime' ? null : end ? Math.max(0, Math.ceil((new Date(end).getTime() - Date.now()) / 86400000)) : 0 };
+      const { data: staff } = await admin.from('user_profiles').select('id,email,full_name,role,is_active').eq('organization_id', org.id).neq('id', org.owner_id || '00000000-0000-0000-0000-000000000000').order('created_at', { ascending: true });
+      const end = effectiveStatus === 'active' ? org.subscription_ends_at : effectiveStatus === 'trial' ? org.trial_ends_at : null;
+      return { ...org, is_super_admin_org: isSuperAdminOrg, effective_status: effectiveStatus, staff: staff || [], organization_name: org.name || setting?.business_name || setting?.org_name || 'Cashly', owner_email: owner?.email || profile?.email || null, owner_name: profile?.full_name || owner?.user_metadata?.full_name || null, phone: setting?.business_phone || setting?.phone || null, registered_at: owner?.created_at || org.created_at, last_sign_in_at: owner?.last_sign_in_at || null, staff_count: staff?.length || Math.max(0, (counts[0].count || 0) - 1), invoice_count: counts[1].count || 0, product_count: counts[2].count || 0, days_remaining: effectiveStatus === 'admin' || effectiveStatus === 'lifetime' ? null : end ? Math.max(0, Math.ceil((new Date(end).getTime() - Date.now()) / 86400000)) : 0 };
     }));
     return NextResponse.json({ organizations: rows });
   } catch (error) { return adminError(error); }
@@ -32,13 +36,23 @@ export async function PATCH(request: NextRequest) {
   const auth = await requireSuperAdmin(request);
   if ('error' in auth) return auth.error;
   try {
-    const body = await request.json() as { orgId?: string; action?: string; days?: number; mode?: 'add' | 'exact'; notes?: string };
+    const body = await request.json() as { orgId?: string; action?: string; days?: number; mode?: 'add' | 'exact'; notes?: string; password?: string };
     const { orgId, action, days, mode = 'add', notes } = body;
     if (!orgId || !action) return NextResponse.json({ error: 'orgId و action مطلوبان' }, { status: 422 });
     const { admin } = auth;
     const { data: org, error: lookupError } = await admin.from('organizations').select('*').eq('id', orgId).maybeSingle();
     if (lookupError) throw lookupError;
     if (!org) return NextResponse.json({ error: 'المتجر غير موجود' }, { status: 404 });
+    const { data: ownerProfile, error: ownerProfileError } = await admin.from('user_profiles').select('is_super_admin').eq('id', org.owner_id).maybeSingle();
+    if (ownerProfileError) throw ownerProfileError;
+    if (ownerProfile?.is_super_admin) return NextResponse.json({ error: 'لا يمكن تعديل أو إيقاف متجر السوبر أدمن' }, { status: 403 });
+    if (action === 'reset_password') {
+      const password = typeof body.password === 'string' ? body.password : '';
+      if (password.length < 8) return NextResponse.json({ error: 'كلمة المرور يجب أن تحتوي على 8 أحرف على الأقل' }, { status: 422 });
+      const { error: passwordError } = await admin.auth.admin.updateUserById(org.owner_id, { password });
+      if (passwordError) throw passwordError;
+      return NextResponse.json({ organization: org, passwordReset: true });
+    }
     if (action === 'lifetime') { org.subscription_status = 'lifetime'; org.subscription_ends_at = null; org.plan_name = 'اشتراك دائمي'; }
     else if (action === 'suspend') org.subscription_status = 'suspended';
     else if (action === 'update_notes') org.admin_notes = notes ?? '';
@@ -75,6 +89,9 @@ export async function DELETE(request: NextRequest) {
     if (error) throw error;
     if (!org) return NextResponse.json({ error: 'المتجر غير موجود' }, { status: 404 });
     if (org.owner_id === user.id) return NextResponse.json({ error: 'لا يمكن للسوبر أدمن حذف متجر حسابه الحالي' }, { status: 403 });
+    const { data: ownerProfile, error: ownerProfileError } = await admin.from('user_profiles').select('is_super_admin').eq('id', org.owner_id).maybeSingle();
+    if (ownerProfileError) throw ownerProfileError;
+    if (ownerProfile?.is_super_admin) return NextResponse.json({ error: 'لا يمكن حذف متجر السوبر أدمن' }, { status: 403 });
     const { data: members, error: membersError } = await admin.from('user_profiles').select('id').eq('organization_id', orgId);
     if (membersError) throw membersError;
     const memberIds = new Set((members || []).map((member) => member.id));
