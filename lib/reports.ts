@@ -4,17 +4,35 @@ export type ReportPeriod = 'today' | 'week' | 'month' | 'year' | 'all';
 export type CustomReportPeriod = { startDate: string; endDate: string };
 export type ReportPeriodSelection = ReportPeriod | CustomReportPeriod;
 
+export type ReportInvoice = {
+  id: string;
+  invoiceNumber: string;
+  createdAt: string;
+  customerName: string;
+  customerPhone: string;
+  paymentType: string;
+  total: number;
+  netSales: number;
+  remainingDebt: number;
+  cost?: number;
+  profit?: number;
+};
+export type ReportProduct = { id: string; name: string; code: string; quantity: number; minQuantity: number; costPrice?: number; sellPrice: number };
+export type ReportCustomerDebt = { id: string; name: string; phone: string; balance: number; lastInvoiceDate: string | null };
 export type ReportsData = {
+  invoices: ReportInvoice[];
+  products: ReportProduct[];
+  customerDebts: ReportCustomerDebt[];
+  supplierDebt: number | null;
   sales: number;
   netSales: number;
-  cogs: number;
-  purchases: number;
+  cogs?: number;
   expenses: number;
-  profit: number;
+  profit?: number;
   receivables: number;
-  cashIn: number;
   invoiceCount: number;
-  topProducts: Array<{ name: string; quantity: number; sales: number }>;
+  paymentTotals: Record<string, number>;
+  topProducts: Array<{ name: string; quantity: number; sales: number; profit?: number }>;
 };
 
 const numberValue = (value: unknown) => Number(value || 0);
@@ -22,99 +40,78 @@ const dateRange = (startDate: string, endDate: string) => ({
   start: new Date(`${startDate}T00:00:00+03:00`).toISOString(),
   end: new Date(`${endDate}T23:59:59.999+03:00`).toISOString(),
 });
+const todayInBaghdad = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Baghdad' }).format(new Date());
 
-function periodRange(period: ReportPeriodSelection) {
+export function periodRange(period: ReportPeriodSelection) {
   if (typeof period === 'object') return dateRange(period.startDate, period.endDate);
   if (period === 'all') return null;
-  const now = new Date();
-  const endDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Baghdad' }).format(now);
-  const parts = endDate.split('-').map(Number);
-  const [year, month, day] = parts;
-  if (period === 'today') return dateRange(endDate, endDate);
-  if (period === 'month') return dateRange(`${year}-${String(month).padStart(2, '0')}-01`, endDate);
+  const today = todayInBaghdad();
+  const [year, month, day] = today.split('-').map(Number);
+  if (period === 'today') return dateRange(today, today);
+  if (period === 'month') return dateRange(`${year}-${String(month).padStart(2, '0')}-01`, today);
   if (period === 'year') return dateRange(`${year}-01-01`, `${year}-12-31`);
-  const start = new Date(Date.UTC(year, month - 1, day));
-  start.setUTCDate(start.getUTCDate() - start.getUTCDay());
-  const startKey = start.toISOString().slice(0, 10);
-  return dateRange(startKey, endDate);
+  const current = new Date(Date.UTC(year, month - 1, day));
+  current.setUTCDate(current.getUTCDate() - current.getUTCDay());
+  return dateRange(current.toISOString().slice(0, 10), today);
 }
 
-export async function getReportsData(period: ReportPeriodSelection): Promise<ReportsData> {
+export async function getReportsData(
+  period: ReportPeriodSelection,
+  permissions: { canViewProfit: boolean; canViewCost: boolean } = { canViewProfit: true, canViewCost: true },
+): Promise<ReportsData> {
   const range = periodRange(period);
-  const invoiceQuery = supabase.from('invoices')
-    .select('id, customer_name, total_amount, subtotal_amount, discount_amount, discount_mode, shipping_amount, remaining_debt, payment_type, created_at, status')
-    .is('deleted_at', null).neq('status', 'returned');
-  const purchaseQuery = supabase.from('purchases').select('total_cost, created_at').is('deleted_at', null);
+  const invoiceQuery = supabase.from('invoices').select('id, invoice_number, customer_name, customer_phone, total_amount, subtotal_amount, discount_amount, discount_mode, shipping_amount, remaining_debt, payment_type, created_at').is('deleted_at', null).neq('status', 'returned').order('created_at', { ascending: false });
+  const productQuery = supabase.from('products').select('id, name, code, sku, quantity, min_quantity, min_stock_level, cost_price, buy_price, sell_price');
+  const customerQuery = supabase.from('customers').select('id, name, phone, balance, last_invoice_date').is('deleted_at', null).gt('balance', 0).order('balance', { ascending: false });
+  const supplierQuery = supabase.from('suppliers').select('balance').is('deleted_at', null);
   const expenseQuery = supabase.from('expenses').select('amount, created_at');
-  const voucherQuery = supabase.from('vouchers').select('amount, type, created_at').eq('type', 'receipt');
+  const voucherQuery = supabase.from('vouchers').select('amount, type, created_at').in('type', ['expense', 'receipt']);
+  const purchaseQuery = supabase.from('purchases').select('total_cost, created_at').is('deleted_at', null);
   if (range) {
     invoiceQuery.gte('created_at', range.start).lte('created_at', range.end);
-    purchaseQuery.gte('created_at', range.start).lte('created_at', range.end);
     expenseQuery.gte('created_at', range.start).lte('created_at', range.end);
     voucherQuery.gte('created_at', range.start).lte('created_at', range.end);
+    purchaseQuery.gte('created_at', range.start).lte('created_at', range.end);
   }
+  const [{ data: invoices, error: invoiceError }, { data: products, error: productError }, { data: customers, error: customerError }, { data: suppliers, error: supplierError }, { data: expenses, error: expenseError }, { data: vouchers, error: voucherError }, { data: purchases, error: purchaseError }] = await Promise.all([invoiceQuery, productQuery, customerQuery, supplierQuery, expenseQuery, voucherQuery, purchaseQuery]);
+  const firstError = [invoiceError, productError, customerError, supplierError, expenseError, voucherError, purchaseError].find(Boolean);
+  if (firstError) throw firstError;
 
-  const [{ data: invoices, error: invoiceError }, { data: purchases, error: purchaseError }, { data: expenses, error: expenseError }, { data: vouchers, error: voucherError }] = await Promise.all([invoiceQuery, purchaseQuery, expenseQuery, voucherQuery]);
-  if (invoiceError) throw invoiceError;
-  if (purchaseError) throw purchaseError;
-  if (expenseError) throw expenseError;
-  if (voucherError) throw voucherError;
-
-  const invoiceIds = (invoices || []).map(invoice => invoice.id);
-  const items: Array<{ product_id: string | null; quantity: number | null; price: number | null; cost_price: number | null }> = [];
-  if (invoiceIds.length) {
-    const { data, error } = await supabase.from('invoice_items').select('product_id, quantity, price, cost_price').in('invoice_id', invoiceIds);
-    if (error) throw error;
-    items.push(...(data || []));
+  const activeInvoices = invoices || [];
+  const invoiceIds = activeInvoices.map(invoice => invoice.id);
+  const itemQuery = invoiceIds.length ? supabase.from('invoice_items').select('invoice_id, product_id, quantity, price, cost_price, products(name, cost_price, buy_price)').in('invoice_id', invoiceIds) : null;
+  const { data: items, error: itemError } = itemQuery ? await itemQuery : { data: [], error: null };
+  if (itemError) throw itemError;
+  const rows = (items || []) as Array<{ invoice_id: string; product_id: string | null; quantity: number | null; price: number | null; cost_price?: number | null; products?: { name?: string; cost_price?: number; buy_price?: number } | null }>;
+  const costsByInvoice = new Map<string, number>();
+  const productsById = new Map((products || []).map(product => [product.id, product]));
+  const topByProduct = new Map<string, { name: string; quantity: number; sales: number; profit: number }>();
+  for (const item of rows) {
+    const product = item.product_id ? productsById.get(item.product_id) : null;
+    const cost = numberValue(item.cost_price) || numberValue(item.products?.cost_price) || numberValue(item.products?.buy_price) || numberValue(product?.cost_price) || numberValue(product?.buy_price);
+    costsByInvoice.set(item.invoice_id, numberValue(costsByInvoice.get(item.invoice_id)) + numberValue(item.quantity) * cost);
+    if (item.product_id && (product?.name || item.products?.name)) {
+      const current = topByProduct.get(item.product_id) || { name: product?.name || item.products?.name || 'منتج', quantity: 0, sales: 0, profit: 0 };
+      current.quantity += numberValue(item.quantity); current.sales += numberValue(item.quantity) * numberValue(item.price); current.profit += numberValue(item.quantity) * (numberValue(item.price) - cost); topByProduct.set(item.product_id, current);
+    }
   }
-  const productIds = [...new Set(items.map(item => item.product_id).filter((id): id is string => Boolean(id)))];
-  const productCosts = new Map<string, { name: string; cost: number }>();
-  if (productIds.length) {
-    const { data, error } = await supabase.from('products').select('id, name, cost_price, buy_price').in('id', productIds);
-    if (error) throw error;
-    for (const product of data || []) productCosts.set(product.id, { name: product.name, cost: numberValue(product.cost_price || product.buy_price) });
-  }
-
-  const sales = (invoices || []).reduce((sum, invoice) => sum + numberValue(invoice.total_amount), 0);
-  const netSales = (invoices || []).reduce((sum, invoice) => {
+  const invoiceRows = activeInvoices.map(invoice => {
     const subtotal = numberValue(invoice.subtotal_amount) || numberValue(invoice.total_amount) - numberValue(invoice.shipping_amount);
     const discount = invoice.discount_mode === 'percent' ? subtotal * numberValue(invoice.discount_amount) / 100 : numberValue(invoice.discount_amount);
-    return sum + Math.max(0, subtotal - discount);
-  }, 0);
-  const cogs = items.reduce((sum, item) => sum + numberValue(item.quantity) * (numberValue(item.cost_price) || numberValue(productCosts.get(item.product_id || '')?.cost)), 0);
-  const expensesTotal = (expenses || []).reduce((sum, expense) => sum + numberValue(expense.amount), 0);
-  const productTotals = new Map<string, { name: string; quantity: number; sales: number }>();
-  for (const item of items) {
-    const product = productCosts.get(item.product_id || '');
-    if (!product || !item.product_id) continue;
-    const current = productTotals.get(item.product_id) || { name: product.name, quantity: 0, sales: 0 };
-    current.quantity += numberValue(item.quantity);
-    current.sales += numberValue(item.quantity) * numberValue(item.price);
-    productTotals.set(item.product_id, current);
-  }
-  const cashSales = (invoices || []).filter(invoice => ['cash', 'نقدي'].includes(invoice.payment_type || '')).reduce((sum, invoice) => sum + numberValue(invoice.total_amount), 0);
-  const cashIn = cashSales + (vouchers || []).reduce((sum, voucher) => sum + numberValue(voucher.amount), 0);
-
+    const netSales = Math.max(0, subtotal - discount);
+    const cost = costsByInvoice.get(invoice.id) || 0;
+    return { id: invoice.id, invoiceNumber: invoice.invoice_number || invoice.id.slice(0, 8), createdAt: invoice.created_at, customerName: invoice.customer_name || 'عميل نقدي', customerPhone: invoice.customer_phone || '', paymentType: invoice.payment_type || 'cash', total: numberValue(invoice.total_amount), netSales, remainingDebt: numberValue(invoice.remaining_debt), ...(permissions.canViewCost ? { cost } : {}), ...(permissions.canViewProfit ? { profit: netSales - cost } : {}) };
+  });
+  const sales = invoiceRows.reduce((sum, row) => sum + row.total, 0);
+  const netSales = invoiceRows.reduce((sum, row) => sum + row.netSales, 0);
+  const cogs = invoiceRows.reduce((sum, row) => sum + (row.cost || 0), 0);
+  const expensesTotal = (expenses || []).reduce((sum, row) => sum + numberValue(row.amount), 0) + (vouchers || []).filter(row => row.type === 'expense').reduce((sum, row) => sum + numberValue(row.amount), 0);
   return {
-    sales, netSales, cogs,
-    purchases: (purchases || []).reduce((sum, purchase) => sum + numberValue(purchase.total_cost), 0),
-    expenses: expensesTotal,
-    profit: netSales - cogs - expensesTotal,
-    receivables: (invoices || []).reduce((sum, invoice) => sum + numberValue(invoice.remaining_debt), 0),
-    cashIn,
-    invoiceCount: invoices?.length || 0,
-    topProducts: [...productTotals.values()].sort((a, b) => b.quantity - a.quantity).slice(0, 5),
+    invoices: invoiceRows, products: (products || []).map(product => ({ id: product.id, name: product.name, code: product.code || product.sku || '', quantity: numberValue(product.quantity), minQuantity: numberValue(product.min_quantity || product.min_stock_level), sellPrice: numberValue(product.sell_price), ...(permissions.canViewCost ? { costPrice: numberValue(product.cost_price) || numberValue(product.buy_price) } : {}) })),
+    customerDebts: (customers || []).map(customer => ({ id: customer.id, name: customer.name, phone: customer.phone || '', balance: numberValue(customer.balance), lastInvoiceDate: customer.last_invoice_date || null })),
+    supplierDebt: suppliers ? suppliers.reduce((sum, supplier) => sum + numberValue(supplier.balance), 0) : null,
+    sales, netSales, ...(permissions.canViewCost ? { cogs } : {}), expenses: expensesTotal, ...(permissions.canViewProfit ? { profit: netSales - cogs - expensesTotal } : {}), receivables: invoiceRows.reduce((sum, row) => sum + row.remainingDebt, 0), invoiceCount: invoiceRows.length,
+    paymentTotals: invoiceRows.reduce<Record<string, number>>((totals, row) => { const key = row.paymentType === 'credit' || row.paymentType === 'آجل' ? 'credit' : row.paymentType === 'transfer' || row.paymentType === 'تحويل' ? 'transfer' : 'cash'; totals[key] = (totals[key] || 0) + row.total; return totals; }, {}),
+    topProducts: [...topByProduct.values()].sort((a, b) => b.profit - a.profit).slice(0, 5).map(product => permissions.canViewProfit ? product : { name: product.name, quantity: product.quantity, sales: product.sales }),
   };
-}
-
-export async function getSalesSummary(startDate: string, endDate: string) {
-  const { data, error } = await supabase.from('invoices').select('total_amount, created_at, payment_type, status').is('deleted_at', null).neq('status', 'returned').gte('created_at', startDate).lte('created_at', endDate);
-  if (error) throw error;
-  return data;
-}
-
-export async function getAccountingSummary() {
-  const { data, error } = await supabase.from('journal_entries').select('total_amount, type');
-  if (error) throw error;
-  return data;
 }

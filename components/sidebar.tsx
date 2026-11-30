@@ -38,14 +38,7 @@ const menuItems = [
     ]
   },
   { name: 'المستخدمون', icon: UserShield, path: '/dashboard/users' },
-  {
-    name: 'التقارير', icon: BarChart3, children: [
-      { name: 'المركز الرئيسي', path: '/dashboard/reports' },
-      { name: 'الأرباح والخسائر', path: '/dashboard/reports/accounting/profit' },
-      { name: 'أعمار الديون', path: '/dashboard/reports/customers/aging' },
-      { name: 'جرد المخزون', path: '/dashboard/reports/inventory/valuation' }
-    ]
-  },
+  { name: 'التقارير', path: '/dashboard/reports', icon: BarChart3 },
   {
     name: 'الإعدادات', icon: Settings, children: [
       { name: 'إعدادات النظام', path: '/dashboard/settings' },

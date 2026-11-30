@@ -14,6 +14,7 @@ import { CheckCircle2 } from 'lucide-react';
 import { shareInvoiceViaWhatsApp } from '@/lib/whatsapp-invoice';
 import { logAuditEvent } from '@/lib/audit';
 import { invalidateCache } from '@/src/lib/fast-cache';
+import { normalizeCustomerPhone, normalizeCustomerText } from '@/lib/customer-normalization';
 
 type Product = {
   id: string;
@@ -50,6 +51,8 @@ export default function InvoicingPage() {
   const [customerQuery, setCustomerQuery] = useState('');
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [customer, setCustomer] = useState({ name: '', phone: '', address: '' });
+  const [customerMenuOpen, setCustomerMenuOpen] = useState(false);
+  const [customerHighlight, setCustomerHighlight] = useState(0);
   const [customerType, setCustomerType] = useState<'online' | 'in_store'>('in_store');
   const [postSaleInvoice, setPostSaleInvoice] = useState<InvoiceData | null>(null);
   const [showPostSaleModal, setShowPostSaleModal] = useState(false);
@@ -77,9 +80,11 @@ export default function InvoicingPage() {
     try { setSuspended(JSON.parse(localStorage.getItem(suspendedStorageKey) || '[]')); } catch { setSuspended([]); }
 
     const load = async () => {
+      let customersQuery = supabase.from('customers').select('id, name, phone, address, governorate, customer_type, customer_channel, balance').is('deleted_at', null).order('name');
+      if (organizationId) customersQuery = customersQuery.eq('organization_id', organizationId);
       const [p, c, w, t, s] = await Promise.all([
         supabase.from('products').select('id, name, sku, code, category, sell_price, wholesale_price, quantity, min_quantity').is('deleted_at', null).order('name'),
-        supabase.from('customers').select('id, name, phone, address, governorate, customer_type, customer_channel, balance').is('deleted_at', null).order('name'),
+        customersQuery,
         supabase.from('warehouses').select('id, name, is_default').order('name'),
         supabase.from('treasuries').select('id, name').order('name'),
         supabase.from('product_warehouse_stock').select('product_id, warehouse_id, quantity'),
@@ -94,7 +99,7 @@ export default function InvoicingPage() {
       if (t.data?.[0]) setTreasuryId(t.data[0].id);
     };
     void load();
-  }, [suspendedStorageKey]);
+  }, [organizationId, suspendedStorageKey]);
 
   useEffect(() => {
     setCart([]);
@@ -115,7 +120,12 @@ export default function InvoicingPage() {
 
   const availableQuantity = (product: Product) => warehouseStocks.find(stock => stock.product_id === product.id && stock.warehouse_id === warehouseId)?.quantity || 0;
   const categories = useMemo(() => ['الكل', ...Array.from(new Set(products.map(p => p.category).filter(Boolean))) as string[]], [products]);
-  const visibleCustomers = customers.filter(c => !customerQuery || `${c.name} ${c.phone || ''}`.toLowerCase().includes(customerQuery.toLowerCase())).slice(0, 6);
+  const normalizedCustomerQuery = normalizeCustomerText(customerQuery);
+  const normalizedPhoneQuery = normalizeCustomerPhone(customerQuery);
+  const visibleCustomers = customers.filter(c => {
+    if (!normalizedCustomerQuery && !normalizedPhoneQuery) return true;
+    return normalizeCustomerText(c.name).includes(normalizedCustomerQuery) || normalizeCustomerPhone(c.phone).includes(normalizedPhoneQuery);
+  }).slice(0, 8);
   const visibleProducts = products.filter(p => {
     const matchesQuery = !query || `${p.name} ${p.sku || ''} ${p.code || ''}`.toLowerCase().includes(query.toLowerCase());
     return matchesQuery && (category === 'الكل' || p.category === category);
@@ -162,15 +172,31 @@ export default function InvoicingPage() {
   const commitQtyDraft = (id: string, value: string) => { updateQty(id, numberValue(value)); setQuantityDrafts(({ [id]: _removed, ...rest }) => rest); };
   const commitPriceDraft = (id: string, value: string) => { updatePrice(id, value); setPriceDrafts(({ [id]: _removed, ...rest }) => rest); };
 
+  const chooseCustomer = (candidate: Customer) => {
+    setSelectedCustomer(candidate);
+    setCustomer({ name: candidate.name, phone: candidate.phone || '', address: candidate.address || '' });
+    setCustomerType(candidate.customer_type === 'online' || candidate.customer_channel === 'online' ? 'online' : 'in_store');
+    setCustomerQuery(candidate.name);
+    setCustomerMenuOpen(false);
+    setCustomerHighlight(0);
+  };
+
   const saveCustomer = async () => {
     if (saving) return;
     if (!customer.name.trim()) return toast.error('اكتب اسم الزبون أولاً');
-    const { data, error } = await supabase.from('customers').insert([{ ...customer, customer_type: customerType }]).select().single();
+    const normalizedPhone = normalizeCustomerPhone(customer.phone);
+    const existing = customers.find(candidate =>
+      (normalizedPhone && normalizeCustomerPhone(candidate.phone) === normalizedPhone) ||
+      (!normalizedPhone && normalizeCustomerText(candidate.name) === normalizeCustomerText(customer.name))
+    );
+    if (existing) return chooseCustomer(existing);
+    const { data, error } = await supabase.from('customers').insert([{ ...customer, phone: normalizedPhone || null, customer_type: customerType, organization_id: organizationId }]).select().single();
     if (error) return toast.error(`تعذر حفظ الزبون: ${error.message}`);
     soundEngine.playSave();
     setCustomers([...(customers || []), data]);
     setSelectedCustomer(data);
     setCustomerQuery(data.name);
+    setCustomerMenuOpen(false);
     setCustomerType(data.customer_type === 'online' || data.customer_channel === 'online' ? 'online' : 'in_store');
     toast.success('تم حفظ الزبون');
   };
@@ -181,9 +207,15 @@ export default function InvoicingPage() {
     if (payment === 'credit' && !selectedCustomer && !customer.name.trim()) return toast.error('اختر زبوناً للفاتورة الآجلة');
     setSaving(true);
     try {
+      const normalizedPhone = normalizeCustomerPhone(customer.phone);
+      const normalizedName = normalizeCustomerText(customer.name);
+      const matchingCustomer = selectedCustomer || customers.find(candidate =>
+        (normalizedPhone && normalizeCustomerPhone(candidate.phone) === normalizedPhone) ||
+        (!normalizedPhone && normalizedName && normalizeCustomerText(candidate.name) === normalizedName)
+      ) || null;
       const payload: any = {
-        invoice_number: invoiceNumber, customer_id: selectedCustomer?.id || null,
-        customer_name: selectedCustomer?.name || customer.name || 'عميل نقدي', customer_phone: selectedCustomer?.phone || customer.phone,
+        invoice_number: invoiceNumber, customer_id: matchingCustomer?.id || null,
+        customer_name: matchingCustomer?.name || customer.name || 'عميل نقدي', customer_phone: matchingCustomer?.phone || normalizedPhone || null,
         total_amount: total, payment_type: payment, remaining_debt: payment === 'cash' ? 0 : due,
         created_at: (() => {
           const selected = invoiceDate ? new Date(`${invoiceDate}T00:00:00+03:00`) : new Date();
@@ -192,6 +224,7 @@ export default function InvoicingPage() {
           return selected.toISOString();
         })(),
         notes,
+        address: customer.address || null,
         warehouse_id: warehouseId,
         treasury_id: treasuryId || null,
         items: cart.map(line => ({ product_id: line.id, quantity: line.qty, price: line.price })),
@@ -304,9 +337,9 @@ export default function InvoicingPage() {
 
         <aside className="bg-white border border-slate-200/80 rounded-2xl p-4 space-y-4 xl:sticky xl:top-4">
           <div className="flex items-center justify-between gap-2"><h2 className="font-bold text-lg">الفاتورة</h2><button type="button" onClick={() => setShowSuspended(true)} className="rounded-lg bg-orange-500 px-3 py-2 text-xs font-bold text-white shadow-sm hover:bg-orange-600">الفواتير المعلقة ({suspended.length})</button><span className="text-xs text-slate-500">{cart.length} مواد</span></div>
-          <div className="relative"><Search className="absolute right-3 top-3 w-4 text-slate-500" /><Input value={customerQuery} onChange={e => { setCustomerQuery(e.target.value); setSelectedCustomer(null); }} placeholder="ابحث عن زبون أو عميل نقدي مباشر" className="pr-10 bg-white border-slate-200/80" />{customerQuery && !selectedCustomer && <div className="absolute z-20 top-12 w-full bg-white border border-slate-200/80 rounded-lg overflow-hidden">{visibleCustomers.map(c => <button key={c.id} onClick={() => { setSelectedCustomer(c); setCustomer({ name: c.name, phone: c.phone || '', address: c.address || '' }); setCustomerType(c.customer_type === 'online' || c.customer_channel === 'online' ? 'online' : 'in_store'); setCustomerQuery(c.name); }} className="block w-full text-right px-3 py-2 hover:bg-slate-50 text-sm">{c.name} <span className="text-slate-500">{c.phone || ''}</span></button>)}<button onClick={() => setCustomerQuery('')} className="w-full text-right px-3 py-2 text-slate-500 hover:bg-slate-50">عميل نقدي مباشر</button></div>}</div>
-          {selectedCustomer && <div className="flex justify-between text-xs bg-emerald-50 border border-emerald-200 rounded-lg p-2"><span>رصيد الزبون: {Number(selectedCustomer.balance || 0).toLocaleString('en-US')} {currencySymbol()}</span><button onClick={() => { setSelectedCustomer(null); setCustomerQuery(''); }}><X className="w-4" /></button></div>}
-          <div className="grid grid-cols-2 gap-2"><Input placeholder="اسم الزبون" value={customer.name} onChange={e => setCustomer({ ...customer, name: e.target.value })} className="bg-white border-slate-200/80" /><Input placeholder="رقم الهاتف" value={customer.phone} onChange={e => setCustomer({ ...customer, phone: e.target.value })} className="bg-white border-slate-200/80" /><Input placeholder="المحافظة / المنطقة" value={customer.address} onChange={e => setCustomer({ ...customer, address: e.target.value })} className="col-span-2 bg-white border-slate-200/80" /></div>
+          <div className="relative z-30"><Search className="absolute right-3 top-3 w-4 text-slate-500" /><Input value={customerQuery} onFocus={() => setCustomerMenuOpen(true)} onChange={e => { setCustomerQuery(e.target.value); setSelectedCustomer(null); setCustomerMenuOpen(true); setCustomerHighlight(0); }} onKeyDown={event => { if (!customerMenuOpen) return; if (event.key === 'ArrowDown') { event.preventDefault(); setCustomerHighlight(index => Math.min(index + 1, Math.max(visibleCustomers.length - 1, 0))); } else if (event.key === 'ArrowUp') { event.preventDefault(); setCustomerHighlight(index => Math.max(index - 1, 0)); } else if (event.key === 'Enter' && visibleCustomers[customerHighlight]) { event.preventDefault(); chooseCustomer(visibleCustomers[customerHighlight]); } else if (event.key === 'Escape') { setCustomerMenuOpen(false); } }} placeholder="ابحث باسم العميل أو رقم الهاتف" className="pr-10 bg-white border-slate-200/80" />{customerMenuOpen && customerQuery && !selectedCustomer && <div className="absolute top-12 z-50 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">{visibleCustomers.map((c, index) => <button type="button" key={c.id} onMouseDown={event => event.preventDefault()} onClick={() => chooseCustomer(c)} className={`block w-full border-b border-slate-100 px-3 py-3 text-right text-sm ${index === customerHighlight ? 'bg-emerald-50' : 'hover:bg-slate-50'}`}><span className="flex items-center justify-between gap-2"><strong>{c.name}</strong><span className={`text-xs font-bold ${Number(c.balance || 0) > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>{Number(c.balance || 0).toLocaleString('en-US')} {currencySymbol()}</span></span><span className="mt-1 flex items-center justify-between gap-2 text-xs text-slate-500"><span>{c.phone || 'بدون هاتف'}</span><span>{c.customer_type === 'online' || c.customer_channel === 'online' ? 'أونلاين' : 'زيارة للمحل'}</span></span></button>)}{visibleCustomers.length === 0 && <div className="px-3 py-3 text-sm text-slate-500">+ سيتم حفظ «{customerQuery}» كعميل جديد تلقائياً</div>}</div>}</div>
+          {selectedCustomer && <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-xs"><span className="font-bold text-emerald-700">عميل مسجّل · الرصيد: {Number(selectedCustomer.balance || 0).toLocaleString('en-US')} {currencySymbol()}</span><button aria-label="تغيير العميل" onClick={() => { setSelectedCustomer(null); setCustomerQuery(''); setCustomerMenuOpen(true); }}><X className="w-4" /></button></div>}
+          <div className="grid grid-cols-2 gap-2"><Input placeholder="اسم الزبون" value={customer.name} onChange={e => { setCustomer({ ...customer, name: e.target.value }); if (!selectedCustomer) { setCustomerQuery(e.target.value); setCustomerMenuOpen(true); } }} className="bg-white border-slate-200/80" /><Input placeholder="رقم الهاتف" value={customer.phone} onChange={e => { setCustomer({ ...customer, phone: e.target.value }); if (!selectedCustomer) { setCustomerQuery(e.target.value); setCustomerMenuOpen(true); } }} className="bg-white border-slate-200/80" /><Input placeholder="المحافظة / المنطقة" value={customer.address} onChange={e => setCustomer({ ...customer, address: e.target.value })} className="col-span-2 bg-white border-slate-200/80" /></div>
           <div className="text-xs text-slate-500">نوع الزبون<div className="mt-1 flex rounded-lg border border-slate-200/80 bg-white p-1"><button type="button" onClick={() => setCustomerType('in_store')} className={`flex-1 rounded py-1.5 ${customerType === 'in_store' ? 'bg-orange-500 text-white' : ''}`}>زيارة للمحل</button><button type="button" onClick={() => setCustomerType('online')} className={`flex-1 rounded py-1.5 ${customerType === 'online' ? 'bg-orange-500 text-white' : ''}`}>أونلاين</button></div></div>
           {!selectedCustomer && customer.name && <button onClick={saveCustomer} className="text-xs text-cyan-400 flex items-center gap-1"><UserPlus className="w-4" /> حفظ كزبون جديد</button>}
           <div className="min-h-24 max-h-56 overflow-y-auto space-y-2 border-y border-slate-200/80 py-3">{cart.length === 0 && <div className="text-center text-sm text-slate-500 py-8">السلة فارغة</div>}{cart.map(line => <div key={line.id} className="bg-white rounded-lg p-2 space-y-2"><div className="flex justify-between gap-2 text-sm"><span className="truncate">{line.name}</span><button data-sound="custom" onClick={() => { soundEngine.playDelete(); setCart(cart.filter(x => x.id !== line.id)); }}><Trash2 className="w-4 text-red-400" /></button></div><div className="flex items-center justify-between gap-2"><div className="flex items-center gap-1"><button data-sound="custom" onClick={() => { soundEngine.playDelete(); changeQty(line.id, -1); }} className="p-1 bg-slate-50 rounded"><Minus className="w-3" /></button><Input type="text" inputMode="decimal" min="1" max={availableQuantity(line)} value={quantityDrafts[line.id] ?? String(line.qty)} onChange={e => setQuantityDrafts({ ...quantityDrafts, [line.id]: normalizeDigits(e.target.value) })} onBlur={e => commitQtyDraft(line.id, e.target.value)} className="h-7 w-14 bg-white border-slate-200/80 text-center text-xs" /><button data-sound="custom" onClick={() => { soundEngine.playAddCart(); changeQty(line.id, 1); }} className="p-1 bg-slate-50 rounded"><Plus className="w-3" /></button></div><Input type="text" inputMode="decimal" placeholder="0" value={priceDrafts[line.id] ?? String(line.price)} onChange={e => setPriceDrafts({ ...priceDrafts, [line.id]: normalizeDigits(e.target.value) })} onBlur={e => commitPriceDraft(line.id, e.target.value)} className="h-7 w-24 bg-white border-slate-200/80 text-xs" /><span className="text-xs font-bold">{money(line.price * line.qty)}</span></div></div>)}</div>

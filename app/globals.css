@@ -1332,6 +1332,7 @@ html, body, .dashboard-shell, .workspace, .dashboard-main, .dashboard-content { 
 .dashboard-content .chart-gridline { stroke: #CBD5E1 !important; stroke-opacity: .4; stroke-dasharray: 0; }
 .dashboard-content .chart-sales-line { stroke: #10B981 !important; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
 .dashboard-content .chart-sales-bar { fill: url(#sales-bars); opacity: .84; transition: opacity 160ms ease, filter 160ms ease; }
+.dashboard-content .chart-sales-bar-dot { fill: #10B981; stroke: #ECFDF5; stroke-width: 1.5; }
 .dashboard-content .chart-sales-bar:hover, .dashboard-content .chart-sales-bar.is-active { opacity: 1; filter: brightness(1.08); }
 .dashboard-content .chart-point-hit { cursor: crosshair; outline: none; }
 .dashboard-content .chart-point-hit-area { pointer-events: all; }

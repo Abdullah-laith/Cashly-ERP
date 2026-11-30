@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { staleWhileRevalidate, invalidateCache } from '@/src/lib/fast-cache';
+import { normalizeCustomerPhone, normalizeCustomerText } from '@/lib/customer-normalization';
 
 export type Customer = {
   id: string;
@@ -27,7 +28,26 @@ export async function getCustomers(): Promise<Customer[]> {
 }
 
 export async function addCustomer(customerData: CustomerInput): Promise<Customer> {
-  const { data, error } = await supabase.from('customers').insert([customerData]).select().single();
+  const phone = normalizeCustomerPhone(customerData.phone);
+  const name = normalizeCustomerText(customerData.name);
+  const { data: existing, error: lookupError } = await supabase
+    .from('customers')
+    .select('id, name, phone')
+    .is('deleted_at', null)
+    .limit(500);
+  if (lookupError) throw lookupError;
+
+  const duplicate = (existing || []).find(customer =>
+    (phone && normalizeCustomerPhone(customer.phone) === phone) ||
+    (!phone && name && normalizeCustomerText(customer.name) === name)
+  );
+  if (duplicate) {
+    if (phone) throw new Error(`يوجد عميل مسجّل مسبقاً بهذا الرقم: ${duplicate.name}`);
+    throw new Error(`يوجد عميل مسجّل مسبقاً بهذا الاسم: ${duplicate.name}`);
+  }
+
+  const payload = { ...customerData, phone: phone || null };
+  const { data, error } = await supabase.from('customers').insert([payload]).select().single();
   if (error) throw error;
   invalidateCache('customers');
   return data;

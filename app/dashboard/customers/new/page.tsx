@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { addCustomer } from '@/lib/customers';
+import { normalizeCustomerPhone } from '@/lib/customer-normalization';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { soundEngine } from '@/lib/sound-engine';
@@ -18,7 +19,8 @@ export default function NewCustomerPage() {
     setSaving(true);
     setError('');
     try {
-      const createdCustomer = await addCustomer(form);
+      const normalizedPhone = normalizeCustomerPhone(form.phone);
+      const createdCustomer = await addCustomer({ ...form, phone: normalizedPhone });
       if (!createdCustomer?.id) throw new Error('تعذر تأكيد حفظ العميل');
       soundEngine.playSave();
       router.push('/dashboard/customers');

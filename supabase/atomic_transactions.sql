@@ -84,6 +84,11 @@ DECLARE
   debt_value NUMERIC := COALESCE((p_payload ->> 'remaining_debt')::NUMERIC, 0);
   total_value NUMERIC := COALESCE((p_payload ->> 'total_amount')::NUMERIC, 0);
   tenant_ok BOOLEAN;
+  customer_id_value UUID := NULLIF(p_payload ->> 'customer_id', '')::UUID;
+  customer_name_value TEXT := NULLIF(trim(p_payload ->> 'customer_name'), '');
+  customer_phone_value TEXT := NULLIF(trim(p_payload ->> 'customer_phone'), '');
+  normalized_customer_name TEXT;
+  normalized_customer_phone TEXT;
 BEGIN
   IF owner_id IS NULL THEN RAISE EXCEPTION 'يجب تسجيل الدخول أولاً'; END IF;
   IF warehouse_id_value IS NULL THEN RAISE EXCEPTION 'اختر المخزن قبل إتمام البيع'; END IF;
@@ -92,10 +97,32 @@ BEGIN
     RAISE EXCEPTION 'لا يمكن تكرار المنتج في الفاتورة';
   END IF;
 
-  IF NULLIF(p_payload ->> 'customer_id', '') IS NOT NULL AND NOT EXISTS (
-    SELECT 1 FROM public.customers c WHERE c.id = (p_payload ->> 'customer_id')::UUID
+  normalized_customer_name := lower(regexp_replace(translate(COALESCE(customer_name_value, ''), 'أإآةى', 'اااهى'), '\s+', '', 'g'));
+  normalized_customer_phone := regexp_replace(translate(COALESCE(customer_phone_value, ''), '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789'), '\s+', '', 'g');
+  IF customer_id_value IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM public.customers c WHERE c.id = customer_id_value
+      AND c.deleted_at IS NULL
       AND ((org_id IS NOT NULL AND c.organization_id = org_id) OR (c.organization_id IS NULL AND c.user_id = owner_id))
   ) THEN RAISE EXCEPTION 'الزبون غير تابع لحسابك'; END IF;
+  IF customer_id_value IS NULL AND NULLIF(normalized_customer_phone, '') IS NOT NULL THEN
+    SELECT c.id INTO customer_id_value FROM public.customers c
+    WHERE c.deleted_at IS NULL
+      AND regexp_replace(translate(COALESCE(c.phone, ''), '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789'), '\s+', '', 'g') = normalized_customer_phone
+      AND ((org_id IS NOT NULL AND c.organization_id = org_id) OR (c.organization_id IS NULL AND c.user_id = owner_id))
+    ORDER BY c.created_at ASC LIMIT 1;
+  END IF;
+  IF customer_id_value IS NULL AND NULLIF(normalized_customer_phone, '') IS NULL AND NULLIF(normalized_customer_name, '') IS NOT NULL THEN
+    SELECT c.id INTO customer_id_value FROM public.customers c
+    WHERE c.deleted_at IS NULL
+      AND lower(regexp_replace(translate(COALESCE(c.name, ''), 'أإآةى', 'اااهى'), '\s+', '', 'g')) = normalized_customer_name
+      AND ((org_id IS NOT NULL AND c.organization_id = org_id) OR (c.organization_id IS NULL AND c.user_id = owner_id))
+    ORDER BY c.created_at ASC LIMIT 1;
+  END IF;
+  IF customer_id_value IS NULL AND NULLIF(customer_name_value, '') IS NOT NULL AND customer_name_value <> 'عميل نقدي' THEN
+    INSERT INTO public.customers (name, phone, address, customer_type, user_id, organization_id)
+    VALUES (customer_name_value, NULLIF(normalized_customer_phone, ''), p_payload ->> 'address', p_payload ->> 'customer_type', owner_id, org_id)
+    RETURNING id INTO customer_id_value;
+  END IF;
   IF treasury_id_value IS NOT NULL AND NOT EXISTS (
     SELECT 1 FROM public.treasuries t WHERE t.id = treasury_id_value
       AND ((org_id IS NOT NULL AND t.organization_id = org_id) OR (t.organization_id IS NULL AND t.user_id = owner_id))
@@ -135,7 +162,7 @@ BEGIN
     payment_type, remaining_debt, created_at, notes, warehouse_id, treasury_id,
     status, user_id, organization_id, deleted_at
   ) VALUES (
-    p_payload ->> 'invoice_number', NULLIF(p_payload ->> 'customer_id', '')::UUID,
+    p_payload ->> 'invoice_number', customer_id_value,
     p_payload ->> 'customer_name', p_payload ->> 'customer_phone', p_payload ->> 'customer_type',
     COALESCE((p_payload ->> 'subtotal_amount')::NUMERIC, 0), COALESCE((p_payload ->> 'discount_amount')::NUMERIC, 0),
     COALESCE(p_payload ->> 'discount_mode', 'amount'), COALESCE((p_payload ->> 'shipping_amount')::NUMERIC, 0), total_value,

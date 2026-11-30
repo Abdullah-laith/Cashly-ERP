@@ -1,13 +1,18 @@
 -- Sequential, tenant-scoped invoice numbers for Cashly.
-ALTER TABLE public.organizations
+-- The counter lives per tenant on organization_settings (one row per auth user).
+-- This deployment has no organizations row and no organization_id JWT claim, so the
+-- previous organizations.invoice_counter approach could never assign a number.
+ALTER TABLE public.organization_settings
   ADD COLUMN IF NOT EXISTS invoice_counter INTEGER NOT NULL DEFAULT 0;
 
--- Never lower a counter on reruns. Include deleted invoices and existing suffixes.
-UPDATE public.organizations o
-SET invoice_counter = GREATEST(COALESCE(o.invoice_counter, 0),
-  (SELECT COUNT(*)::INTEGER FROM public.invoices i WHERE i.organization_id = o.id),
-  COALESCE((SELECT MAX(substring(i.invoice_number FROM '^INV-([0-9]+)$')::INTEGER)
-    FROM public.invoices i WHERE i.organization_id = o.id), 0));
+-- Keep a legacy counter on organizations only when that table exists (inert here).
+DO $$
+BEGIN
+  IF to_regclass('public.organizations') IS NOT NULL THEN
+    ALTER TABLE public.organizations
+      ADD COLUMN IF NOT EXISTS invoice_counter INTEGER NOT NULL DEFAULT 0;
+  END IF;
+END $$;
 
 CREATE UNIQUE INDEX IF NOT EXISTS invoices_organization_invoice_number_idx
   ON public.invoices (organization_id, invoice_number);
@@ -73,12 +78,21 @@ BEGIN
     IF NOT FOUND OR COALESCE(stock_row.quantity, 0) < requested THEN RAISE EXCEPTION 'الكمية غير كافية للمنتج: %', product_row.name; END IF;
   END LOOP;
 
-  UPDATE public.organizations
+  -- Assign the next per-tenant sequential invoice number. Serialize number
+  -- generation per user so concurrent saves cannot reuse a number.
+  PERFORM pg_advisory_xact_lock(hashtext(owner_id::text)::bigint);
+  UPDATE public.organization_settings
   SET invoice_counter = COALESCE(invoice_counter, 0) + 1
-  WHERE id = org_id
+  WHERE user_id = owner_id
   RETURNING invoice_counter INTO next_invoice_number;
   IF next_invoice_number IS NULL THEN
-    RAISE EXCEPTION 'لم يتم العثور على مؤسسة الفاتورة';
+    -- Fallback only if the user's settings row is missing: continue after the
+    -- highest number this user already has instead of failing the sale.
+    SELECT COALESCE(MAX(substring(i.invoice_number FROM '^INV-0*([0-9]+)$')::INTEGER), 0) + 1
+    INTO next_invoice_number
+    FROM public.invoices i
+    WHERE i.user_id = owner_id
+      AND i.invoice_number ~ '^INV-[0-9]+$';
   END IF;
 
   INSERT INTO public.invoices (
