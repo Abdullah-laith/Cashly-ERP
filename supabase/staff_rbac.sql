@@ -111,8 +111,8 @@ CREATE POLICY staff_organizations_update ON public.organizations FOR UPDATE TO a
 ALTER TABLE public.user_profiles ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS staff_profiles_select ON public.user_profiles;
 DROP POLICY IF EXISTS staff_profiles_update_self ON public.user_profiles;
-CREATE POLICY staff_profiles_select ON public.user_profiles FOR SELECT TO authenticated USING (id = auth.uid() OR organization_id = public.get_my_org_id());
-CREATE POLICY staff_profiles_update_self ON public.user_profiles FOR UPDATE TO authenticated USING (id = auth.uid() OR (organization_id = public.get_my_org_id() AND public.has_staff_permission('manage_users'))) WITH CHECK (id = auth.uid() OR organization_id = public.get_my_org_id());
+CREATE POLICY staff_profiles_select ON public.user_profiles FOR SELECT TO authenticated USING (organization_id IS NOT NULL AND organization_id = public.get_my_org_id());
+CREATE POLICY staff_profiles_update_self ON public.user_profiles FOR UPDATE TO authenticated USING (organization_id = public.get_my_org_id() AND (id = auth.uid() OR public.has_staff_permission('manage_users'))) WITH CHECK (organization_id = public.get_my_org_id() AND (id = auth.uid() OR public.has_staff_permission('manage_users')));
 
 ALTER TABLE public.organization_settings ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS staff_settings_select ON public.organization_settings;

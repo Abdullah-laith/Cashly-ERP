@@ -21,6 +21,7 @@ export async function getStaffRequestContext(request: NextRequest, permission: P
     const { data: owned } = await admin.from('organizations').select('id').eq('owner_id', user.id).maybeSingle();
     organizationId = owned?.id || null;
   }
+  if (!organizationId) return { error: NextResponse.json({ error: 'لم يتم العثور على مؤسسة الحساب الحالي' }, { status: 403 }) };
   return { user, actor, organizationId, admin };
 }
 

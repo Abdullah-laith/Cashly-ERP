@@ -9,7 +9,8 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => ({}));
   const { full_name, email, password, role = 'cashier', permissions } = body as { full_name?: string; email?: string; password?: string; role?: string; permissions?: Record<string, boolean> };
   if (!full_name?.trim() || !email?.trim() || !password || password.length < 8) return NextResponse.json({ error: 'الاسم والبريد وكلمة المرور (8 أحرف على الأقل) مطلوبة' }, { status: 422 });
-  if (!ROLE_PRESETS[role]) return NextResponse.json({ error: 'الدور الوظيفي غير صالح' }, { status: 422 });
+  if (!context.organizationId) return NextResponse.json({ error: 'لم يتم العثور على مؤسسة الحساب الحالي' }, { status: 403 });
+  if (role === 'owner' || !ROLE_PRESETS[role]) return NextResponse.json({ error: 'الدور الوظيفي غير صالح' }, { status: 422 });
   const safePermissions = Object.fromEntries(PERMISSIONS.map((key) => [key, Boolean(permissions?.[key] ?? ROLE_PRESETS[role][key]) ]));
   const { data: created, error: authError } = await context.admin.auth.admin.createUser({ email: email.trim().toLowerCase(), password, email_confirm: true, user_metadata: { full_name: full_name.trim() } });
   if (authError || !created.user) return NextResponse.json({ error: authError?.message?.toLowerCase().includes('already') ? 'هذا البريد مستخدم مسبقاً' : (authError?.message || 'تعذر إنشاء الحساب') }, { status: 400 });

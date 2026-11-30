@@ -20,7 +20,7 @@ export async function PATCH(request: NextRequest) {
   if (is_active !== undefined) patch.is_active = is_active;
   if (permissions !== undefined) patch.permissions = Object.fromEntries(PERMISSIONS.map((key) => [key, Boolean(permissions[key]) ]));
   if (role !== undefined && permissions === undefined) patch.permissions = ROLE_PRESETS[nextRole];
-  const { data: profile, error } = await context.admin.from('user_profiles').update(patch).eq('id', id).select('*').single();
+  const { data: profile, error } = await context.admin.from('user_profiles').update(patch).eq('id', id).eq('organization_id', context.organizationId).select('*').single();
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
   if (password) { if (password.length < 8) return NextResponse.json({ error: 'كلمة المرور يجب أن تحتوي على 8 أحرف على الأقل' }, { status: 422 }); const { error: passwordError } = await context.admin.auth.admin.updateUserById(id, { password }); if (passwordError) return NextResponse.json({ error: passwordError.message }, { status: 400 }); }
   return NextResponse.json({ profile });
