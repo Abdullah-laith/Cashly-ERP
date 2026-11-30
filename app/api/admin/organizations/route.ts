@@ -36,7 +36,7 @@ export async function PATCH(request: NextRequest) {
   const auth = await requireSuperAdmin(request);
   if ('error' in auth) return auth.error;
   try {
-    const body = await request.json() as { orgId?: string; action?: string; days?: number; mode?: 'add' | 'exact'; notes?: string; password?: string };
+    const body = await request.json() as { orgId?: string; action?: string; days?: number; mode?: 'add' | 'exact'; notes?: string; password?: string; newEmail?: string };
     const { orgId, action, days, mode = 'add', notes } = body;
     if (!orgId || !action) return NextResponse.json({ error: 'orgId و action مطلوبان' }, { status: 422 });
     const { admin } = auth;
@@ -52,6 +52,18 @@ export async function PATCH(request: NextRequest) {
       const { error: passwordError } = await admin.auth.admin.updateUserById(org.owner_id, { password });
       if (passwordError) throw passwordError;
       return NextResponse.json({ organization: org, passwordReset: true });
+    }
+    if (action === 'update_email') {
+      const cleanEmail = typeof body.newEmail === 'string' ? body.newEmail.trim().toLowerCase() : '';
+      if (!/^[^\s@]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(cleanEmail) || cleanEmail.split('.').at(-1)!.length < 2) return NextResponse.json({ error: 'أدخل بريداً إلكترونياً صحيحاً' }, { status: 422 });
+      const { error: emailError } = await admin.auth.admin.updateUserById(org.owner_id, { email: cleanEmail, email_confirm: true });
+      if (emailError) {
+        const message = emailError.message.toLowerCase().includes('already') || emailError.message.toLowerCase().includes('exist') ? 'البريد الإلكتروني مستخدم بالفعل لحساب آخر' : `تعذر تحديث البريد الإلكتروني: ${emailError.message}`;
+        return NextResponse.json({ error: message }, { status: emailError.message.toLowerCase().includes('already') || emailError.message.toLowerCase().includes('exist') ? 409 : 400 });
+      }
+      const { error: profileEmailError } = await admin.from('user_profiles').update({ email: cleanEmail }).eq('id', org.owner_id);
+      if (profileEmailError && !/column .*email|schema cache/i.test(profileEmailError.message)) throw profileEmailError;
+      return NextResponse.json({ organization: { ...org, owner_email: cleanEmail }, owner_email: cleanEmail, profileSyncError: profileEmailError?.message || null });
     }
     if (action === 'lifetime') { org.subscription_status = 'lifetime'; org.subscription_ends_at = null; org.plan_name = 'اشتراك دائمي'; }
     else if (action === 'suspend') org.subscription_status = 'suspended';
