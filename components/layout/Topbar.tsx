@@ -1,7 +1,7 @@
 'use client';
 
 import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
-import { AlertTriangle, Bell, CreditCard, Copy, LogOut, Menu, Settings, ShieldCheck, User, UserRound } from 'lucide-react';
+import { AlertTriangle, Bell, ChevronDown, CreditCard, Copy, LogOut, Menu, Settings, ShieldCheck, User, UserRound } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
@@ -60,11 +60,12 @@ export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
     <header className="topbar sticky top-0 z-40 flex items-center px-6">
       <div className="flex w-full items-center justify-between gap-4">
         <div className="relative order-2" ref={accountBox}>
-          <button type="button" aria-expanded={accountOpen} aria-haspopup="menu" onClick={() => setAccountOpen((value) => !value)} className="flex items-center gap-3 rounded-2xl px-2 py-1.5 text-right transition hover:bg-orange-50">
+          <button type="button" aria-expanded={accountOpen} aria-haspopup="menu" onClick={() => setAccountOpen((value) => !value)} className={`flex cursor-pointer items-center gap-2.5 rounded-xl border bg-white px-2.5 py-1.5 text-right shadow-xs transition-all hover:border-orange-300 hover:bg-orange-50/40 ${accountOpen ? 'border-orange-400 ring-2 ring-orange-100' : 'border-slate-200'}`}>
             <div className="avatar-glass flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-orange-100 to-amber-50 text-orange-700"><User className="h-5 w-5" /></div>
             <span className="hidden min-w-0 sm:block"><span className="block max-w-44 truncate text-sm font-bold text-slate-900">{displayName}</span><span className="block text-xs text-slate-500">{roleLabel}</span></span>
+            <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${accountOpen ? 'rotate-180' : ''}`} />
           </button>
-          {accountOpen && <div role="menu" className="glass-popover absolute right-0 top-full z-50 mt-2 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-2xl bg-white text-slate-900">
+          {accountOpen && <div role="menu" className="glass-popover absolute left-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl bg-white text-slate-900">
             <div className="border-b border-slate-100 bg-gradient-to-l from-orange-50 to-white p-4">
               <div className="flex items-start gap-3"><div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-orange-100 text-orange-700"><UserRound className="h-5 w-5" /></div><div className="min-w-0"><p className="truncate font-black">{displayName}</p><p className="flex items-center gap-1 truncate text-xs text-slate-500">{user?.email || '—'}{user?.email && <button type="button" title="نسخ البريد" onClick={() => void copyEmail()} className="text-orange-600"><Copy className="h-3 w-3" /></button>}</p><div className="mt-2 flex flex-wrap gap-1.5"><span className="rounded-full bg-orange-100 px-2 py-1 text-[11px] font-bold text-orange-800">{roleLabel}</span><span className="rounded-full bg-emerald-100 px-2 py-1 text-[11px] font-bold text-emerald-800">{subscriptionLabel}</span></div></div></div>
             </div>
