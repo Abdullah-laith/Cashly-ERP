@@ -84,7 +84,7 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
   };
 
   return (
-    <nav className="sidebar-glass flex h-screen w-64 flex-col overflow-y-auto p-4">
+    <nav className="sidebar-glass flex w-64 flex-col p-4">
       <div className="brand-lockup mb-5 gap-2.5 px-4">
         {organization.logo_url ? <img src={organization.logo_url} alt="شعار المشروع" className="h-9 w-9 rounded-xl object-cover" /> : <span className="brand-mark flex h-9 w-9 items-center justify-center rounded-xl border border-orange-200 bg-orange-50 font-bold text-orange-700 shadow-sm">C</span>}
         <span className="min-w-0 text-xl font-bold text-slate-900"><span className="block truncate">{organization.business_name || 'Cashly'}</span><em className="block text-xs">ERP</em></span>

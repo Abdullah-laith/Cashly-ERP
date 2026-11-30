@@ -15,19 +15,9 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [showRecovery, setShowRecovery] = useState(false);
-  const [resending, setResending] = useState(false);
 
   const updateEmail = (value: string) => { setEmail(value); setMessage(null); };
   const updatePassword = (value: string) => { setPassword(value); setMessage(null); };
-
-  const sendRecovery = async () => {
-    if (!email.trim()) { setMessage({ type: 'error', text: 'اكتب بريدك الإلكتروني أولاً.' }); return; }
-    setResending(true);
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/auth/callback?next=/reset-password` });
-    setMessage(error ? { type: 'error', text: 'تعذر إرسال رابط إعادة التعيين.' } : { type: 'success', text: 'إذا كان البريد مسجلاً، سيصلك رابط إعادة تعيين كلمة المرور.' });
-    setResending(false);
-  };
 
   const handleLogin = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -63,10 +53,9 @@ export default function LoginPage() {
             <div className="mb-8"><div className="mb-5 flex items-center gap-3"><span className="grid h-12 w-12 place-items-center rounded-2xl bg-gradient-to-br from-orange-500 to-amber-500 text-xl font-black text-white shadow-lg shadow-orange-500/25">C</span><div><p className="text-lg font-black text-slate-900">Cashly</p><p className="text-xs text-slate-600">مساحتك التجارية الذكية</p></div></div><h1 className="text-3xl font-black text-slate-900">مرحباً بعودتك</h1><p className="mt-2 text-sm text-slate-600">سجّل دخولك واستكمل إدارة تجارتك.</p></div>
             <form onSubmit={handleLogin} className="space-y-5">
               <Field label="البريد الإلكتروني" icon={<Mail />} type="email" value={email} onChange={updateEmail} placeholder="name@example.com" />
-              <div className="space-y-2"><div className="flex items-center justify-between"><label className="text-sm font-bold text-slate-700">كلمة المرور</label><button type="button" onClick={() => { soundEngine.playTap(); setShowRecovery(!showRecovery); }} className="text-xs font-bold text-orange-600 hover:underline">نسيت كلمة المرور؟</button></div><div className="relative"><Lock className="absolute right-3 top-3 h-5 w-5 text-slate-400" /><input type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => updatePassword(e.target.value)} className="auth-field h-12 w-full rounded-2xl border px-11 text-sm outline-none" required /><button type="button" onClick={() => { soundEngine.playTap(); setShowPassword(!showPassword); }} aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'} className="absolute left-3 top-3 text-slate-400 hover:text-orange-600">{showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}</button></div></div>
+              <div className="space-y-2"><div className="flex items-center justify-between"><label className="text-sm font-bold text-slate-700">كلمة المرور</label><Link href="/forgot-password" onClick={() => soundEngine.playTap()} className="text-xs font-bold text-orange-600 hover:underline">نسيت كلمة المرور؟</Link></div><div className="relative"><Lock className="absolute right-3 top-3 h-5 w-5 text-slate-400" /><input type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => updatePassword(e.target.value)} className="auth-field h-12 w-full rounded-2xl border px-11 text-sm outline-none" required /><button type="button" onClick={() => { soundEngine.playTap(); setShowPassword(!showPassword); }} aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'} className="absolute left-3 top-3 text-slate-400 hover:text-orange-600">{showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}</button></div></div>
               {(message || loginError) && <div className={`rounded-2xl border p-3 text-sm ${message?.type === 'error' || loginError ? 'border-red-200 bg-red-50 font-medium text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700'}`}>{message?.text || (loginError === 'invalid_link' ? 'الرابط غير صالح أو انتهت صلاحيته. اطلب رسالة جديدة.' : '')}</div>}
-              {showRecovery && <div className="rounded-2xl border border-orange-100 bg-orange-50 p-3 text-sm text-slate-600"><p className="mb-2">سنرسل رابطاً آمناً لإعادة تعيين كلمة المرور إلى هذا البريد.</p><button type="button" onClick={sendRecovery} disabled={resending} className="flex items-center gap-2 font-bold text-orange-700 hover:underline"><KeyRound className="h-4 w-4" /> إرسال رابط الاستعادة</button></div>}
-              <button type="submit" disabled={loading || resending} className="auth-shimmer h-13 flex w-full items-center justify-center rounded-2xl bg-gradient-to-l from-orange-500 to-amber-500 text-base font-black text-white shadow-lg shadow-orange-500/25 transition-all hover:from-orange-600 hover:to-amber-600 active:scale-[.98]">{loading ? <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/30 border-t-white" /> : 'دخول النظام'}</button>
+              <button type="submit" disabled={loading} className="auth-shimmer h-13 flex w-full items-center justify-center rounded-2xl bg-gradient-to-l from-orange-500 to-amber-500 text-base font-black text-white shadow-lg shadow-orange-500/25 transition-all hover:from-orange-600 hover:to-amber-600 active:scale-[.98]">{loading ? <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/30 border-t-white" /> : 'دخول النظام'}</button>
             </form>
             <a href={getWhatsAppUrl('مرحباً، أحتاج مساعدة بخصوص تسجيل الدخول أو الاشتراك في نظام Cashly.')} target="_blank" rel="noopener noreferrer" className="mt-6 flex items-center justify-center gap-2 rounded-2xl border border-green-200 bg-green-50 px-4 py-3 text-sm font-bold text-green-700 hover:bg-green-100"><span className="text-lg text-green-500">◉</span><span><span className="block">تواصل معنا عبر واتساب</span><small className="font-normal text-green-600">هل تحتاج مساعدة أو ترغب بتفعيل حساب؟</small></span></a>
             <p className="mt-7 text-center text-sm text-slate-600">ليس لديك حساب؟ <Link href="/signup" className="font-black text-orange-600 hover:underline">أنشئ حساباً مجاناً</Link></p>
