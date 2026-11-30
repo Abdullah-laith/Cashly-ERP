@@ -55,8 +55,12 @@ export async function PATCH(request: NextRequest) {
     if (notes !== undefined) org.admin_notes = notes;
     const { data: updated, error } = await admin.from('organizations').update({ subscription_status: org.subscription_status, trial_ends_at: org.trial_ends_at, subscription_ends_at: org.subscription_ends_at, plan_name: org.plan_name, admin_notes: org.admin_notes }).eq('id', orgId).select('*').single();
     if (error) throw error;
-    await admin.from('organization_settings').update({ organization_id: orgId, subscription_status: updated.subscription_status, trial_ends_at: updated.trial_ends_at, subscription_ends_at: updated.subscription_ends_at, plan_name: updated.plan_name, admin_notes: updated.admin_notes }).eq('user_id', updated.owner_id);
-    return NextResponse.json({ organization: updated });
+    let settingsSyncError: string | null = null;
+    if (updated.owner_id) {
+      const { error: settingsError } = await admin.from('organization_settings').update({ organization_id: orgId, subscription_status: updated.subscription_status, trial_ends_at: updated.trial_ends_at, subscription_ends_at: updated.subscription_ends_at, plan_name: updated.plan_name, admin_notes: updated.admin_notes }).eq('user_id', updated.owner_id);
+      if (settingsError) settingsSyncError = settingsError.message;
+    }
+    return NextResponse.json({ organization: updated, settingsSyncError });
   } catch (error) { return adminError(error); }
 }
 
