@@ -44,14 +44,14 @@ export default function DebtsPage() {
   };
 
   return (
-    <div className="p-8 space-y-6 bg-[#F3F5F9] min-h-screen text-slate-900">
-      <h1 className="text-3xl font-bold">إدارة الديون والزبائن</h1>
-      <Card className="bg-white border-slate-200/80">
+    <div className="min-h-screen space-y-6 bg-[#0B1120] p-8 text-slate-100">
+      <h1 className="text-3xl font-bold text-slate-100">إدارة الديون والزبائن</h1>
+      <Card className="border-[#263752] bg-[#111C2E]">
         <CardHeader><CardTitle>قائمة الزبائن المدينين</CardTitle></CardHeader>
         <CardContent>
           <Table>
             <TableHeader>
-              <TableRow className="border-slate-200/80">
+              <TableRow className="border-[#263752]/80">
                 <TableHead>الزبون</TableHead>
                 <TableHead>الهاتف</TableHead>
                 <TableHead>المبلغ المتبقي</TableHead>
@@ -60,7 +60,7 @@ export default function DebtsPage() {
             </TableHeader>
             <TableBody>
               {debts.map(d => (
-                <TableRow key={d.id} className="border-slate-200/80">
+                <TableRow key={d.id} className="border-[#263752]/80">
                   <TableCell>{d.customer_name}</TableCell>
                   <TableCell>{d.customer_phone}</TableCell>
                   <TableCell className="text-[#FF6B5B] font-bold">{d.remaining_debt.toLocaleString('en-US')} {currencySymbol()}</TableCell>

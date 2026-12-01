@@ -8,7 +8,7 @@ function Input({ className, type, ...props }: React.ComponentProps<"input">) {
       type={type}
       data-slot="input"
       className={cn(
-        "h-10 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 py-1 text-base text-slate-900 transition-all duration-200 outline-none file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-slate-500 focus-visible:border-orange-500 focus-visible:ring-2 focus-visible:ring-orange-500/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-slate-100 disabled:opacity-50 aria-invalid:border-rose-600 aria-invalid:ring-2 aria-invalid:ring-rose-600/20 md:text-sm dark:border-[#263752] dark:bg-[#18263D] dark:text-[#F8FAFC] dark:placeholder:text-[#94A3B8] dark:disabled:bg-[#111C2E]",
+        "h-10 w-full min-w-0 rounded-xl border border-slate-300 bg-[#111C2E] px-3 py-1 text-base text-slate-100 transition-all duration-200 outline-none file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-slate-500 focus-visible:border-orange-500 focus-visible:ring-2 focus-visible:ring-orange-500/20 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-[#18263D] disabled:opacity-50 aria-invalid:border-rose-600 aria-invalid:ring-2 aria-invalid:ring-rose-600/20 md:text-sm dark:border-[#263752] dark:bg-[#18263D] dark:text-[#F8FAFC] dark:placeholder:text-[#94A3B8] dark:disabled:bg-[#111C2E]",
         className
       )}
       {...props}

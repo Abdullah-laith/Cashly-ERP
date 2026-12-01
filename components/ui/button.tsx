@@ -3,7 +3,7 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white bg-clip-padding text-sm font-semibold text-slate-800 whitespace-nowrap transition-all duration-200 outline-none select-none focus-visible:border-orange-500 focus-visible:ring-2 focus-visible:ring-orange-500/20 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-rose-600 aria-invalid:ring-2 aria-invalid:ring-rose-600/20 dark:border-[#263752] dark:bg-[#18263D] dark:text-[#F8FAFC] dark:hover:bg-orange-500/15 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-xl border border-[#263752] bg-[#111C2E] bg-clip-padding text-sm font-semibold text-slate-100 whitespace-nowrap transition-all duration-200 outline-none select-none focus-visible:border-orange-500 focus-visible:ring-2 focus-visible:ring-orange-500/20 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-rose-600 aria-invalid:ring-2 aria-invalid:ring-rose-600/20 dark:border-[#263752] dark:bg-[#18263D] dark:text-[#F8FAFC] dark:hover:bg-orange-500/15 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {

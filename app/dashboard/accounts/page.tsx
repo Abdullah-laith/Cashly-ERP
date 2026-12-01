@@ -72,21 +72,21 @@ export default function AccountsPage() {
   };
 
   return (
-    <div className="p-8 space-y-6 bg-[#F3F5F9] min-h-screen text-slate-900">
-      <div className="flex bg-white p-1 rounded-xl border border-slate-200/80 w-fit">
+    <div className="p-8 space-y-6 bg-[#0B1120] min-h-screen text-slate-100">
+      <div className="flex bg-[#111C2E] p-1 rounded-xl border border-[#263752]/80 w-fit">
         <button className={`px-6 py-2 rounded-lg transition-all ${activeTab === 'debts' ? 'bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-md' : 'text-slate-500'}`} onClick={() => setActiveTab('debts')}>سجل الديون</button>
         <button className={`px-6 py-2 rounded-lg transition-all ${activeTab === 'expenses' ? 'bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-md' : 'text-slate-500'}`} onClick={() => setActiveTab('expenses')}>المصاريف التشغيلية</button>
       </div>
 
       {activeTab === 'debts' ? (
         <div className="space-y-6">
-          <Card className="bg-white border-slate-200/80 w-fit"><CardHeader className="pb-2"><CardTitle className="text-sm text-slate-500">إجمالي الديون لنا</CardTitle></CardHeader><CardContent><p className="text-2xl font-bold text-[#FF6B5B]">{debts.reduce((s,d) => s + d.remaining_debt, 0).toLocaleString('en-US')} {currencySymbol()}</p></CardContent></Card>
-          <Input className="bg-white border-slate-200/80 max-w-sm" placeholder="بحث بالاسم أو الهاتف..." onChange={e => setSearchTerm(e.target.value)} />
-          <Table className="bg-white border border-slate-200/80 rounded-xl">
-            <TableHeader><TableRow className="border-slate-200/80 hover:bg-transparent"><TableHead>الزبون</TableHead><TableHead>المتبقي</TableHead><TableHead className="text-center">إجراءات</TableHead></TableRow></TableHeader>
+          <Card className="w-full max-w-xl border-[#263752]/80 bg-[#111C2E]"><CardHeader className="pb-2"><CardTitle className="text-sm text-slate-300">إجمالي الديون لنا</CardTitle></CardHeader><CardContent><p className="text-2xl font-bold text-[#FF6B5B]">{debts.reduce((s,d) => s + d.remaining_debt, 0).toLocaleString('en-US')} {currencySymbol()}</p></CardContent></Card>
+          <Input className="bg-[#111C2E] border-[#263752]/80 max-w-sm" placeholder="بحث بالاسم أو الهاتف..." onChange={e => setSearchTerm(e.target.value)} />
+          <Table className="bg-[#111C2E] border border-[#263752]/80 rounded-xl">
+            <TableHeader><TableRow className="border-[#263752]/80 hover:bg-transparent"><TableHead>الزبون</TableHead><TableHead>المتبقي</TableHead><TableHead className="text-center">إجراءات</TableHead></TableRow></TableHeader>
             <TableBody>
               {debts.filter(d => d.customer_name.includes(searchTerm)).map(d => (
-                <TableRow key={d.id} className="border-slate-200/80 hover:bg-slate-50">
+                <TableRow key={d.id} className="border-[#263752]/80 hover:bg-[#18263D]">
                   <TableCell>{d.customer_name}<br/><span className="text-xs text-slate-500">{d.customer_phone}</span></TableCell>
                   <TableCell className="font-bold text-[#FF6B5B]">{d.remaining_debt.toLocaleString('en-US')} {currencySymbol()}</TableCell>
                   <TableCell className="flex justify-center gap-2">
@@ -100,8 +100,8 @@ export default function AccountsPage() {
         </div>
       ) : (
         <div className="space-y-6">
-          <Card className="bg-white border-slate-200/80 w-fit"><CardHeader className="pb-2"><CardTitle className="text-sm text-slate-500">إجمالي المصاريف</CardTitle></CardHeader><CardContent><p className="text-2xl font-bold text-[#EF4444]">{expenses.reduce((s,e) => s + Number(e.amount), 0).toLocaleString('en-US')} {currencySymbol()}</p></CardContent></Card>
-          <Card className="bg-white border-slate-200/80 p-6 space-y-4">
+          <Card className="bg-[#111C2E] border-[#263752]/80 w-fit"><CardHeader className="pb-2"><CardTitle className="text-sm text-slate-500">إجمالي المصاريف</CardTitle></CardHeader><CardContent><p className="text-2xl font-bold text-[#EF4444]">{expenses.reduce((s,e) => s + Number(e.amount), 0).toLocaleString('en-US')} {currencySymbol()}</p></CardContent></Card>
+          <Card className="bg-[#111C2E] border-[#263752]/80 p-6 space-y-4">
             <div className="flex gap-2">
               <Input placeholder="عنوان المصروف" value={newExpense.title} onChange={e => setNewExpense({...newExpense, title: e.target.value})} />
               <CurrencyInput placeholder={"المبلغ (د.ع)".replaceAll('د.ع', currencySymbol())} value={newExpense.amount ? String(newExpense.amount) : ''} onValueChange={value => setNewExpense({...newExpense, amount: Number(value) || 0})} />
@@ -109,11 +109,11 @@ export default function AccountsPage() {
               <Button onClick={addExpense} className="bg-blue-600"><Plus className="w-4 h-4 mr-2"/> تسجيل</Button>
             </div>
           </Card>
-          <Table className="bg-white border border-slate-200/80 rounded-xl">
-            <TableHeader><TableRow className="border-slate-200/80"><TableHead>العنوان</TableHead><TableHead>التاريخ</TableHead><TableHead>المبلغ</TableHead><TableHead>إجراءات</TableHead></TableRow></TableHeader>
+          <Table className="bg-[#111C2E] border border-[#263752]/80 rounded-xl">
+            <TableHeader><TableRow className="border-[#263752]/80"><TableHead>العنوان</TableHead><TableHead>التاريخ</TableHead><TableHead>المبلغ</TableHead><TableHead>إجراءات</TableHead></TableRow></TableHeader>
             <TableBody>
               {expenses.map(e => (
-                <TableRow key={e.id} className="border-slate-200/80">
+                <TableRow key={e.id} className="border-[#263752]/80">
                   <TableCell>{e.title}</TableCell>
                   <TableCell>{new Date(e.created_at).toLocaleDateString('ar-IQ')}</TableCell>
                   <TableCell className="font-bold">{Number(e.amount).toLocaleString('en-US')} {currencySymbol()}</TableCell>

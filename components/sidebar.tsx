@@ -80,7 +80,7 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
     <nav className="sidebar-glass flex w-64 flex-col p-4">
       <div className="brand-lockup mb-5 gap-2.5 px-4">
         {organization.logo_url ? <img src={organization.logo_url} alt="شعار المشروع" className="h-9 w-9 rounded-xl object-cover" /> : <span className="brand-mark flex h-9 w-9 items-center justify-center rounded-xl border border-orange-200 bg-orange-50 font-bold text-orange-700 shadow-sm">C</span>}
-        <span className="min-w-0 text-xl font-bold text-slate-900"><span className="block truncate">{organization.business_name || 'Cashly'}</span><em className="block text-xs">ERP</em></span>
+        <span className="min-w-0 text-xl font-bold text-slate-100"><span className="block truncate">{organization.business_name || 'Cashly'}</span><em className="block text-xs">ERP</em></span>
         {onNavigate && <button type="button" aria-label="إغلاق القائمة" onClick={onNavigate} className="icon-button mobile-sidebar-close mr-auto"><X className="h-4 w-4" /></button>}
       </div>
       <div className="sidebar-nav-list flex flex-col gap-1.5">

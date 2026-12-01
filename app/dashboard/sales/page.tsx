@@ -272,16 +272,16 @@ export default function SalesHistoryPage() {
 
 
   return (
-    <div className="p-8 space-y-6 bg-transparent min-h-screen text-slate-900">
+    <div className="p-8 space-y-6 bg-transparent min-h-screen text-slate-100">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <h1 className="text-2xl font-bold text-slate-900">سجل المبيعات</h1>
+        <h1 className="text-2xl font-bold text-slate-100">سجل المبيعات</h1>
         <div className="flex flex-wrap items-center gap-2"><Button variant="outline" onClick={exportSales} className="border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"><Download className="w-4 h-4" /> تصدير Excel</Button><Button variant="outline" onClick={exportToPDF}><FileText className="w-4 h-4" /> تحميل PDF</Button></div>
         <div className="relative w-64">
 
           <Search className="absolute right-3 top-3 w-4 h-4 text-slate-500" />
           <Input
             placeholder="بحث برقم الفاتورة أو العميل أو الهاتف..."
-            className="pl-4 pr-10 bg-white border-slate-200/80"
+            className="pl-4 pr-10 bg-[#111C2E] border-[#263752]/80"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
@@ -289,7 +289,7 @@ export default function SalesHistoryPage() {
       </div>
       <PeriodNavigator value={periodSelection} onChange={setPeriodSelection} />
 
-      <Card className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-xl">
+      <Card className="bg-[#111C2E] border border-[#263752]/80 rounded-2xl overflow-hidden shadow-xl">
         <CardContent className="p-0">
           {loading ? (
             <TableSkeleton />
@@ -298,7 +298,7 @@ export default function SalesHistoryPage() {
           ) : (
             <div className="overflow-x-auto"><Table className="min-w-[760px] table-fixed w-full">
               <TableHeader>
-                <TableRow className="border-slate-200/80 hover:bg-transparent">
+                <TableRow className="border-[#263752]/80 hover:bg-transparent">
                   <TableHead className="text-right px-4 py-3.5 text-slate-500">التاريخ والوقت</TableHead>
                   <TableHead className="text-right px-4 py-3.5 text-slate-500">رقم الفاتورة</TableHead>
                   <TableHead className="text-right px-4 py-3.5 text-slate-500">العميل</TableHead>
@@ -312,7 +312,7 @@ export default function SalesHistoryPage() {
               </TableHeader>
               <TableBody>
                 {paginatedInvoices.map((inv) => (
-                  <TableRow key={inv.id} className={`border-slate-200/80 ${inv.status === 'returned' ? 'border-r-4 border-rose-500 bg-rose-50/60 hover:bg-rose-50' : 'hover:bg-slate-50'}`}>
+                  <TableRow key={inv.id} className={`border-[#263752]/80 ${inv.status === 'returned' ? 'border-r-4 border-rose-500 bg-rose-50/60 hover:bg-rose-50' : 'hover:bg-[#18263D]'}`}>
                     <TableCell className="text-right px-4 py-3.5 text-sm"><span className="block">{formatBaghdadDateTime(inv.created_at).date}</span><span className="mt-1 block text-xs text-slate-500">{formatBaghdadDateTime(inv.created_at).time}</span></TableCell>
                     <TableCell className="text-right px-4 py-3.5 font-bold text-orange-700">{inv.invoice_number || inv.id.slice(0, 8)}</TableCell>
                     <TableCell className="text-right px-4 py-3.5 font-medium">{inv.customer_name || 'عميل نقدي'}<span className="mt-1 block text-xs text-slate-500">{inv.customer_phone || 'بدون هاتف'}</span></TableCell>
@@ -333,27 +333,27 @@ export default function SalesHistoryPage() {
               </TableBody>
             </Table></div>
           )}
-          {filteredInvoices.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-sm text-slate-500"><span>عرض {Math.min(page * pageSize, filteredInvoices.length)} من أصل {filteredInvoices.length}</span><div className="flex items-center gap-2"><Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(current => current - 1)}>السابق</Button><span>صفحة {page} من {pageCount}</span><Button variant="outline" size="sm" disabled={page >= pageCount} onClick={() => setPage(current => current + 1)}>التالي</Button></div></div>}
+          {filteredInvoices.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#263752] px-4 py-3 text-sm text-slate-500"><span>عرض {Math.min(page * pageSize, filteredInvoices.length)} من أصل {filteredInvoices.length}</span><div className="flex items-center gap-2"><Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(current => current - 1)}>السابق</Button><span>صفحة {page} من {pageCount}</span><Button variant="outline" size="sm" disabled={page >= pageCount} onClick={() => setPage(current => current + 1)}>التالي</Button></div></div>}
         </CardContent>
       </Card>
 
-      {editingInvoice && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4 backdrop-blur-sm"><Card className="max-h-[90vh] w-full max-w-3xl overflow-y-auto bg-white p-6" dir="rtl"><div className="flex items-center justify-between"><h3 className="text-lg font-bold">تعديل الفاتورة {editingInvoice.invoice_number || ''}</h3><Button variant="ghost" onClick={() => setEditingInvoice(null)}>إلغاء</Button></div><div className="mt-4 grid gap-3 md:grid-cols-2"><Input value={editForm.customer_name} onChange={e => setEditForm({ ...editForm, customer_name: e.target.value })} placeholder="اسم الزبون" /><Input value={editForm.customer_phone} onChange={e => setEditForm({ ...editForm, customer_phone: e.target.value })} placeholder="رقم الهاتف" /><select className="h-9 rounded-xl border border-slate-200 px-3" value={editForm.customer_type} onChange={e => setEditForm({ ...editForm, customer_type: e.target.value })}><option value="in_store">زيارة للمحل</option><option value="online">أونلاين</option></select><select className="h-9 rounded-xl border border-slate-200 px-3" value={editForm.payment_type} onChange={e => setEditForm({ ...editForm, payment_type: e.target.value })}><option value="cash">نقدي</option><option value="credit">آجل</option></select></div><div className="mt-5 space-y-2"><p className="font-semibold">الأصناف</p>{editItems.map((item, index) => <div key={`${item.productId}-${index}`} className="flex items-center gap-2 rounded-xl bg-slate-50 p-2"><span className="min-w-0 flex-1 truncate">{item.name}</span><Button type="button" variant="outline" size="icon" onClick={() => setEditItems(items => items.map((current, i) => i === index ? { ...current, quantity: current.quantity - 1 } : current).filter(current => current.quantity > 0))}><Minus className="h-4 w-4" /></Button><span className="w-10 text-center">{item.quantity}</span><Button type="button" variant="outline" size="icon" onClick={() => setEditItems(items => items.map((current, i) => i === index ? { ...current, quantity: current.quantity + 1 } : current))}><Plus className="h-4 w-4" /></Button><span className="w-28 text-left">{(item.quantity * Number(item.price || 0)).toLocaleString('en-US')} {currencySymbol()}</span></div>)}</div><div className="mt-5 grid gap-3 md:grid-cols-3"><CurrencyInput value={editForm.subtotal_amount} onValueChange={value => setEditForm({ ...editForm, subtotal_amount: value })} placeholder="المجموع الفرعي" /><CurrencyInput value={editForm.discount_amount} onValueChange={value => setEditForm({ ...editForm, discount_amount: value })} placeholder="الخصم" /><select className="h-9 rounded-xl border border-slate-200 px-3" value={editForm.discount_mode} onChange={e => setEditForm({ ...editForm, discount_mode: e.target.value })}><option value="amount">الخصم بالدينار</option><option value="percent">الخصم بالنسبة</option></select><CurrencyInput value={editForm.shipping_amount} onValueChange={value => setEditForm({ ...editForm, shipping_amount: value })} placeholder="أجور التوصيل" /></div><textarea className="mt-3 w-full rounded-xl border border-slate-200 p-3" value={editForm.notes} onChange={e => setEditForm({ ...editForm, notes: e.target.value })} placeholder="ملاحظات" /><div className="mt-5 flex justify-end"><Button disabled={savingEdit} onClick={() => void saveEdit()} className="bg-orange-500 text-white hover:bg-orange-600">{savingEdit ? 'جارٍ الحفظ...' : 'حفظ التعديل'}</Button></div></Card></div>}
+      {editingInvoice && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4 backdrop-blur-sm"><Card className="max-h-[90vh] w-full max-w-3xl overflow-y-auto bg-[#111C2E] p-6" dir="rtl"><div className="flex items-center justify-between"><h3 className="text-lg font-bold">تعديل الفاتورة {editingInvoice.invoice_number || ''}</h3><Button variant="ghost" onClick={() => setEditingInvoice(null)}>إلغاء</Button></div><div className="mt-4 grid gap-3 md:grid-cols-2"><Input value={editForm.customer_name} onChange={e => setEditForm({ ...editForm, customer_name: e.target.value })} placeholder="اسم الزبون" /><Input value={editForm.customer_phone} onChange={e => setEditForm({ ...editForm, customer_phone: e.target.value })} placeholder="رقم الهاتف" /><select className="h-9 rounded-xl border border-[#263752] px-3" value={editForm.customer_type} onChange={e => setEditForm({ ...editForm, customer_type: e.target.value })}><option value="in_store">زيارة للمحل</option><option value="online">أونلاين</option></select><select className="h-9 rounded-xl border border-[#263752] px-3" value={editForm.payment_type} onChange={e => setEditForm({ ...editForm, payment_type: e.target.value })}><option value="cash">نقدي</option><option value="credit">آجل</option></select></div><div className="mt-5 space-y-2"><p className="font-semibold">الأصناف</p>{editItems.map((item, index) => <div key={`${item.productId}-${index}`} className="flex items-center gap-2 rounded-xl bg-[#18263D] p-2"><span className="min-w-0 flex-1 truncate">{item.name}</span><Button type="button" variant="outline" size="icon" onClick={() => setEditItems(items => items.map((current, i) => i === index ? { ...current, quantity: current.quantity - 1 } : current).filter(current => current.quantity > 0))}><Minus className="h-4 w-4" /></Button><span className="w-10 text-center">{item.quantity}</span><Button type="button" variant="outline" size="icon" onClick={() => setEditItems(items => items.map((current, i) => i === index ? { ...current, quantity: current.quantity + 1 } : current))}><Plus className="h-4 w-4" /></Button><span className="w-28 text-left">{(item.quantity * Number(item.price || 0)).toLocaleString('en-US')} {currencySymbol()}</span></div>)}</div><div className="mt-5 grid gap-3 md:grid-cols-3"><CurrencyInput value={editForm.subtotal_amount} onValueChange={value => setEditForm({ ...editForm, subtotal_amount: value })} placeholder="المجموع الفرعي" /><CurrencyInput value={editForm.discount_amount} onValueChange={value => setEditForm({ ...editForm, discount_amount: value })} placeholder="الخصم" /><select className="h-9 rounded-xl border border-[#263752] px-3" value={editForm.discount_mode} onChange={e => setEditForm({ ...editForm, discount_mode: e.target.value })}><option value="amount">الخصم بالدينار</option><option value="percent">الخصم بالنسبة</option></select><CurrencyInput value={editForm.shipping_amount} onValueChange={value => setEditForm({ ...editForm, shipping_amount: value })} placeholder="أجور التوصيل" /></div><textarea className="mt-3 w-full rounded-xl border border-[#263752] p-3" value={editForm.notes} onChange={e => setEditForm({ ...editForm, notes: e.target.value })} placeholder="ملاحظات" /><div className="mt-5 flex justify-end"><Button disabled={savingEdit} onClick={() => void saveEdit()} className="bg-orange-500 text-white hover:bg-orange-600">{savingEdit ? 'جارٍ الحفظ...' : 'حفظ التعديل'}</Button></div></Card></div>}
 
       {confirmReturn && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4 backdrop-blur-sm">
-          <Card className="w-full max-w-lg border-rose-100 bg-white p-6 shadow-2xl" dir="rtl">
-            <div className="mb-5 flex items-start justify-between gap-3"><div><h3 className="text-lg font-bold text-slate-900">تأشير الطلب كـ راجع</h3><p className="mt-1 text-sm text-slate-500">اختر السبب وحدد طريقة التعامل مع الكميات.</p></div><RotateCcw className="h-6 w-6 text-rose-500" /></div>
-            <div className="grid gap-2 sm:grid-cols-2">{['الزبون لم يرد / مغلق', 'رفض الاستلام', 'تغيير رأي', 'عنوان غير واضح', 'تلف / خطأ بالمنتج'].map(reason => <button key={reason} type="button" onClick={() => { setReturnReason(reason); if (reason === 'تلف / خطأ بالمنتج') setRestoreStock(false); }} className={`rounded-xl border px-3 py-2 text-right text-sm transition ${returnReason === reason ? 'border-rose-400 bg-rose-50 font-bold text-rose-700' : 'border-slate-200 text-slate-600 hover:border-rose-200'}`}>{reason}</button>)}</div>
-            <label className="mt-4 block text-sm font-semibold text-slate-700">ملاحظة اختيارية<textarea value={returnNote} onChange={event => setReturnNote(event.target.value)} rows={3} className="mt-1 w-full rounded-xl border border-slate-200 p-3 text-sm outline-none focus:border-rose-400" placeholder="أضف تفاصيل تساعدك لاحقاً..." /></label>
-            <label className="mt-4 flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-3"><span className="flex items-center gap-2 text-sm font-semibold text-slate-700"><PackageCheck className="h-4 w-4 text-emerald-500" /> إعادة الكميات للمخزن تلقائياً</span><input type="checkbox" checked={restoreStock} onChange={event => setRestoreStock(event.target.checked)} className="h-5 w-5 accent-rose-500" /></label>
+          <Card className="w-full max-w-lg border-rose-100 bg-[#111C2E] p-6 shadow-2xl" dir="rtl">
+            <div className="mb-5 flex items-start justify-between gap-3"><div><h3 className="text-lg font-bold text-slate-100">تأشير الطلب كـ راجع</h3><p className="mt-1 text-sm text-slate-500">اختر السبب وحدد طريقة التعامل مع الكميات.</p></div><RotateCcw className="h-6 w-6 text-rose-500" /></div>
+            <div className="grid gap-2 sm:grid-cols-2">{['الزبون لم يرد / مغلق', 'رفض الاستلام', 'تغيير رأي', 'عنوان غير واضح', 'تلف / خطأ بالمنتج'].map(reason => <button key={reason} type="button" onClick={() => { setReturnReason(reason); if (reason === 'تلف / خطأ بالمنتج') setRestoreStock(false); }} className={`rounded-xl border px-3 py-2 text-right text-sm transition ${returnReason === reason ? 'border-rose-400 bg-rose-50 font-bold text-rose-700' : 'border-[#263752] text-slate-600 hover:border-rose-200'}`}>{reason}</button>)}</div>
+            <label className="mt-4 block text-sm font-semibold text-slate-700">ملاحظة اختيارية<textarea value={returnNote} onChange={event => setReturnNote(event.target.value)} rows={3} className="mt-1 w-full rounded-xl border border-[#263752] p-3 text-sm outline-none focus:border-rose-400" placeholder="أضف تفاصيل تساعدك لاحقاً..." /></label>
+            <label className="mt-4 flex cursor-pointer items-center justify-between rounded-xl border border-[#263752] bg-[#18263D] px-3 py-3"><span className="flex items-center gap-2 text-sm font-semibold text-slate-700"><PackageCheck className="h-4 w-4 text-emerald-500" /> إعادة الكميات للمخزن تلقائياً</span><input type="checkbox" checked={restoreStock} onChange={event => setRestoreStock(event.target.checked)} className="h-5 w-5 accent-rose-500" /></label>
             <div className="mt-6 flex justify-end gap-3"><Button variant="ghost" onClick={() => setConfirmReturn(null)}>إلغاء</Button><Button disabled={returning} className="bg-rose-600 text-white hover:bg-rose-700" onClick={() => void returnInvoice(confirmReturn)}>{returning ? 'جارٍ الحفظ...' : 'تأكيد الإرجاع'}</Button></div>
           </Card>
         </div>
       )}
 
       {confirmDelete && (
-        <div className="fixed inset-0 bg-slate-500/20 flex items-center justify-center z-50">
-          <Card className="bg-white border-slate-200/80 p-6 w-96 shadow-2xl">
+        <div className="fixed inset-0 bg-[#18263D]0/20 flex items-center justify-center z-50">
+          <Card className="bg-[#111C2E] border-[#263752]/80 p-6 w-96 shadow-2xl">
             <h3 className="font-bold text-lg mb-2">تأكيد الحذف</h3>
             <p className="text-slate-500 mb-6">هل أنت متأكد من حذف هذه الفاتورة؟</p>
             <div className="flex gap-3 justify-end">
