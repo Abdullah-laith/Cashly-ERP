@@ -9,13 +9,13 @@ import { hasPermission, type Permission, type StaffProfile } from '@/lib/permiss
 export type OrganizationSettings = {
   id?: string; user_id?: string; business_name: string; org_name?: string; logo_url: string;
   sales_channel: string; business_category: string; business_phone: string; business_address: string;
-  address?: string; default_currency: string; currency?: string; trial_starts_at?: string;
+  address?: string; default_currency: string; currency?: string; supports_usd_pricing?: boolean; usd_exchange_rate?: number; trial_starts_at?: string;
   trial_ends_at?: string; subscription_ends_at?: string; subscription_status: 'trial' | 'active' | 'lifetime' | 'expired' | 'suspended' | string;
   plan_name?: string; admin_notes?: string; onboarding_completed?: boolean; organization_id?: string | null;
   [key: string]: unknown;
 };
 
-const defaults: OrganizationSettings = { business_name: 'Cashly', logo_url: '', sales_channel: '', business_category: '', business_phone: '', business_address: '', default_currency: 'IQD', subscription_status: 'trial', plan_name: 'الباقة التجريبية' };
+const defaults: OrganizationSettings = { business_name: 'Cashly', logo_url: '', sales_channel: '', business_category: '', business_phone: '', business_address: '', default_currency: 'IQD', supports_usd_pricing: false, usd_exchange_rate: 1500, subscription_status: 'trial', plan_name: 'الباقة التجريبية' };
 type DashboardContextValue = {
   user: User | null; profile: Record<string, unknown> | null; organization: OrganizationSettings; organizationId: string | null;
   role: string | null; userRole: string | null; isOwner: boolean; isAccountActive: boolean; can: (permission: Permission) => boolean;

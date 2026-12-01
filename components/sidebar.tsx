@@ -31,7 +31,7 @@ const menuItems = [
   },
   {
     name: 'المالية', icon: Wallet, children: [
-      { name: 'المصروفات', path: '/dashboard/accounts' },
+      { name: 'سندات القبض والصرف', path: '/dashboard/accounts' },
       { name: 'الديون والتحصيل', path: '/dashboard/debts' },
       { name: 'إغلاق الصندوق', path: '/dashboard/closing' },
       { name: 'سند جديد', path: '/dashboard/finance/vouchers/new' }

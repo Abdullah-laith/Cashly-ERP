@@ -1,68 +1,90 @@
 'use client';
 
+import { useEffect, useMemo, useState } from 'react';
 import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
-import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Printer } from 'lucide-react';
-import { printReportPDF } from '@/lib/print-engine';
 import { useOrganization } from '@/components/organization-provider';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ClipboardCheck, Printer, RefreshCw, Wallet, TrendingDown, TrendingUp, Landmark } from 'lucide-react';
+import { printReportPDF } from '@/lib/print-engine';
+
+type ClosingReport = { id: string; created_at: string; employee_name: string; expected_balance: number; actual_balance: number; difference: number; notes?: string | null };
+type Report = { openingBalance: number; cashSales: number; creditSales: number; electronicSales: number; debtPayments: number; returns: number; expenses: number };
+const emptyReport: Report = { openingBalance: 0, cashSales: 0, creditSales: 0, electronicSales: 0, debtPayments: 0, returns: 0, expenses: 0 };
+const numberValue = (value: string) => Number(value.replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[٬،]/g, '')) || 0;
 
 export default function CashClosingPage() {
   useCurrencySubscription();
-  const [report, setReport] = useState({ salesCash: 0, debtsCollected: 0, expenses: 0, netCash: 0 });
+  const { organization, organizationId } = useOrganization();
+  const [report, setReport] = useState<Report>(emptyReport);
+  const [actual, setActual] = useState('');
+  const [notes, setNotes] = useState('');
+  const [history, setHistory] = useState<ClosingReport[]>([]);
   const [loading, setLoading] = useState(true);
-  const { organization } = useOrganization();
-  const printReport = () => void printReportPDF({ title: 'تقفيل الصندوق اليومي', period: 'اليوم', organization, columns: [{ label: 'البند', key: 'label' }, { label: 'المبلغ', key: 'value', align: 'left' }], rows: [{ label: 'مبيعات نقدي', value: `${report.salesCash.toLocaleString('en-US')} ${currencySymbol()}` }, { label: 'ديون محصلة', value: `${report.debtsCollected.toLocaleString('en-US')} ${currencySymbol()}` }, { label: 'المصاريف', value: `${report.expenses.toLocaleString('en-US')} ${currencySymbol()}` }], totalLabel: 'صافي الصندوق', totalValue: `${report.netCash.toLocaleString('en-US')} ${currencySymbol()}` });
+  const [saving, setSaving] = useState(false);
+  const symbol = currencySymbol();
+  const money = (value: number) => `${Math.round(value).toLocaleString('en-US')} ${symbol}`;
+  const expected = report.openingBalance + report.cashSales + report.debtPayments - report.returns - report.expenses;
+  const actualValue = numberValue(actual);
+  const difference = actualValue - expected;
+  const differenceLabel = actual === '' ? 'بانتظار الجرد' : difference === 0 ? 'مطابق 100%' : difference > 0 ? 'زيادة في الصندوق' : 'عجز في الصندوق';
+  const differenceClass = actual === '' ? 'border-slate-200 bg-slate-50 text-slate-600' : difference === 0 ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : difference > 0 ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-rose-200 bg-rose-50 text-rose-700';
 
-  useEffect(() => {
-    fetchData();
-  }, []);
-
-  const fetchData = async () => {
+  const loadData = async () => {
     setLoading(true);
-    const today = new Date().toISOString().split('T')[0];
-
-    // 1. مبيعات الكاش اليوم
-    const { data: sales } = await supabase.from('invoices')
-      .select('total_amount, remaining_debt').is('deleted_at', null)
-      .eq('payment_type', 'cash')
-      .neq('status', 'returned')
-      .gte('created_at', today);
-
-    // 2. المصاريف اليوم
-    const { data: expenses } = await supabase.from('expenses')
-      .select('amount')
-      .gte('created_at', today);
-
-    const salesCash = sales?.reduce((s, i) => s + Number(i.total_amount), 0) || 0;
-    const expTotal = expenses?.reduce((s, e) => s + Number(e.amount), 0) || 0;
-
-    setReport({
-      salesCash,
-      debtsCollected: 0, // يحتاج جدول دفعات الديون لاحقاً
-      expenses: expTotal,
-      netCash: salesCash - expTotal
-    });
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    const iso = start.toISOString();
+    const [invoicesResult, vouchersResult, expensesResult, treasuryResult, historyResult] = await Promise.all([
+      supabase.from('invoices').select('total_amount, payment_type, status, treasury_id').is('deleted_at', null).gte('created_at', iso),
+      supabase.from('vouchers').select('amount, type, payment_method, transaction_date').gte('created_at', iso),
+      supabase.from('expenses').select('amount').gte('created_at', iso),
+      supabase.from('treasuries').select('balance').order('name').limit(1).maybeSingle(),
+      supabase.from('cash_closings').select('id, created_at, employee_name, expected_balance, actual_balance, difference, notes').order('created_at', { ascending: false }).limit(20),
+    ]);
+    const invoices = invoicesResult.data || [];
+    const active = invoices.filter(invoice => invoice.status !== 'returned');
+    const returned = invoices.filter(invoice => invoice.status === 'returned' && invoice.payment_type === 'cash').reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
+    const cashSales = active.filter(invoice => invoice.payment_type === 'cash').reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
+    const creditSales = active.filter(invoice => invoice.payment_type === 'credit' || invoice.payment_type === 'آجل').reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
+    const electronicSales = active.filter(invoice => ['transfer', 'electronic', 'card', 'تحويل', 'بطاقة'].includes(String(invoice.payment_type))).reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
+    const vouchers = vouchersResult.data || [];
+    const debtPayments = vouchers.filter(voucher => voucher.type === 'receipt' && voucher.payment_method !== 'بطاقة' && voucher.payment_method !== 'تحويل مصرفي').reduce((sum, voucher) => sum + Number(voucher.amount || 0), 0);
+    const voucherExpenses = vouchers.filter(voucher => voucher.type === 'expense').reduce((sum, voucher) => sum + Number(voucher.amount || 0), 0);
+    const expenses = (expensesResult.data || []).reduce((sum, expense) => sum + Number(expense.amount || 0), 0) + voucherExpenses;
+    setReport({ openingBalance: Number(treasuryResult.data?.balance || 0), cashSales, creditSales, electronicSales, debtPayments, returns: returned, expenses });
+    setHistory((historyResult.data || []) as ClosingReport[]);
     setLoading(false);
   };
+  useEffect(() => { void loadData(); }, [organizationId]);
 
-  return (
-    <div className="p-8 space-y-6 bg-[#F3F5F9] min-h-screen text-slate-900">
-      <h1 className="text-3xl font-bold">تقفيل الصندوق اليومي</h1>
+  const cards = useMemo(() => [
+    { label: 'الرصيد الافتتاحي', value: report.openingBalance, icon: Landmark, className: 'text-slate-700 bg-slate-100' },
+    { label: 'المبيعات النقدية', value: report.cashSales, icon: Wallet, className: 'text-emerald-700 bg-emerald-50' },
+    { label: 'تسديدات الديون النقدية', value: report.debtPayments, icon: TrendingUp, className: 'text-blue-700 bg-blue-50' },
+    { label: 'المرتجعات والمصروفات', value: report.returns + report.expenses, icon: TrendingDown, className: 'text-rose-700 bg-rose-50' },
+  ], [report]);
+  const printReport = () => void printReportPDF({ title: 'تقرير تقفيل الصندوق (Z-Report)', period: new Date().toLocaleDateString('ar-IQ'), organization, columns: [{ label: 'البند', key: 'label' }, { label: 'المبلغ', key: 'value', align: 'left' }], rows: [{ label: 'الرصيد الافتتاحي', value: money(report.openingBalance) }, { label: 'مبيعات نقدية', value: money(report.cashSales) }, { label: 'مبيعات آجلة / دين', value: money(report.creditSales) }, { label: 'تحويل إلكتروني', value: money(report.electronicSales) }, { label: 'تسديدات ديون نقدية', value: money(report.debtPayments) }, { label: 'مرتجعات نقدية', value: money(report.returns) }, { label: 'مصروفات تشغيلية', value: money(report.expenses) }], totalLabel: 'الرصيد المتوقع', totalValue: money(expected) });
+  const confirmClosing = async () => {
+    if (actual === '' || saving) return;
+    setSaving(true);
+    const employeeName = organization.business_name ? `${organization.business_name} / الكاشير` : 'الكاشير';
+    const { data, error } = await supabase.from('cash_closings').insert({ organization_id: organizationId, employee_name: employeeName, expected_balance: expected, actual_balance: actualValue, difference, notes: notes.trim() || null }).select().single();
+    if (!error && data) setHistory(current => [data as ClosingReport, ...current]);
+    setSaving(false);
+    if (!error) { setActual(''); setNotes(''); }
+  };
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <Card className="bg-white border-slate-200/80">
-          <CardHeader><CardTitle>ملخص الحركة النقدية لهذا اليوم</CardTitle></CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex justify-between py-2 border-b border-slate-200/80"><span>مبيعات نقدي:</span> <span className="font-bold text-[#10B981]">{report.salesCash.toLocaleString('en-US')} {currencySymbol()}</span></div>
-            <div className="flex justify-between py-2 border-b border-slate-200/80"><span>المصاريف:</span> <span className="font-bold text-[#EF4444]">{report.expenses.toLocaleString('en-US')} {currencySymbol()}</span></div>
-            <div className="flex justify-between py-2 text-xl font-bold"><span>صافي الصندوق:</span> <span className="text-slate-900">{report.netCash.toLocaleString('en-US')} {currencySymbol()}</span></div>
-            <Button onClick={printReport} className="w-full bg-blue-600 mt-4"><Printer className="w-4 h-4 mr-2"/> طباعة التقرير</Button>
-          </CardContent>
-        </Card>
+  return <div dir="rtl" className="min-h-screen space-y-6 bg-[#F3F5F9] p-4 text-slate-900 md:p-8 print:bg-white">
+    <div className="flex flex-wrap items-start justify-between gap-4 print:hidden"><div><p className="text-sm font-medium text-orange-600">المالية / الصندوق</p><h1 className="mt-1 text-3xl font-black">تقفيل الصندوق</h1><p className="mt-2 text-sm text-slate-500">راجع حركة اليوم، طابق النقد الفعلي، وأصدر تقرير Z-Report واضحاً.</p></div><Button variant="outline" onClick={() => void loadData()} disabled={loading}><RefreshCw className="ml-2 h-4 w-4" /> تحديث البيانات</Button></div>
+    {loading ? <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-slate-500">جاري تحميل حركة الصندوق...</div> : <>
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">{cards.map(card => <Card key={card.label} className="border-slate-200/80 bg-white shadow-sm"><CardContent className="flex items-center justify-between p-5"><div><p className="text-sm text-slate-500">{card.label}</p><p className="mt-2 text-2xl font-black">{money(card.value)}</p></div><span className={`rounded-2xl p-3 ${card.className}`}><card.icon className="h-6 w-6" /></span></CardContent></Card>)}</div>
+      <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
+        <Card className="border-slate-200/80 bg-white shadow-sm"><CardHeader><CardTitle>ملخص الوردية / اليوم</CardTitle></CardHeader><CardContent className="space-y-3"><div className="grid gap-3 sm:grid-cols-3"><div className="rounded-xl bg-emerald-50 p-4"><p className="text-xs text-emerald-700">نقدي / كاش</p><p className="mt-1 font-bold text-emerald-800">{money(report.cashSales)}</p></div><div className="rounded-xl bg-amber-50 p-4"><p className="text-xs text-amber-700">آجل / دين</p><p className="mt-1 font-bold text-amber-800">{money(report.creditSales)}</p></div><div className="rounded-xl bg-violet-50 p-4"><p className="text-xs text-violet-700">تحويل إلكتروني</p><p className="mt-1 font-bold text-violet-800">{money(report.electronicSales)}</p></div></div><div className="divide-y divide-slate-100 rounded-xl border border-slate-100"><div className="flex justify-between p-3"><span>المرتجعات النقدية</span><strong className="text-rose-600">- {money(report.returns)}</strong></div><div className="flex justify-between p-3"><span>المصروفات التشغيلية</span><strong className="text-rose-600">- {money(report.expenses)}</strong></div><div className="flex justify-between p-4 text-lg"><span className="font-bold">الرصيد المتوقع في الصندوق</span><strong className="text-emerald-700">{money(expected)}</strong></div></div></CardContent></Card>
+        <Card className="border-orange-200 bg-white shadow-sm"><CardHeader><CardTitle className="flex items-center gap-2"><ClipboardCheck className="h-5 w-5 text-orange-500" /> الجرد والمطابقة الفعلية</CardTitle></CardHeader><CardContent className="space-y-4"><label className="block text-sm font-bold">المبلغ الفعلي المعدود في الصندوق<Input autoFocus type="number" min="0" value={actual} onChange={event => setActual(event.target.value)} className="mt-2 h-12 text-lg" placeholder="أدخل المبلغ بعد العد" /></label><div className={`rounded-xl border p-4 ${differenceClass}`}><div className="flex items-center justify-between"><span className="font-semibold">{differenceLabel}</span><strong className="text-xl">{actual === '' ? '—' : `${difference > 0 ? '+' : ''}${money(difference)}`}</strong></div></div><label className="block text-sm font-bold">ملاحظات الكاشير<textarea value={notes} onChange={event => setNotes(event.target.value)} className="mt-2 min-h-20 w-full rounded-xl border border-slate-200 p-3 font-normal" placeholder="سبب الفرق أو أي ملاحظة على الوردية..." /></label><div className="grid gap-2 sm:grid-cols-2 print:hidden"><Button onClick={() => void confirmClosing()} disabled={saving || actual === ''} className="bg-emerald-600 hover:bg-emerald-700">{saving ? 'جارٍ التأكيد...' : 'تأكيد وتقفيل الصندوق'}</Button><Button variant="outline" onClick={printReport}><Printer className="ml-2 h-4 w-4" /> طباعة تقرير التقفيل</Button></div></CardContent></Card>
       </div>
-    </div>
-  );
+      <Card className="border-slate-200/80 bg-white shadow-sm"><CardHeader><CardTitle>سجل التقفيلات السابقة</CardTitle></CardHeader><CardContent><div className="overflow-x-auto"><table className="w-full min-w-[650px] text-right text-sm"><thead><tr className="border-b border-slate-200 text-slate-500"><th className="p-3">تاريخ التقفيل</th><th className="p-3">الموظف</th><th className="p-3">المتوقع</th><th className="p-3">الفعلي</th><th className="p-3">الفرق</th></tr></thead><tbody>{history.map(item => <tr key={item.id} className="border-b border-slate-100"><td className="p-3">{new Date(item.created_at).toLocaleString('ar-IQ')}</td><td className="p-3">{item.employee_name}</td><td className="p-3">{money(item.expected_balance)}</td><td className="p-3">{money(item.actual_balance)}</td><td className={`p-3 font-bold ${item.difference === 0 ? 'text-emerald-600' : item.difference > 0 ? 'text-blue-600' : 'text-rose-600'}`}>{item.difference > 0 ? '+' : ''}{money(item.difference)}</td></tr>)}{history.length === 0 && <tr><td colSpan={5} className="p-8 text-center text-slate-500">لا توجد تقفيلات مسجلة بعد</td></tr>}</tbody></table></div></CardContent></Card>
+    </>}
+  </div>;
 }
