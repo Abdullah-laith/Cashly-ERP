@@ -109,7 +109,7 @@ export default function POSPage() {
                 <CardContent className="p-4">
                   <p className="font-bold">{p.name}</p>
                   <p className="text-sm">{p.sell_price} {currencySymbol()}</p>
-                  <p className={`text-xs ${out ? 'text-red-400' : 'text-slate-500'}`}>{out ? 'نفدت الكمية' : `المتوفر: ${available}`}</p>
+                  <p className={`text-xs ${out ? 'text-red-400' : 'text-slate-400'}`}>{out ? 'نفدت الكمية' : `المتوفر: ${available}`}</p>
                 </CardContent>
               </Card>
             );

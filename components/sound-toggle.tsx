@@ -29,7 +29,7 @@ export default function SoundToggle() {
       onClick={toggle}
       className="icon-button"
     >
-      {enabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4 text-slate-500" />}
+      {enabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4 text-slate-400" />}
     </button>
   );
 }

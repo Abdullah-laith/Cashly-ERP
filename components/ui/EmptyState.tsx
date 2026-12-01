@@ -14,13 +14,13 @@ type EmptyStateProps = {
 export function EmptyState({ title, description, actionLabel, onAction, icon: Icon = Inbox }: EmptyStateProps) {
   return (
     <div className="flex min-h-52 flex-col items-center justify-center rounded-2xl border border-dashed border-[#263752] bg-[#18263D]/70 px-6 py-10 text-center">
-      <span className="mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-orange-50 text-orange-500">
+      <span className="mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-orange-500/15 text-orange-500">
         <Icon className="h-6 w-6" />
       </span>
       <h3 className="text-base font-bold text-slate-100">{title}</h3>
-      {description && <p className="mt-1 max-w-sm text-sm text-slate-500">{description}</p>}
+      {description && <p className="mt-1 max-w-sm text-sm text-slate-400">{description}</p>}
       {actionLabel && onAction && (
-        <Button type="button" onClick={onAction} className="mt-5 bg-orange-500 text-white hover:bg-orange-600">
+        <Button type="button" onClick={onAction} className="mt-5 bg-orange-500/150 text-white hover:bg-orange-600">
           <Plus className="ml-2 h-4 w-4" />
           {actionLabel}
         </Button>
