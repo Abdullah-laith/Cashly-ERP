@@ -52,7 +52,7 @@ export default function ReturnsPage() {
   useCurrencySubscription();
   const { organization } = useOrganization();
   const { showToast } = useToast();
-  const [periodSelection, setPeriodSelection] = useState<PeriodSelection>(() => createPeriodSelection());
+  const [periodSelection, setPeriodSelection] = useState<PeriodSelection>(() => createPeriodSelection(new Date(), 'all'));
   const [invoices, setInvoices] = useState<ReturnInvoice[]>([]);
   const [totalPeriodInvoices, setTotalPeriodInvoices] = useState(0);
   const [searchTerm, setSearchTerm] = useState('');

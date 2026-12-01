@@ -54,6 +54,9 @@ interface Invoice {
   return_note?: string | null;
   returned_at?: string | null;
   stock_restored?: boolean | null;
+  warehouse_name?: string | null;
+  cost_total?: number;
+  profit_total?: number;
 }
 
 export default function SalesHistoryPage() {
@@ -74,8 +77,10 @@ export default function SalesHistoryPage() {
   const [editForm, setEditForm] = useState({ customer_name: '', customer_phone: '', customer_type: 'in_store', notes: '', subtotal_amount: '0', discount_amount: '0', discount_mode: 'amount', shipping_amount: '0', payment_type: 'cash' });
   const [savingEdit, setSavingEdit] = useState(false);
   const [periodSelection, setPeriodSelection] = useState<PeriodSelection>(() => createPeriodSelection());
-  const { role } = useUserRole();
+  const { role, can } = useUserRole();
   const canDelete = canDeleteSales(role);
+  const canViewCosts = can('view_cost_prices');
+  const canViewProfits = can('view_dashboard_profits');
   const { showUndo } = useUndoToast();
 
   useEffect(() => {
@@ -90,7 +95,7 @@ export default function SalesHistoryPage() {
   const fetchInvoices = useCallback(async () => {
     const cacheKey = `sales:${startDateIso}:${endDateIso}`;
     const cached = getCached<Invoice[]>(cacheKey);
-    if (cached) { setInvoices(cached); setLoading(false); }
+    if (cached && cached.every(row => 'warehouse_name' in row && 'cost_total' in row)) { setInvoices(cached); setLoading(false); }
     else setLoading(true);
     try {
       let query = supabase.from('invoices').select('*').is('deleted_at', null).order('created_at', { ascending: false });
@@ -101,8 +106,23 @@ export default function SalesHistoryPage() {
         console.error('Failed to fetch sales invoices:', error.message);
         showToast(`تعذر تحميل سجل المبيعات: ${error.message}`);
       } else if (data) {
-        setCached(cacheKey, data as Invoice[]);
-        setInvoices(data);
+        const rows = data as Invoice[];
+        const warehouseIds = Array.from(new Set(rows.map(row => row.warehouse_id).filter(Boolean)));
+        const { data: warehouses } = warehouseIds.length ? await supabase.from('warehouses').select('id, name').in('id', warehouseIds) : { data: [] };
+        const warehouseNames = new Map((warehouses || []).map((warehouse: { id: string; name: string }) => [warehouse.id, warehouse.name]));
+        const invoiceIds = rows.map(row => row.id);
+        const { data: itemRows } = invoiceIds.length ? await supabase.from('invoice_items').select('invoice_id, quantity, price, cost_price').in('invoice_id', invoiceIds) : { data: [] };
+        const totals = new Map<string, { cost: number; profit: number }>();
+        for (const item of (itemRows || []) as Array<{ invoice_id: string; quantity: number; price: number; cost_price: number }>) {
+          const current = totals.get(item.invoice_id) || { cost: 0, profit: 0 };
+          const quantity = Number(item.quantity || 0);
+          const revenue = Number(item.price || 0) * quantity;
+          const cost = Number(item.cost_price || 0) * quantity;
+          current.cost += cost; current.profit += revenue - cost; totals.set(item.invoice_id, current);
+        }
+        const enriched = rows.map(row => ({ ...row, warehouse_name: row.warehouse_id ? warehouseNames.get(row.warehouse_id) || 'مخزن غير معروف' : 'غير محدد', cost_total: totals.get(row.id)?.cost || 0, profit_total: totals.get(row.id)?.profit || 0 }));
+        setCached(cacheKey, enriched);
+        setInvoices(enriched);
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -279,11 +299,13 @@ export default function SalesHistoryPage() {
             <div className="overflow-x-auto"><Table className="min-w-[760px] table-fixed w-full">
               <TableHeader>
                 <TableRow className="border-slate-200/80 hover:bg-transparent">
-                  <TableHead className="text-right px-4 py-3.5 text-slate-500">التاريخ</TableHead>
+                  <TableHead className="text-right px-4 py-3.5 text-slate-500">التاريخ والوقت</TableHead>
                   <TableHead className="text-right px-4 py-3.5 text-slate-500">رقم الفاتورة</TableHead>
                   <TableHead className="text-right px-4 py-3.5 text-slate-500">العميل</TableHead>
-                  <TableHead className="text-right px-4 py-3.5 text-slate-500">المنتجات</TableHead>
-                  <TableHead className="text-right px-4 py-3.5 text-slate-500">رقم الهاتف</TableHead>
+                  <TableHead className="text-right px-4 py-3.5 text-slate-500">المخزن</TableHead>
+                  <TableHead className="text-right px-4 py-3.5 text-slate-500">الدفع / الحالة</TableHead>
+                  {canViewCosts && <TableHead className="text-right px-4 py-3.5 text-slate-500">التكلفة</TableHead>}
+                  {canViewProfits && <TableHead className="text-right px-4 py-3.5 text-slate-500">صافي الربح</TableHead>}
                   <TableHead className="text-right px-4 py-3.5 text-slate-500">الإجمالي</TableHead>
                   <TableHead className="text-right px-4 py-3.5 text-slate-500">إجراءات</TableHead>
                 </TableRow>
@@ -293,16 +315,12 @@ export default function SalesHistoryPage() {
                   <TableRow key={inv.id} className={`border-slate-200/80 ${inv.status === 'returned' ? 'border-r-4 border-rose-500 bg-rose-50/60 hover:bg-rose-50' : 'hover:bg-slate-50'}`}>
                     <TableCell className="text-right px-4 py-3.5 text-sm"><span className="block">{formatBaghdadDateTime(inv.created_at).date}</span><span className="mt-1 block text-xs text-slate-500">{formatBaghdadDateTime(inv.created_at).time}</span></TableCell>
                     <TableCell className="text-right px-4 py-3.5 font-bold text-orange-700">{inv.invoice_number || inv.id.slice(0, 8)}</TableCell>
-                    <TableCell className="text-right px-4 py-3.5 font-medium">{inv.customer_name}</TableCell>
-                    <TableCell className="text-right px-4 py-3.5">
-                      <div className="flex flex-wrap gap-1">
-                        {Array.isArray(inv.items) && inv.items.length > 0 ? inv.items.map((item, idx) => (
-                           <Badge key={idx} variant="secondary" className="text-xs">{item.name} ×{item.quantity}</Badge>
-                        )) : <span className="text-xs text-slate-500 italic">مبيعات عامة</span>}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-right px-4 py-3.5 text-slate-500">{inv.customer_phone || '-'}</TableCell>
-                    <TableCell className={`text-right px-4 py-3.5 font-bold ${inv.status === 'returned' ? 'text-rose-600 line-through decoration-rose-300' : 'text-[#10B981]'}`}>{Number(inv.total_amount).toLocaleString('en-US')} {currencySymbol()} {inv.status === 'returned' && <Badge className="mr-2 bg-rose-100 text-rose-700">راجع</Badge>}</TableCell>
+                    <TableCell className="text-right px-4 py-3.5 font-medium">{inv.customer_name || 'عميل نقدي'}<span className="mt-1 block text-xs text-slate-500">{inv.customer_phone || 'بدون هاتف'}</span></TableCell>
+                    <TableCell className="text-right px-4 py-3.5"><Badge variant="secondary">{inv.warehouse_name || 'غير محدد'}</Badge></TableCell>
+                    <TableCell className="text-right px-4 py-3.5"><span className="block text-sm">{inv.payment_type === 'آجل' ? 'آجل' : 'نقدي'}</span>{inv.status === 'returned' ? <Badge className="mt-1 bg-rose-100 text-rose-700">راجع</Badge> : <Badge className="mt-1 bg-emerald-100 text-emerald-700">مباعة</Badge>}</TableCell>
+                    {canViewCosts && <TableCell className="text-right px-4 py-3.5 font-semibold text-slate-600">{Number(inv.cost_total || 0).toLocaleString('en-US')} {currencySymbol()}</TableCell>}
+                    {canViewProfits && <TableCell className={`text-right px-4 py-3.5 font-bold ${Number(inv.profit_total || 0) >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>{Number(inv.profit_total || 0).toLocaleString('en-US')} {currencySymbol()}</TableCell>}
+                    <TableCell className={`text-right px-4 py-3.5 font-bold ${inv.status === 'returned' ? 'text-rose-600 line-through decoration-rose-300' : 'text-[#10B981]'}`}>{Number(inv.total_amount).toLocaleString('en-US')} {currencySymbol()}</TableCell>
                     <TableCell className="text-right px-4 py-3.5"><div className="flex gap-2">
                       <Button variant="ghost" size="sm" onClick={() => printSingleInvoice(inv)} className="text-blue-400" title="طباعة الفاتورة"><Printer className="w-4 h-4" /></Button>
                       <Button variant="ghost" size="sm" onClick={async () => { const lines = await loadInvoiceLines(inv); shareInvoiceViaWhatsApp({ invoiceNumber: inv.invoice_number || inv.id.slice(0, 8), createdAt: inv.created_at, customerName: inv.customer_name || 'عميل نقدي', customerPhone: inv.customer_phone || undefined, customerType: inv.customer_type || 'in_store', paymentType: inv.payment_type === 'آجل' ? 'credit' : 'cash', lines: lines.length ? lines : (inv.items || []).map(item => ({ name: item.name, qty: Number(item.quantity || 0), price: Number(item.price || 0) })), subtotal: Number(inv.subtotal_amount ?? inv.total_amount ?? 0), discount: Number(inv.discount_amount || 0), discountMode: inv.discount_mode || 'amount', shipping: Number(inv.shipping_amount || 0), total: Number(inv.total_amount || 0), currency: 'IQD' }, organization); }} className="border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100" title="إرسال واتساب">إرسال واتساب</Button>

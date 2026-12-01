@@ -104,23 +104,11 @@ BEGIN
       AND c.deleted_at IS NULL
       AND ((org_id IS NOT NULL AND c.organization_id = org_id) OR (c.organization_id IS NULL AND c.user_id = owner_id))
   ) THEN RAISE EXCEPTION 'الزبون غير تابع لحسابك'; END IF;
-  IF customer_id_value IS NULL AND NULLIF(normalized_customer_phone, '') IS NOT NULL THEN
-    SELECT c.id INTO customer_id_value FROM public.customers c
-    WHERE c.deleted_at IS NULL
-      AND regexp_replace(translate(COALESCE(c.phone, ''), '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789'), '\s+', '', 'g') = normalized_customer_phone
-      AND ((org_id IS NOT NULL AND c.organization_id = org_id) OR (c.organization_id IS NULL AND c.user_id = owner_id))
-    ORDER BY c.created_at ASC LIMIT 1;
-  END IF;
-  IF customer_id_value IS NULL AND NULLIF(normalized_customer_phone, '') IS NULL AND NULLIF(normalized_customer_name, '') IS NOT NULL THEN
-    SELECT c.id INTO customer_id_value FROM public.customers c
-    WHERE c.deleted_at IS NULL
-      AND lower(regexp_replace(translate(COALESCE(c.name, ''), 'أإآةى', 'اااهى'), '\s+', '', 'g')) = normalized_customer_name
-      AND ((org_id IS NOT NULL AND c.organization_id = org_id) OR (c.organization_id IS NULL AND c.user_id = owner_id))
-    ORDER BY c.created_at ASC LIMIT 1;
-  END IF;
-  IF customer_id_value IS NULL AND NULLIF(customer_name_value, '') IS NOT NULL AND customer_name_value <> 'عميل نقدي' THEN
+  -- A typed customer is new unless the user explicitly selected an existing one.
+  -- Duplicate names and phone numbers are allowed; autocomplete remains optional.
+  IF customer_id_value IS NULL AND (NULLIF(normalized_customer_phone, '') IS NOT NULL OR (NULLIF(customer_name_value, '') IS NOT NULL AND customer_name_value <> 'عميل نقدي')) THEN
     INSERT INTO public.customers (name, phone, address, customer_type, user_id, organization_id)
-    VALUES (customer_name_value, NULLIF(normalized_customer_phone, ''), p_payload ->> 'address', p_payload ->> 'customer_type', owner_id, org_id)
+    VALUES (COALESCE(NULLIF(customer_name_value, ''), 'عميل جديد'), NULLIF(normalized_customer_phone, ''), p_payload ->> 'address', p_payload ->> 'customer_type', owner_id, org_id)
     RETURNING id INTO customer_id_value;
   END IF;
   IF treasury_id_value IS NOT NULL AND NOT EXISTS (

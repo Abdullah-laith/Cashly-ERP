@@ -11,10 +11,12 @@ import { CurrencyInput } from '@/components/ui/CurrencyInput';
 import { MessageCircle, Plus, Trash2 } from 'lucide-react';
 import { logTransaction } from '@/lib/ledger';
 import { useToast } from '@/components/ui/toast-provider';
+import { useOrganization } from '@/components/organization-provider';
 
 export default function AccountsPage() {
   useCurrencySubscription();
   const { showToast } = useToast();
+  const { organizationId } = useOrganization();
   const [activeTab, setActiveTab] = useState<'debts' | 'expenses'>('debts');
   const [debts, setDebts] = useState<any[]>([]);
   const [expenses, setExpenses] = useState<any[]>([]);
@@ -24,25 +26,34 @@ export default function AccountsPage() {
   useEffect(() => {
     setNewExpense(prev => ({ ...prev, date: new Date().toISOString().split('T')[0] }));
     fetchData();
-  }, []);
+  }, [organizationId]);
 
   const fetchData = async () => {
-    const { data: d } = await supabase.from('invoices').select('*').is('deleted_at', null).neq('status', 'returned').gt('remaining_debt', 0);
-    if (d) setDebts(d);
-    const { data: e } = await supabase.from('expenses').select('*').order('created_at', { ascending: false });
-    if (e) setExpenses(e);
+    let debtQuery = supabase.from('invoices').select('*').is('deleted_at', null).neq('status', 'returned').gt('remaining_debt', 0);
+    let expenseQuery = supabase.from('expenses').select('*').order('created_at', { ascending: false });
+    if (organizationId) {
+      debtQuery = debtQuery.eq('organization_id', organizationId);
+      expenseQuery = expenseQuery.eq('organization_id', organizationId);
+    }
+    const [{ data: d, error: debtError }, { data: e, error: expenseError }] = await Promise.all([debtQuery, expenseQuery]);
+    if (debtError) showToast(`تعذر تحميل الديون: ${debtError.message}`);
+    if (expenseError) showToast(`تعذر تحميل المصروفات: ${expenseError.message}`);
+    setDebts(d || []);
+    setExpenses(e || []);
   };
 
   const addExpense = async () => {
-    if (!newExpense.title || !newExpense.amount) return showToast('يرجى ملء البيانات');
+    if (!newExpense.title.trim() || !newExpense.amount) return showToast('يرجى ملء البيانات');
 
-    const { data, error } = await supabase.from('expenses').insert([{
-      title: newExpense.title,
+    const payload: Record<string, unknown> = {
+      title: newExpense.title.trim(),
       amount: newExpense.amount,
-      created_at: newExpense.date
-    }]).select().single();
+      created_at: `${newExpense.date}T00:00:00+03:00`,
+    };
+    if (organizationId) payload.organization_id = organizationId;
+    const { data, error } = await supabase.from('expenses').insert(payload).select().single();
 
-    if (error) return showToast('خطأ في التسجيل');
+    if (error || !data) return showToast(`تعذر حفظ المصروف في قاعدة البيانات: ${error?.message || 'لم تُرجع قاعدة البيانات السجل المحفوظ'}`);
 
     await logTransaction('EXPENSE', data.id, newExpense.amount, `مصروف: ${newExpense.title}`);
     setNewExpense({ title: '', amount: 0, date: new Date().toISOString().split('T')[0] });

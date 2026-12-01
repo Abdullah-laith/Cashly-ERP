@@ -49,7 +49,9 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     if (resolvedSettings) { const normalized = { ...defaults, ...resolvedSettings, business_name: resolvedSettings.business_name || resolvedSettings.org_name || resolvedSettings.name || 'Cashly', business_address: resolvedSettings.business_address || resolvedSettings.address || '' } as OrganizationSettings; setSystemCurrency(normalized.default_currency || normalized.currency || 'IQD'); setOrganization(normalized); }
     setOrganizationId(nextOrganizationId); setProfile(nextProfile || (settings as Record<string, unknown> | null)); setRole(nextRole);
     const tables = ['invoices', 'products', 'customers', 'purchases', 'suppliers'];
-    const [returned, ...trashCounts] = await Promise.all([supabase.from('invoices').select('id', { count: 'exact', head: true }).eq('status', 'returned').is('deleted_at', null), ...tables.map(table => supabase.from(table).select('id', { count: 'exact', head: true }).not('deleted_at', 'is', null))]);
+    let returnedQuery = supabase.from('invoices').select('id', { count: 'exact', head: true }).eq('status', 'returned').is('deleted_at', null);
+    if (nextOrganizationId) returnedQuery = returnedQuery.eq('organization_id', nextOrganizationId);
+    const [returned, ...trashCounts] = await Promise.all([returnedQuery, ...tables.map(table => supabase.from(table).select('id', { count: 'exact', head: true }).not('deleted_at', 'is', null))]);
     setReturnedCount(returned.count || 0); setTrashCount(trashCounts.reduce((sum, result) => sum + (result.count || 0), 0)); setLoading(false);
   }, []);
   useEffect(() => { void refreshOrganization(); const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => { setUser(session?.user || null); void refreshOrganization(); }); return () => listener.subscription.unsubscribe(); }, [refreshOrganization]);

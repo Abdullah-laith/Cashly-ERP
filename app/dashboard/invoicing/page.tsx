@@ -224,11 +224,9 @@ export default function InvoicingPage() {
     setSaving(true);
     try {
       const normalizedPhone = normalizeCustomerPhone(customer.phone);
-      const normalizedName = normalizeCustomerText(customer.name);
-      const matchingCustomer = selectedCustomer || customers.find(candidate =>
-        (normalizedPhone && normalizeCustomerPhone(candidate.phone) === normalizedPhone) ||
-        (!normalizedPhone && normalizedName && normalizeCustomerText(candidate.name) === normalizedName)
-      ) || null;
+      // Only an explicitly selected suggestion reuses a customer. A typed name/phone
+      // that was not selected is intentionally treated as a new customer by the RPC.
+      const matchingCustomer = selectedCustomer || null;
       const payload: any = {
         invoice_number: invoiceNumber, customer_id: matchingCustomer?.id || null,
         customer_name: matchingCustomer?.name || customer.name || 'عميل نقدي', customer_phone: matchingCustomer?.phone || normalizedPhone || null,
