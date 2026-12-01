@@ -34,7 +34,7 @@ export function TableSkeleton({ rows = 5, columns = 6 }: { rows?: number; column
     <div className="space-y-3 p-4" aria-label="جاري تحميل البيانات" role="status">
       {Array.from({ length: rows }, (_, row) => (
         <div key={row} className="grid gap-3" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
-          {Array.from({ length: columns }, (_, column) => <span key={column} className="h-4 animate-pulse rounded-xl bg-slate-200/70" />)}
+          {Array.from({ length: columns }, (_, column) => <span key={column} className="h-4 animate-pulse rounded-xl bg-[#263752]/70" />)}
         </div>
       ))}
     </div>
@@ -44,7 +44,7 @@ export function TableSkeleton({ rows = 5, columns = 6 }: { rows?: number; column
 export function CardSkeleton({ count = 4 }: { count?: number }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="جاري تحميل البيانات" role="status">
-      {Array.from({ length: count }, (_, index) => <div key={index} className="h-28 animate-pulse rounded-2xl bg-slate-200/70" />)}
+      {Array.from({ length: count }, (_, index) => <div key={index} className="h-28 animate-pulse rounded-2xl bg-[#263752]/70" />)}
     </div>
   );
 }

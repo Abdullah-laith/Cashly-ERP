@@ -281,7 +281,7 @@ export default function SalesHistoryPage() {
           <Search className="absolute right-3 top-3 w-4 h-4 text-slate-400" />
           <Input
             placeholder="بحث برقم الفاتورة أو العميل أو الهاتف..."
-            className="pl-4 pr-10 bg-[#111C2E] border-[#263752]/80"
+            className="pl-4 pr-10 bg-[#111C2E] border-[#263752]"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
@@ -289,7 +289,7 @@ export default function SalesHistoryPage() {
       </div>
       <PeriodNavigator value={periodSelection} onChange={setPeriodSelection} />
 
-      <Card className="bg-[#111C2E] border border-[#263752]/80 rounded-2xl overflow-hidden shadow-xl">
+      <Card className="bg-[#111C2E] border border-[#263752] rounded-2xl overflow-hidden shadow-xl">
         <CardContent className="p-0">
           {loading ? (
             <TableSkeleton />
@@ -298,7 +298,7 @@ export default function SalesHistoryPage() {
           ) : (
             <div className="overflow-x-auto"><Table className="min-w-[760px] table-fixed w-full">
               <TableHeader>
-                <TableRow className="border-[#263752]/80 hover:bg-transparent">
+                <TableRow className="border-[#263752] hover:bg-transparent">
                   <TableHead className="text-right px-4 py-3.5 text-slate-400">التاريخ والوقت</TableHead>
                   <TableHead className="text-right px-4 py-3.5 text-slate-400">رقم الفاتورة</TableHead>
                   <TableHead className="text-right px-4 py-3.5 text-slate-400">العميل</TableHead>
@@ -312,20 +312,20 @@ export default function SalesHistoryPage() {
               </TableHeader>
               <TableBody>
                 {paginatedInvoices.map((inv) => (
-                  <TableRow key={inv.id} className={`border-[#263752]/80 ${inv.status === 'returned' ? 'border-r-4 border-rose-500 bg-rose-500/15/60 hover:bg-rose-500/15' : 'hover:bg-[#18263D]'}`}>
+                  <TableRow key={inv.id} className={`border-[#263752] ${inv.status === 'returned' ? 'border-r-4 border-rose-500 bg-rose-500/15 hover:bg-rose-500/15' : 'hover:bg-[#18263D]'}`}>
                     <TableCell className="text-right px-4 py-3.5 text-sm"><span className="block">{formatBaghdadDateTime(inv.created_at).date}</span><span className="mt-1 block text-xs text-slate-400">{formatBaghdadDateTime(inv.created_at).time}</span></TableCell>
                     <TableCell className="text-right px-4 py-3.5 font-bold text-orange-300">{inv.invoice_number || inv.id.slice(0, 8)}</TableCell>
                     <TableCell className="text-right px-4 py-3.5 font-medium">{inv.customer_name || 'عميل نقدي'}<span className="mt-1 block text-xs text-slate-400">{inv.customer_phone || 'بدون هاتف'}</span></TableCell>
                     <TableCell className="text-right px-4 py-3.5"><Badge variant="secondary">{inv.warehouse_name || 'غير محدد'}</Badge></TableCell>
                     <TableCell className="text-right px-4 py-3.5"><span className="block text-sm">{inv.payment_type === 'آجل' ? 'آجل' : 'نقدي'}</span>{inv.status === 'returned' ? <Badge className="mt-1 bg-rose-100 text-rose-300">راجع</Badge> : <Badge className="mt-1 bg-emerald-100 text-emerald-300">مباعة</Badge>}</TableCell>
                     {canViewCosts && <TableCell className="text-right px-4 py-3.5 font-semibold text-slate-300">{Number(inv.cost_total || 0).toLocaleString('en-US')} {currencySymbol()}</TableCell>}
-                    {canViewProfits && <TableCell className={`text-right px-4 py-3.5 font-bold ${Number(inv.profit_total || 0) >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>{Number(inv.profit_total || 0).toLocaleString('en-US')} {currencySymbol()}</TableCell>}
-                    <TableCell className={`text-right px-4 py-3.5 font-bold ${inv.status === 'returned' ? 'text-rose-600 line-through decoration-rose-300' : 'text-[#10B981]'}`}>{Number(inv.total_amount).toLocaleString('en-US')} {currencySymbol()}</TableCell>
+                    {canViewProfits && <TableCell className={`text-right px-4 py-3.5 font-bold ${Number(inv.profit_total || 0) >= 0 ? 'text-emerald-600' : 'text-rose-300'}`}>{Number(inv.profit_total || 0).toLocaleString('en-US')} {currencySymbol()}</TableCell>}
+                    <TableCell className={`text-right px-4 py-3.5 font-bold ${inv.status === 'returned' ? 'text-rose-300 line-through decoration-rose-300' : 'text-[#10B981]'}`}>{Number(inv.total_amount).toLocaleString('en-US')} {currencySymbol()}</TableCell>
                     <TableCell className="text-right px-4 py-3.5"><div className="flex gap-2">
                       <Button variant="ghost" size="sm" onClick={() => printSingleInvoice(inv)} className="text-blue-400" title="طباعة الفاتورة"><Printer className="w-4 h-4" /></Button>
                       <Button variant="ghost" size="sm" onClick={async () => { const lines = await loadInvoiceLines(inv); shareInvoiceViaWhatsApp({ invoiceNumber: inv.invoice_number || inv.id.slice(0, 8), createdAt: inv.created_at, customerName: inv.customer_name || 'عميل نقدي', customerPhone: inv.customer_phone || undefined, customerType: inv.customer_type || 'in_store', paymentType: inv.payment_type === 'آجل' ? 'credit' : 'cash', lines: lines.length ? lines : (inv.items || []).map(item => ({ name: item.name, qty: Number(item.quantity || 0), price: Number(item.price || 0) })), subtotal: Number(inv.subtotal_amount ?? inv.total_amount ?? 0), discount: Number(inv.discount_amount || 0), discountMode: inv.discount_mode || 'amount', shipping: Number(inv.shipping_amount || 0), total: Number(inv.total_amount || 0), currency: 'IQD' }, organization); }} className="border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-100" title="إرسال واتساب">إرسال واتساب</Button>
                       {canDelete && inv.status !== 'returned' && <Button variant="ghost" size="sm" onClick={() => void openEdit(inv)} className="text-orange-300 hover:bg-orange-500/15" title="تعديل الفاتورة"><Pencil className="w-4 h-4" /></Button>}
-                      {canDelete && inv.status !== 'returned' && <Button variant="ghost" size="sm" onClick={() => { setConfirmReturn(inv.id); setReturnReason('الزبون لم يرد / مغلق'); setRestoreStock(true); }} className="gap-1 text-rose-600 hover:bg-rose-500/15" title="تأشير كـ راجع"><RotateCcw className="w-4 h-4" /> <span className="hidden lg:inline">تأشير كـ راجع</span></Button>}
+                      {canDelete && inv.status !== 'returned' && <Button variant="ghost" size="sm" onClick={() => { setConfirmReturn(inv.id); setReturnReason('الزبون لم يرد / مغلق'); setRestoreStock(true); }} className="gap-1 text-rose-300 hover:bg-rose-500/15" title="تأشير كـ راجع"><RotateCcw className="w-4 h-4" /> <span className="hidden lg:inline">تأشير كـ راجع</span></Button>}
                       {canDelete && <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(inv.id)} className="text-red-400 hover:text-rose-300"><Trash2 className="w-4 h-4" /></Button>}
                     </div></TableCell>
                   </TableRow>
@@ -353,7 +353,7 @@ export default function SalesHistoryPage() {
 
       {confirmDelete && (
         <div className="fixed inset-0 bg-[#18263D]0/20 flex items-center justify-center z-50">
-          <Card className="bg-[#111C2E] border-[#263752]/80 p-6 w-96 shadow-2xl">
+          <Card className="bg-[#111C2E] border-[#263752] p-6 w-96 shadow-2xl">
             <h3 className="font-bold text-lg mb-2">تأكيد الحذف</h3>
             <p className="text-slate-400 mb-6">هل أنت متأكد من حذف هذه الفاتورة؟</p>
             <div className="flex gap-3 justify-end">

@@ -51,7 +51,7 @@ export default function DebtsPage() {
         <CardContent>
           <Table>
             <TableHeader>
-              <TableRow className="border-[#263752]/80">
+              <TableRow className="border-[#263752]">
                 <TableHead>الزبون</TableHead>
                 <TableHead>الهاتف</TableHead>
                 <TableHead>المبلغ المتبقي</TableHead>
@@ -60,7 +60,7 @@ export default function DebtsPage() {
             </TableHeader>
             <TableBody>
               {debts.map(d => (
-                <TableRow key={d.id} className="border-[#263752]/80">
+                <TableRow key={d.id} className="border-[#263752]">
                   <TableCell>{d.customer_name}</TableCell>
                   <TableCell>{d.customer_phone}</TableCell>
                   <TableCell className="text-[#FF6B5B] font-bold">{d.remaining_debt.toLocaleString('en-US')} {currencySymbol()}</TableCell>

@@ -71,7 +71,7 @@ export default function SuppliersPage() {
       {message && <p role="status" className={message.type === 'error' ? 'text-sm text-red-500' : 'text-sm text-emerald-500'}>{message.text}</p>}
 
       {showForm && (
-        <form onSubmit={saveSupplier} className="rounded-xl border border-[#263752]/80 bg-[#111C2E] p-5 space-y-4">
+        <form onSubmit={saveSupplier} className="rounded-xl border border-[#263752] bg-[#111C2E] p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-semibold">إضافة مورد جديد</h2>
             <Button type="button" variant="ghost" size="icon" aria-label="إغلاق" onClick={() => setShowForm(false)}><X className="h-4 w-4" /></Button>
@@ -85,7 +85,7 @@ export default function SuppliersPage() {
         </form>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-[#263752]/80 bg-[#111C2E]">
+      <div className="overflow-hidden rounded-xl border border-[#263752] bg-[#111C2E]">
         <Table>
           <TableHeader><TableRow>
             <TableHead className="px-4 py-3 text-right whitespace-nowrap">الاسم</TableHead>
