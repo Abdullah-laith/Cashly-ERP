@@ -1,7 +1,7 @@
 'use client';
 
 import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
-import { AlertTriangle, Bell, ChevronDown, CreditCard, Copy, LogOut, Menu, Settings, ShieldCheck, User, UserRound } from 'lucide-react';
+import { AlertTriangle, Bell, ChevronDown, CreditCard, Copy, LogOut, Menu, Moon, Settings, ShieldCheck, Sun, User, UserRound } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
@@ -19,6 +19,7 @@ export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
   const [accountOpen, setAccountOpen] = useState(false);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [name, setName] = useState('');
+  const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const noticeBox = useRef<HTMLDivElement>(null);
   const accountBox = useRef<HTMLDivElement>(null);
 
@@ -32,6 +33,8 @@ export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
   };
 
   useEffect(() => {
+    const current = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+    setTheme(current);
     void loadNotices();
     setName(user?.user_metadata?.full_name || user?.email?.split('@')[0] || '');
     const close = (event: MouseEvent) => {
@@ -55,6 +58,13 @@ export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
 
   const logout = async () => { await supabase.auth.signOut(); window.location.href = '/login'; };
   const copyEmail = async () => { if (user?.email) await navigator.clipboard.writeText(user.email); };
+  const toggleTheme = () => {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    document.documentElement.classList.toggle('dark', next === 'dark');
+    document.documentElement.classList.toggle('light', next !== 'dark');
+    try { localStorage.setItem('cashly-theme', next); } catch {}
+  };
 
   return (
     <header className="topbar sticky top-0 z-40 flex items-center px-6">
@@ -81,6 +91,7 @@ export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
         </div>
         <div className="order-1 flex items-center gap-3">
           {onMenuClick && <button type="button" aria-label="فتح القائمة" title="القائمة" onClick={onMenuClick} className="icon-button mobile-menu-button"><Menu className="h-5 w-5" /></button>}
+          <button type="button" aria-label={theme === 'dark' ? 'التبديل إلى الوضع النهاري' : 'التبديل إلى الوضع الليلي'} title={theme === 'dark' ? 'الوضع النهاري' : 'الوضع الليلي'} onClick={toggleTheme} className="icon-button text-orange-500 hover:text-orange-400">{theme === 'dark' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}</button>
           <SoundToggle />
           <div className="relative" ref={noticeBox}>
             <button type="button" aria-label="الإشعارات" aria-expanded={noticeOpen} onClick={() => { if (!noticeOpen) void loadNotices(); setNoticeOpen((value) => !value); }} className="icon-button relative"><Bell className="h-5 w-5" />{notices.length > 0 && <span className="absolute right-1 top-1 min-w-4 rounded-full bg-red-500 px-1 text-center text-[10px] leading-4 text-white">{notices.length}</span>}</button>
