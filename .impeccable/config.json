@@ -1,0 +1,23 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "arial",
+        "createdAt": "2026-12-01T18:02:51.368Z",
+        "reason": "Intentional print-only fallback; the application UI uses Cairo and printed invoices require a broadly available sans-serif fallback."
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "app/globals.css"
+        ],
+        "createdAt": "2026-12-01T18:03:13.443Z",
+        "reason": "Intentional active-navigation markers documented in DESIGN.md; these inset accents communicate the current RTL route."
+      }
+    ]
+  }
+}

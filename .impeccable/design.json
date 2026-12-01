@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-01T00:00:00.000Z",
+  "title": "Design System: Cashly",
+  "extensions": {
+    "colorMeta": {
+      "navy-night": { "role": "neutral", "displayName": "Night Workspace", "canonical": "#0B1120", "tonalRamp": ["#101827", "#172235", "#1E2D44", "#2A3B55", "#52698D", "#94A3B8", "#CBD5E1", "#F1F5F9"] },
+      "navy-card": { "role": "neutral", "displayName": "Card Navy", "canonical": "#111C2E", "tonalRamp": ["#111C2E", "#16243A", "#1C2D47", "#263752", "#52698D", "#94A3B8", "#CBD5E1", "#F1F5F9"] },
+      "navy-field": { "role": "neutral", "displayName": "Field Navy", "canonical": "#18263D", "tonalRamp": ["#18263D", "#20324D", "#2A4161", "#3C5678", "#6982A4", "#A6B7CB", "#D5DEE8", "#F8FAFC"] },
+      "navy-border": { "role": "neutral", "displayName": "Structural Border", "canonical": "#263752", "tonalRamp": ["#172235", "#1E2D44", "#263752", "#3C5678", "#6982A4", "#A6B7CB", "#D5DEE8", "#F8FAFC"] },
+      "navy-border-strong": { "role": "neutral", "displayName": "Strong Field Border", "canonical": "#52698D", "tonalRamp": ["#263752", "#3C5678", "#52698D", "#6982A4", "#94A3B8", "#CBD5E1", "#E2E8F0", "#F8FAFC"] },
+      "text-primary": { "role": "neutral", "displayName": "Primary Text", "canonical": "#F1F5F9", "tonalRamp": ["#1E293B", "#334155", "#475569", "#64748B", "#94A3B8", "#CBD5E1", "#E2E8F0", "#F1F5F9"] },
+      "text-muted": { "role": "neutral", "displayName": "Muted Text", "canonical": "#94A3B8", "tonalRamp": ["#334155", "#475569", "#64748B", "#94A3B8", "#CBD5E1", "#E2E8F0", "#F1F5F9", "#FFFFFF"] },
+      "orange-action": { "role": "primary", "displayName": "Cashly Orange Action", "canonical": "#F97316", "tonalRamp": ["#431407", "#7C2D12", "#9A3412", "#C2410C", "#EA580C", "#F97316", "#FDBA74", "#FFF7ED"] },
+      "orange-brand": { "role": "primary", "displayName": "Cashly Orange Brand", "canonical": "#F47B20", "tonalRamp": ["#431407", "#7C2D12", "#9A3412", "#C2410C", "#E96516", "#F47B20", "#FDBA74", "#FFF7ED"] },
+      "emerald-success": { "role": "secondary", "displayName": "Operational Emerald", "canonical": "#10B981", "tonalRamp": ["#022C22", "#064E3B", "#047857", "#059669", "#10B981", "#6EE7B7", "#A7F3D0", "#ECFDF5"] },
+      "rose-danger": { "role": "tertiary", "displayName": "Danger Rose", "canonical": "#F43F5E", "tonalRamp": ["#4C0519", "#881337", "#BE123C", "#E11D48", "#F43F5E", "#FDA4AF", "#FECDD3", "#FFF1F2"] },
+      "sky-focus": { "role": "secondary", "displayName": "Signal Sky", "canonical": "#38BDF8", "tonalRamp": ["#082F49", "#0C4A6E", "#0369A1", "#0284C7", "#38BDF8", "#7DD3FC", "#BAE6FD", "#F0F9FF"] },
+      "amber-warning": { "role": "tertiary", "displayName": "Caution Amber", "canonical": "#F59E0B", "tonalRamp": ["#451A03", "#78350F", "#B45309", "#D97706", "#F59E0B", "#FCD34D", "#FDE68A", "#FFFBEB"] },
+      "paper": { "role": "neutral", "displayName": "Paper", "canonical": "#FFFFFF", "tonalRamp": ["#1E293B", "#334155", "#475569", "#64748B", "#94A3B8", "#CBD5E1", "#F1F5F9", "#FFFFFF"] }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Cairo Display", "purpose": "Major page and auth-showcase headlines." },
+      "body": { "displayName": "Cairo Arabic UI", "purpose": "All primary Arabic interface copy and operational content." },
+      "label": { "displayName": "Cairo Labels", "purpose": "Compact status, metadata, and subscription labels." }
+    },
+    "shadows": [
+      { "name": "card-lift", "value": "0 2px 12px -3px rgba(0, 0, 0, 0.3)", "purpose": "Default separation for dashboard cards." },
+      { "name": "topbar-ambient", "value": "0 8px 24px rgba(0, 0, 0, 0.18)", "purpose": "Sticky topbar separation." },
+      { "name": "popover-lift", "value": "0 20px 45px rgba(0, 0, 0, 0.35)", "purpose": "Transient menus and overlays." },
+      { "name": "action-glow", "value": "0 8px 24px rgba(249, 115, 22, 0.2)", "purpose": "Primary action emphasis." }
+    ],
+    "motion": [
+      { "name": "state-transition", "value": "160ms ease", "purpose": "Navigation, hover, border, background, and text state changes." },
+      { "name": "control-transition", "value": "200ms ease", "purpose": "Button and input interaction transitions." },
+      { "name": "reduced-motion", "value": "0.01ms", "purpose": "Honors prefers-reduced-motion for transitions and animations." }
+    ],
+    "breakpoints": [
+      { "name": "mobile", "value": "700px" },
+      { "name": "drawer", "value": "768px" },
+      { "name": "tablet", "value": "1100px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Compact orange action button for the main operation on a surface.",
+      "html": "<button class=\"ds-btn-primary\">حفظ التغييرات</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 8px 10px; border: 1px solid #F97316; border-radius: 12px; background: #F97316; color: #FFFFFF; font-family: Cairo, Arial, sans-serif; font-size: 14px; font-weight: 600; white-space: nowrap; transition: background-color 200ms ease, border-color 200ms ease, box-shadow 200ms ease, transform 200ms ease; } .ds-btn-primary:hover { background: #EA580C; border-color: #EA580C; box-shadow: 0 8px 24px rgba(249, 115, 22, 0.2); } .ds-btn-primary:focus-visible { outline: none; border-color: #F97316; box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.2); } .ds-btn-primary:active { transform: translateY(1px); }"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Navy secondary control for supporting actions and alternate paths.",
+      "html": "<button class=\"ds-btn-outline\">إلغاء</button>",
+      "css": ".ds-btn-outline { display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 8px 10px; border: 1px solid #52698D; border-radius: 12px; background: #18263D; color: #F1F5F9; font-family: Cairo, Arial, sans-serif; font-size: 14px; font-weight: 600; white-space: nowrap; transition: background-color 200ms ease, border-color 200ms ease, color 200ms ease; } .ds-btn-outline:hover { border-color: #F97316; background: #1E2E4A; color: #FFFFFF; } .ds-btn-outline:focus-visible { outline: none; border-color: #F97316; box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.2); }"
+    },
+    {
+      "name": "Input Field",
+      "kind": "input",
+      "refersTo": "input-default",
+      "description": "High-contrast rounded work field for Arabic-first data entry.",
+      "html": "<input class=\"ds-input\" placeholder=\"ابحث في السجلات\" aria-label=\"ابحث في السجلات\" />",
+      "css": ".ds-input { width: 100%; height: 40px; min-width: 0; box-sizing: border-box; padding: 4px 12px; border: 1px solid #52698D; border-radius: 20px; background: #18263D; color: #F1F5F9; direction: rtl; font-family: Cairo, Arial, sans-serif; font-size: 14px; transition: border-color 200ms ease, box-shadow 200ms ease; } .ds-input::placeholder { color: #94A3B8; } .ds-input:hover { border-color: #6982A4; } .ds-input:focus-visible { outline: none; border-color: #F97316; box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.2); }"
+    },
+    {
+      "name": "Dashboard Card",
+      "kind": "card",
+      "refersTo": "card-default",
+      "description": "Raised navy container for metrics, tables, and operational sections.",
+      "html": "<section class=\"ds-card\"><h3>ملخص اليوم</h3><p>متابعة سريعة للمبيعات والعمليات.</p></section>",
+      "css": ".ds-card { padding: 16px; overflow: hidden; border: 1px solid #263752; border-radius: 16px; background: #111C2E; color: #F1F5F9; font-family: Cairo, Arial, sans-serif; box-shadow: 0 2px 12px -3px rgba(0, 0, 0, 0.3); } .ds-card h3 { margin: 0; font-size: 16px; line-height: 1.5; font-weight: 700; } .ds-card p { margin: 4px 0 0; color: #94A3B8; font-size: 14px; line-height: 1.75; }"
+    },
+    {
+      "name": "RTL Navigation Link",
+      "kind": "nav",
+      "refersTo": "navigation-link",
+      "description": "Icon-led right-to-left navigation item with a clear active state.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-link is-active\" href=\"#\"><span class=\"ds-nav-icon\" aria-hidden=\"true\"></span><span>لوحة التحكم</span></a><a class=\"ds-nav-link\" href=\"#\"><span class=\"ds-nav-icon\" aria-hidden=\"true\"></span><span>المبيعات</span></a></nav>",
+      "css": ".ds-nav { display: flex; flex-direction: column; gap: 6px; width: 256px; padding: 16px; direction: rtl; background: #111C2E; font-family: Cairo, Arial, sans-serif; } .ds-nav-link { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid transparent; border-radius: 12px; color: #94A3B8; font-size: 14px; font-weight: 600; text-decoration: none; transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease; } .ds-nav-link:hover { border-color: #263752; background: #111C2E; color: #F1F5F9; } .ds-nav-link.is-active { border-color: rgba(16, 185, 129, 0.3); background: rgba(16, 185, 129, 0.12); color: #D1FAE5; box-shadow: inset -3px 0 #10B981; } .ds-nav-icon { width: 24px; height: 24px; flex: 0 0 auto; border: 1px solid rgba(249, 115, 22, 0.3); border-radius: 8px; background: rgba(249, 115, 22, 0.15); }"
+    },
+    {
+      "name": "Success Status Chip",
+      "kind": "chip",
+      "refersTo": "chip-success",
+      "description": "Compact semantic status treatment for active or successful states.",
+      "html": "<span class=\"ds-chip-success\">تم السداد</span>",
+      "css": ".ds-chip-success { display: inline-flex; align-items: center; min-height: 24px; padding: 4px 8px; border-radius: 9999px; background: rgba(16, 185, 129, 0.15); color: #A7F3D0; font-family: Cairo, Arial, sans-serif; font-size: 12px; font-weight: 700; line-height: 1.5; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Digital Store Ledger",
+    "overview": "Cashly's incumbent visual system behaves like a digital store ledger: a dependable operating surface where the next action, the current state, and the numbers that matter remain easy to find. It is an Operate-mode interface, so clarity and speed outrank ornament. The dark navy workspace establishes focus, while orange makes actions legible and warm; emerald, rose, amber, and sky blue provide an explicit status language.\n\nThe system is practical and direct, confident and focused, lively and warm, and reassuringly readable. Rounded surfaces soften the operational density without making the interface playful. Arabic-first typography, right-to-left layout, strong borders, and compact controls support quick scanning during real store work. Depth is created by gently raised surfaces and tonal separation rather than dramatic decoration.",
+    "keyCharacteristics": [
+      "Arabic-first, RTL, operationally dense, and scan-friendly.",
+      "Deep navy workspace with warm orange action emphasis.",
+      "Rounded cards, fields, and controls with clear borders.",
+      "Explicit semantic colors for success, danger, warning, and focus.",
+      "Light motion and restrained elevation for state feedback."
+    ],
+    "rules": [
+      { "name": "The Ledger Contrast Rule", "body": "Keep the navy layers visibly distinct: workspace, card, and field surfaces must not collapse into one undifferentiated dark block.", "section": "colors" },
+      { "name": "The Warm Action Rule", "body": "Reserve orange for action, brand, and attention. Do not use it as a blanket background for every interactive element.", "section": "colors" },
+      { "name": "The Arabic Rhythm Rule", "body": "Keep Arabic text in Cairo and preserve generous line-height in body copy; do not compress Arabic labels to the rhythm of Latin-only UI.", "section": "typography" },
+      { "name": "The Light-Raise Rule", "body": "Surfaces should feel gently raised, not glossy or detached; let tonal separation do most of the work and use shadows to clarify state.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do preserve Arabic RTL as the primary reading and interaction direction.",
+      "Do use the navy tonal ladder to separate workspace, card, and field surfaces.",
+      "Do reserve orange for primary action, brand emphasis, and focused attention.",
+      "Do use emerald, rose, amber, and sky as explicit semantic signals, not decoration.",
+      "Do keep borders visible enough to support scanning on dark surfaces.",
+      "Do maintain visible focus rings and honor reduced-motion preferences.",
+      "Do keep controls compact and task-oriented for daily store operations."
+    ],
+    "donts": [
+      "Don't introduce a bright white dashboard canvas that removes the incumbent navy workspace hierarchy.",
+      "Don't use orange as the background of every control or every card.",
+      "Don't turn the system into glossy glassmorphism; depth is light and functional.",
+      "Don't replace Cairo with a Latin-first font for Arabic product surfaces.",
+      "Don't use rounded shapes without a semantic purpose; pills are for statuses and compact tags.",
+      "Don't hide critical information behind low-contrast slate-on-navy text."
+    ]
+  }
+}
