@@ -1,0 +1,65 @@
+- generic [active] [ref=e1]:
+  - main [ref=e2]:
+    - generic [ref=e3]:
+      - generic [ref=e4]:
+        - generic [ref=e44]:
+          - generic [ref=e45]:
+            - generic [ref=e46]: C
+            - text: Cashly
+          - generic [ref=e47]: منصة إدارة الأعمال
+        - generic [ref=e48]:
+          - paragraph [ref=e49]: إدارة أذكى. نمو أسرع.
+          - heading "أدِر تجارتك بذكاء وسرعة فائقة" [level=1] [ref=e50]
+          - paragraph [ref=e51]: كل ما تحتاجه لمبيعاتك ومخزونك وفواتيرك في مساحة واحدة مصممة لتكبر معك.
+          - generic [ref=e52]:
+            - text: تجربة مجانية كاملة لمدة 7 أيام
+            - generic [ref=e53]: •
+            - text: بدون بطاقة ائتمان
+        - generic [ref=e54]:
+          - generic [ref=e55]:
+            - generic [ref=e56]:
+              - paragraph [ref=e57]: مبيعات اليوم
+              - strong [ref=e58]: +2,450,000 د.ع
+            - generic [ref=e59]: ↗ 18%
+          - generic [ref=e60]:
+            - generic [ref=e61]: ✓
+            - generic [ref=e62]: تم إصدار الفاتورة بنجاح
+      - generic [ref=e64]:
+        - generic [ref=e65]:
+          - link "تسجيل الدخول" [ref=e66] [cursor=pointer]:
+            - /url: /login
+          - link "إنشاء حساب جديد" [ref=e67] [cursor=pointer]:
+            - /url: /signup
+        - generic [ref=e68]:
+          - generic [ref=e69]:
+            - generic [ref=e70]: C
+            - generic [ref=e71]:
+              - paragraph [ref=e72]: Cashly
+              - paragraph [ref=e73]: مساحتك التجارية الذكية
+          - heading "مرحباً بعودتك" [level=1] [ref=e74]
+          - paragraph [ref=e75]: سجّل دخولك واستكمل إدارة تجارتك.
+        - generic [ref=e76]:
+          - generic [ref=e77]:
+            - text: البريد الإلكتروني
+            - textbox "name@example.com" [ref=e83]
+          - generic [ref=e84]:
+            - generic [ref=e85]:
+              - generic [ref=e86]: كلمة المرور
+              - link "نسيت كلمة المرور؟" [ref=e87] [cursor=pointer]:
+                - /url: /forgot-password
+            - generic [ref=e88]:
+              - textbox [ref=e92]
+              - button "إظهار كلمة المرور" [ref=e93]
+          - button "دخول النظام" [ref=e97]
+        - link "◉ تواصل معنا عبر واتساب هل تحتاج مساعدة أو ترغب بتفعيل حساب؟" [ref=e98] [cursor=pointer]:
+          - /url: https://wa.me/9647704032276?text=%D9%85%D8%B1%D8%AD%D8%A8%D8%A7%D9%8B%D8%8C%20%D8%A3%D8%AD%D8%AA%D8%A7%D8%AC%20%D9%85%D8%B3%D8%A7%D8%B9%D8%AF%D8%A9%20%D8%A8%D8%AE%D8%B5%D9%88%D8%B5%20%D8%AA%D8%B3%D8%AC%D9%8A%D9%84%20%D8%A7%D9%84%D8%AF%D8%AE%D9%88%D9%84%20%D8%A3%D9%88%20%D8%A7%D9%84%D8%A7%D8%B4%D8%AA%D8%B1%D8%A7%D9%83%20%D9%81%D9%8A%20%D9%86%D8%B8%D8%A7%D9%85%20Cashly.
+          - generic [ref=e99]: ◉
+          - generic [ref=e100]:
+            - generic [ref=e101]: تواصل معنا عبر واتساب
+            - text: هل تحتاج مساعدة أو ترغب بتفعيل حساب؟
+        - paragraph [ref=e102]:
+          - text: ليس لديك حساب؟
+          - link "أنشئ حساباً مجاناً" [ref=e103] [cursor=pointer]:
+            - /url: /signup
+  - region "Notifications alt+T"
+  - button "Open Next.js Dev Tools" [ref=e109] [cursor=pointer]

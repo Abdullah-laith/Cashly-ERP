@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { monthKeyLabel } from '@/lib/month-selection';
 
 export type PeriodMode = 'daily' | 'monthly' | 'yearly' | 'custom' | 'all';
 export type PeriodSelection = {
@@ -58,7 +59,6 @@ export function periodRange(selection: PeriodSelection) {
   return { start: new Date(`${selection.year}-01-01T00:00:00+03:00`), end: new Date(`${selection.year}-12-31T23:59:59.999+03:00`) };
 }
 
-const monthFormatter = new Intl.DateTimeFormat('ar-IQ', { month: 'long', year: 'numeric', timeZone: BAGHDAD_TIME_ZONE });
 const dayFormatter = new Intl.DateTimeFormat('ar-IQ', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: BAGHDAD_TIME_ZONE });
 const modes: Array<[PeriodMode, string]> = [['daily', 'يومي'], ['monthly', 'شهري'], ['yearly', 'سنوي'], ['custom', 'فترة مخصصة'], ['all', 'الكل']];
 
@@ -81,7 +81,7 @@ export function PeriodNavigator({ value, onChange, className }: { value: PeriodS
     const next = new Date(monthDate.getFullYear(), monthDate.getMonth() + amount, 1);
     update({ month: `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}` });
   };
-  const monthLabel = monthFormatter.format(monthDate);
+  const monthLabel = monthKeyLabel(value.month);
   const dayLabel = value.date ? dayFormatter.format(selectedDate) : 'اختر يوماً';
 
   return <section className={cn('rounded-2xl border border-[#263752] bg-[#111C2E] p-3 shadow-sm', className)} dir="rtl" aria-label="اختيار الفترة الزمنية">

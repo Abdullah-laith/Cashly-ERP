@@ -11,6 +11,7 @@ import { CurrencyInput } from '@/components/ui/CurrencyInput';
 import { useToast } from '@/components/ui/toast-provider';
 import { useOrganization } from '@/components/organization-provider';
 import { logTransaction } from '@/lib/ledger';
+import { isMonthKey, MONTH_SELECTION_STORAGE_KEY, monthKeyFromDate, monthKeyToDate } from '@/lib/month-selection';
 
 type Voucher = {
   id: string;
@@ -40,9 +41,24 @@ export default function AccountsPage() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [selectedMonth, setSelectedMonth] = useState(() => new Date());
   const [monthMode, setMonthMode] = useState<'month' | 'all'>('month');
+
+  useEffect(() => {
+    const savedMonth = window.localStorage.getItem(MONTH_SELECTION_STORAGE_KEY);
+    if (isMonthKey(savedMonth)) setSelectedMonth(monthKeyToDate(savedMonth));
+  }, []);
+
+  useEffect(() => {
+    if (monthMode === 'month') window.localStorage.setItem(MONTH_SELECTION_STORAGE_KEY, monthKeyFromDate(selectedMonth));
+  }, [monthMode, selectedMonth]);
+
+  useEffect(() => {
+    setNewExpense(current => ({ ...current, date: `${selectedMonth.getFullYear()}-${String(selectedMonth.getMonth() + 1).padStart(2, '0')}-01` }));
+  }, [selectedMonth]);
+
   const [viewFilter, setViewFilter] = useState<ViewFilter>('all');
   const [search, setSearch] = useState('');
-  const [newExpense, setNewExpense] = useState({ title: '', amount: '', date: new Date().toISOString().slice(0, 10) });
+  const initialExpenseDate = () => `${selectedMonth.getFullYear()}-${String(selectedMonth.getMonth() + 1).padStart(2, '0')}-01`;
+  const [newExpense, setNewExpense] = useState({ title: '', amount: '', date: initialExpenseDate() });
 
   const loadData = useCallback(async () => {
     let voucherQuery = supabase.from('vouchers').select('*').order('created_at', { ascending: false });
@@ -90,8 +106,9 @@ export default function AccountsPage() {
   const netTotal = receiptTotal - paymentTotal;
   const total = receiptTotal + paymentTotal;
 
-  const moveMonth = (offset: number) => setSelectedMonth(current => new Date(current.getFullYear(), current.getMonth() + offset, 1));
-  const resetMonth = () => { setSelectedMonth(new Date()); setMonthMode('month'); };
+  const moveMonth = (offset: number) => setSelectedMonth(current => { const nextMonth = new Date(current.getFullYear(), current.getMonth() + offset, 1); setNewExpense(expense => ({ ...expense, date: `${nextMonth.getFullYear()}-${String(nextMonth.getMonth() + 1).padStart(2, '0')}-01` })); return nextMonth; });
+  const resetMonth = () => { const today = new Date(); setSelectedMonth(today); setMonthMode('month'); };
+  const chooseMonth = (value: string) => { if (!isMonthKey(value)) return; const nextMonth = monthKeyToDate(value); setSelectedMonth(nextMonth); setMonthMode('month'); setNewExpense(current => ({ ...current, date: `${value}-01` })); };
   const deleteRecord = async (item: RecordItem) => {
     if (!window.confirm('هل أنت متأكد من حذف هذا السجل؟')) return;
     const table = item.source === 'expense' ? 'expenses' : 'vouchers';
@@ -108,7 +125,7 @@ export default function AccountsPage() {
     const { data, error } = await supabase.from('expenses').insert(payload).select().single();
     if (error || !data) return showToast(`تعذر حفظ المصروف: ${error?.message || 'خطأ غير معروف'}`);
     await logTransaction('EXPENSE', data.id, amount, `مصروف: ${newExpense.title.trim()}`);
-    setNewExpense({ title: '', amount: '', date: new Date().toISOString().slice(0, 10) });
+    setNewExpense({ title: '', amount: '', date: initialExpenseDate() });
     showToast('تم تسجيل المصروف بنجاح');
     void loadData();
   };
@@ -131,6 +148,7 @@ export default function AccountsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button type="button" onClick={() => moveMonth(-1)} className="inline-flex items-center gap-1 rounded-xl border border-[#263752] bg-[#18263D] px-3 py-2 text-sm font-semibold text-slate-200 hover:bg-[#1E2E4A]"><ChevronRight className="h-4 w-4" /> الشهر السابق</button>
           <div className="flex items-center gap-2 text-lg font-bold text-slate-100"><CalendarDays className="h-5 w-5 text-orange-400" />{monthMode === 'all' ? 'كل الحركات' : monthLabel(selectedMonth)}</div>
+          <label className="sr-only" htmlFor="accounts-month-picker">اختيار الشهر</label><input id="accounts-month-picker" type="month" value={`${selectedMonth.getFullYear()}-${String(selectedMonth.getMonth() + 1).padStart(2, '0')}`} onChange={event => chooseMonth(event.target.value)} className="rounded-lg border border-[#263752] bg-[#18263D] px-3 py-2 text-sm text-slate-200" aria-label="اختيار الشهر" />
           <button type="button" onClick={() => moveMonth(1)} className="inline-flex items-center gap-1 rounded-xl border border-[#263752] bg-[#18263D] px-3 py-2 text-sm font-semibold text-slate-200 hover:bg-[#1E2E4A]">الشهر التالي <ChevronLeft className="h-4 w-4" /></button>
         </div>
         <div className="mt-4 flex flex-wrap gap-2 border-t border-[#263752] pt-3">
