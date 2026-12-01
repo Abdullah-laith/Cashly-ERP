@@ -60,7 +60,7 @@ export default function CashClosingPage() {
   useEffect(() => { void loadData(); }, [organizationId]);
 
   const cards = useMemo(() => [
-    { label: 'الرصيد الافتتاحي', value: report.openingBalance, icon: Landmark, className: 'text-slate-700 bg-[#18263D]' },
+    { label: 'الرصيد الافتتاحي', value: report.openingBalance, icon: Landmark, className: 'text-slate-300 bg-[#18263D]' },
     { label: 'المبيعات النقدية', value: report.cashSales, icon: Wallet, className: 'text-emerald-700 bg-emerald-50' },
     { label: 'تسديدات الديون النقدية', value: report.debtPayments, icon: TrendingUp, className: 'text-blue-700 bg-blue-50' },
     { label: 'المرتجعات والمصروفات', value: report.returns + report.expenses, icon: TrendingDown, className: 'text-rose-700 bg-rose-50' },
