@@ -155,7 +155,7 @@ export default function PurchasesPage() {
             <div><label className="mb-1 block text-sm">مصاريف إضافية</label><CurrencyInput value={form.extraCosts} onValueChange={value => setForm({ ...form, extraCosts: value })} /></div>
             {!form.productId && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.addToInventory} onChange={event => setForm({ ...form, addToInventory: event.target.checked })} />إضافة المنتج إلى المخزون تلقائياً</label>}
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border pt-4"><p className="text-lg font-bold">الإجمالي: {total.toLocaleString('en-US')} {currencySymbol()}</p><Button type="submit" disabled={saving} className="bg-orange-500/150 text-white hover:bg-orange-600"><Plus className="ml-2 h-4 w-4" />{saving ? 'جارٍ الحفظ...' : 'حفظ الشراء'}</Button></div>
+          <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border pt-4"><p className="text-lg font-bold">الإجمالي: {total.toLocaleString('en-US')} {currencySymbol()}</p><Button type="submit" disabled={saving} className="bg-orange-500 text-white hover:bg-orange-600"><Plus className="ml-2 h-4 w-4" />{saving ? 'جارٍ الحفظ...' : 'حفظ الشراء'}</Button></div>
         </form>
       </CardContent></Card>
       {message && <p role="status" className={message.type === 'error' ? 'text-sm text-red-500' : 'text-sm text-emerald-500'}>{message.text}</p>}

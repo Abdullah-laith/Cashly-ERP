@@ -8,10 +8,10 @@ type Icon3DTone = 'orange' | 'emerald' | 'blue' | 'rose' | 'violet' | 'amber';
 const toneClasses: Record<Icon3DTone, string> = {
   orange: 'bg-gradient-to-br from-orange-500 to-amber-500 shadow-[inset_0_2px_3px_rgba(255,255,255,0.5),inset_0_-2px_4px_rgba(0,0,0,0.2),0_6px_14px_-3px_rgba(249,115,22,0.35)]',
   emerald: 'bg-gradient-to-br from-emerald-500 to-teal-600 shadow-[inset_0_2px_3px_rgba(255,255,255,0.5),inset_0_-2px_4px_rgba(0,0,0,0.2),0_6px_14px_-3px_rgba(16,185,129,0.35)]',
-  blue: 'bg-gradient-to-br from-blue-500 to-indigo-600 shadow-[inset_0_2px_3px_rgba(255,255,255,0.5),inset_0_-2px_4px_rgba(0,0,0,0.2),0_6px_14px_-3px_rgba(37,99,235,0.35)]',
+  blue: 'bg-gradient-to-br from-[#52698D] to-[#263B5D] shadow-[inset_0_2px_3px_rgba(255,255,255,0.25),inset_0_-2px_4px_rgba(0,0,0,0.25),0_6px_14px_-3px_rgba(38,59,93,0.4)]',
   rose: 'bg-gradient-to-br from-rose-500 to-red-600 shadow-[inset_0_2px_3px_rgba(255,255,255,0.5),inset_0_-2px_4px_rgba(0,0,0,0.2),0_6px_14px_-3px_rgba(225,29,72,0.35)]',
-  violet: 'bg-gradient-to-br from-violet-500 to-purple-600 shadow-[inset_0_2px_3px_rgba(255,255,255,0.5),inset_0_-2px_4px_rgba(0,0,0,0.2),0_6px_14px_-3px_rgba(124,58,237,0.35)]',
-  amber: 'bg-gradient-to-br from-amber-400 to-orange-500 shadow-[inset_0_2px_3px_rgba(255,255,255,0.5),inset_0_-2px_4px_rgba(0,0,0,0.2),0_6px_14px_-3px_rgba(245,158,11,0.35)]',
+  violet: 'bg-gradient-to-br from-orange-500 to-[#C2410C] shadow-[inset_0_2px_3px_rgba(255,255,255,0.35),inset_0_-2px_4px_rgba(0,0,0,0.25),0_6px_14px_-3px_rgba(194,65,12,0.4)]',
+  amber: 'bg-gradient-to-br from-orange-400 to-orange-600 shadow-[inset_0_2px_3px_rgba(255,255,255,0.35),inset_0_-2px_4px_rgba(0,0,0,0.25),0_6px_14px_-3px_rgba(249,115,22,0.4)]',
 };
 
 export function Icon3D({ icon: Icon, tone = 'orange', size = 'md', className }: { icon: LucideIcon; tone?: Icon3DTone; size?: 'sm' | 'md' | 'lg'; className?: string }) {

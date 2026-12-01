@@ -20,7 +20,7 @@ export function EmptyState({ title, description, actionLabel, onAction, icon: Ic
       <h3 className="text-base font-bold text-slate-100">{title}</h3>
       {description && <p className="mt-1 max-w-sm text-sm text-slate-400">{description}</p>}
       {actionLabel && onAction && (
-        <Button type="button" onClick={onAction} className="mt-5 bg-orange-500/150 text-white hover:bg-orange-600">
+        <Button type="button" onClick={onAction} className="mt-5 bg-orange-500 text-white hover:bg-orange-600">
           <Plus className="ml-2 h-4 w-4" />
           {actionLabel}
         </Button>
