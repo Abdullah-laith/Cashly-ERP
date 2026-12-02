@@ -2,6 +2,7 @@
 
 import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import { useCallback, useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -23,6 +24,7 @@ import { logAuditEvent } from '@/lib/audit';
 import { useUserRole, canDeleteSales } from '@/lib/permissions';
 import { useUndoToast } from '@/components/ui/UndoToastProvider';
 import { getCached, setCached, invalidateCache } from '@/src/lib/fast-cache';
+import { isMonthKey, monthKeyToDate } from '@/lib/month-selection';
 
 interface Product {
   productId?: string;
@@ -82,11 +84,23 @@ export default function SalesHistoryPage() {
   const canViewCosts = can('view_cost_prices');
   const canViewProfits = can('view_dashboard_profits');
   const { showUndo } = useUndoToast();
+  const searchParams = useSearchParams();
 
   useEffect(() => {
-    const q0 = new URLSearchParams(window.location.search).get('q');
+    const q0 = searchParams.get('q');
     if (q0) setSearchTerm(q0);
-  }, []);
+    const period = searchParams.get('period');
+    const month = searchParams.get('month');
+    const date = searchParams.get('date');
+    const from = searchParams.get('from');
+    const to = searchParams.get('to');
+    if (period === 'today') {
+      const selectedDate = date || new Date().toISOString().slice(0, 10);
+      setPeriodSelection(current => ({ ...current, mode: 'daily', date: selectedDate, startDate: selectedDate, endDate: selectedDate }));
+    } else if (period === 'custom' && from && to) setPeriodSelection(current => ({ ...current, mode: 'custom', startDate: from, endDate: to }));
+    else if (month && isMonthKey(month)) setPeriodSelection(current => ({ ...current, mode: 'monthly', month, date: `${month}-01`, startDate: `${month}-01`, endDate: `${monthKeyToDate(month).getFullYear()}-${String(monthKeyToDate(month).getMonth() + 1).padStart(2, '0')}-${new Date(monthKeyToDate(month).getFullYear(), monthKeyToDate(month).getMonth() + 1, 0).getDate()}` }));
+    else if (period === 'all') setPeriodSelection(current => ({ ...current, mode: 'all' }));
+  }, [searchParams]);
 
   const range = useMemo(() => periodRange(periodSelection), [periodSelection.mode, periodSelection.date, periodSelection.month, periodSelection.year, periodSelection.startDate, periodSelection.endDate]);
   const startDateIso = range?.start.toISOString() ?? '';

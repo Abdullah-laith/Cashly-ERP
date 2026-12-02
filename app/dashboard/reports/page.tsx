@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { isMonthKey, monthKeyToDate } from '@/lib/month-selection';
 import { Download, Printer, Search, MessageCircle, TrendingDown, TrendingUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -38,8 +39,14 @@ export default function ReportsPage() {
   const canViewReports = can('view_reports'); const canViewProfit = can('view_dashboard_profits'); const canViewCost = can('view_cost_prices');
   const tabParam = params.get('tab') as Tab | null; const activeTab: Tab = tabParam && validTabs.has(tabParam) ? tabParam : 'profit';
   const [periodSelection, setPeriodSelection] = useState<PeriodSelection>(() => createPeriodSelection(new Date(), 'monthly'));
-  const [data, setData] = useState<ReportsData>(emptyData); const [loading, setLoading] = useState(true); const [error, setError] = useState<string | null>(null);
-  const [invoiceSearch, setInvoiceSearch] = useState(''); const [productSearch, setProductSearch] = useState(''); const [stockFilter, setStockFilter] = useState<'all' | 'low' | 'out'>('all');
+  const [data, setData] = useState<ReportsData>(emptyData); const [loading, setLoading] = useState(true); const [error, setError] = useState<string | null>(null); const [invoiceSearch, setInvoiceSearch] = useState(''); const [productSearch, setProductSearch] = useState(''); const [stockFilter, setStockFilter] = useState<'all' | 'low' | 'out'>('all');
+  useEffect(() => {
+    const period = params.get('period'); const month = params.get('month'); const date = params.get('date'); const from = params.get('from'); const to = params.get('to');
+    if (period === 'today') { const selectedDate = date || localDateKey(new Date()); setPeriodSelection(current => ({ ...current, mode: 'daily', date: selectedDate, startDate: selectedDate, endDate: selectedDate })); }
+    else if (period === 'custom' && from && to) setPeriodSelection(current => ({ ...current, mode: 'custom', startDate: from, endDate: to }));
+    else if (month && isMonthKey(month)) setPeriodSelection(current => ({ ...current, mode: 'monthly', month }));
+    else if (period === 'all') setPeriodSelection(current => ({ ...current, mode: 'all' }));
+  }, [params]);
   const reportPeriod = useMemo(() => selectionToPeriod(periodSelection), [periodSelection]);
   const load = useCallback(async () => { if (!reportPeriod || !canViewReports) return; setLoading(true); setError(null); try { setData(await getReportsData(reportPeriod, { canViewProfit, canViewCost })); } catch (reason) { setError(reason instanceof Error ? reason.message : 'تعذر تحميل بيانات التقارير'); } finally { setLoading(false); } }, [reportPeriod, canViewReports, canViewProfit, canViewCost]);
   useEffect(() => { void load(); }, [load]);
