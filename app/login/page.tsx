@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Eye, EyeOff, KeyRound, Lock, Mail, ShieldCheck } from 'lucide-react';
+import { BarChart3, Boxes, Eye, EyeOff, FileText, KeyRound, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { saveOrganizationSettings } from '@/lib/organization-settings';
 import { AuthShowcase } from '@/components/auth/AuthShowcase';
@@ -62,6 +62,30 @@ export default function LoginPage() {
           </div>
         </section>
       </div>
+      <section className="auth-login-explainer" aria-labelledby="login-explainer-title">
+        <div className="auth-explainer-inner">
+          <div className="auth-explainer-heading">
+            <span className="auth-explainer-kicker">ابدأ بخطوة صغيرة، وشاهد الفرق يومياً</span>
+            <h2 id="login-explainer-title">نظامك التجاري أوضح من أول أسبوع.</h2>
+            <p>جرّب Cashly على شغلك الحقيقي لمدة 7 أيام، ثم راقب المبيعات والمخزون والفواتير من مكان واحد.</p>
+          </div>
+          <div className="auth-explainer-grid">
+            <article className="auth-explainer-card">
+              <span className="auth-explainer-icon orange"><KeyRound /></span>
+              <div><h3>تجربة كاملة 7 أيام</h3><p>ابدأ بدون بطاقة ائتمان، وجهّز متجرك واكتشف الأدوات على بياناتك الحقيقية.</p></div>
+            </article>
+            <article className="auth-explainer-card">
+              <span className="auth-explainer-icon emerald"><BarChart3 /></span>
+              <div><h3>راقب يومك بوضوح</h3><p>تابع مبيعات اليوم، عدد الفواتير، والأداء من لوحة تحكم بسيطة وسريعة.</p></div>
+            </article>
+            <article className="auth-explainer-card">
+              <span className="auth-explainer-icon sky"><Boxes /></span>
+              <div><h3>مخزون وفواتير مرتبة</h3><p>اعرف ما الذي انباع وما تبقى، وأصدر فواتير PDF وشاركها بسهولة.</p></div>
+            </article>
+          </div>
+          <div className="auth-explainer-proof"><span><strong>7</strong> أيام مجانية</span><span><strong>100%</strong> من أدواتك الأساسية</span><span><strong>24/7</strong> بياناتك متزامنة</span></div>
+        </div>
+      </section>
     </main>
   );
 }
