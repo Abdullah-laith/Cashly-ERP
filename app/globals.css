@@ -1633,3 +1633,84 @@ body, main, section, article, aside, header, footer, nav { border-color: #263752
 .auth-explainer-proof span { display: inline-flex; align-items: center; gap: .4rem; }
 .auth-explainer-proof strong { color: #FB923C; font-size: .95rem; }
 @media (max-width: 760px) { .auth-login-explainer { padding: 3rem 1rem; }.auth-explainer-grid { grid-template-columns: 1fr; gap: .75rem; }.auth-explainer-card { min-height: auto; padding: 1rem; }.auth-explainer-proof { gap: .7rem 1.25rem; } }
+
+/* Shared dark-mode contrast contract for compact actions, badges, and pagination. */
+.dashboard-content button[aria-label^="تعديل"],
+.dashboard-content button[title="تعديل"],
+.dashboard-content button[data-action="edit"] {
+  border: 1px solid rgba(249,115,22,.25) !important;
+  background: rgba(249,115,22,.15) !important;
+  color: #FB923C !important;
+}
+.dashboard-content button[aria-label^="تعديل"]:hover,
+.dashboard-content button[title="تعديل"]:hover,
+.dashboard-content button[data-action="edit"]:hover {
+  background: rgba(249,115,22,.25) !important;
+  color: #FDBA74 !important;
+}
+.dashboard-content button[aria-label^="حذف"],
+.dashboard-content button[title="حذف"],
+.dashboard-content button[data-action="delete"] {
+  border: 1px solid rgba(244,63,94,.25) !important;
+  background: rgba(244,63,94,.15) !important;
+  color: #FB7185 !important;
+}
+.dashboard-content button[aria-label^="حذف"]:hover,
+.dashboard-content button[title="حذف"]:hover,
+.dashboard-content button[data-action="delete"]:hover {
+  background: rgba(244,63,94,.25) !important;
+  color: #FDA4AF !important;
+}
+.dashboard-content button[aria-label*="عرض"],
+.dashboard-content button[aria-label*="طباعة"],
+.dashboard-content button[title="عرض"],
+.dashboard-content button[title="طباعة"],
+.dashboard-content button[data-action="view"],
+.dashboard-content button[data-action="print"] {
+  border: 1px solid rgba(14,165,233,.25) !important;
+  background: rgba(14,165,233,.15) !important;
+  color: #38BDF8 !important;
+}
+.dashboard-content button[aria-label*="عرض"]:hover,
+.dashboard-content button[aria-label*="طباعة"]:hover,
+.dashboard-content button[title="عرض"]:hover,
+.dashboard-content button[title="طباعة"]:hover,
+.dashboard-content button[data-action="view"]:hover,
+.dashboard-content button[data-action="print"]:hover {
+  background: rgba(14,165,233,.25) !important;
+  color: #7DD3FC !important;
+}
+.dashboard-content a[aria-label^="واتساب"],
+.dashboard-content a[data-action="whatsapp"] {
+  border: 1px solid rgba(16,185,129,.25) !important;
+  border-radius: .55rem;
+  background: rgba(16,185,129,.15) !important;
+  color: #34D399 !important;
+}
+.dashboard-content a[aria-label^="واتساب"]:hover,
+.dashboard-content a[data-action="whatsapp"]:hover {
+  background: rgba(16,185,129,.25) !important;
+  color: #6EE7B7 !important;
+}
+.dashboard-content button[aria-label*="السابق"],
+.dashboard-content button[aria-label*="التالي"],
+.dashboard-content button[data-pagination],
+.dashboard-content [data-slot="button"][data-pagination] {
+  background: #18263D !important;
+  border-color: #263752 !important;
+  color: #E2E8F0 !important;
+}
+.dashboard-content button[aria-label*="السابق"]:hover:not(:disabled),
+.dashboard-content button[aria-label*="التالي"]:hover:not(:disabled),
+.dashboard-content button[data-pagination]:hover:not(:disabled),
+.dashboard-content [data-slot="button"][data-pagination]:hover:not(:disabled) {
+  border-color: rgba(249,115,22,.5) !important;
+  color: #FFFFFF !important;
+}
+.dashboard-content button[aria-label*="السابق"]:disabled,
+.dashboard-content button[aria-label*="التالي"]:disabled,
+.dashboard-content button[data-pagination]:disabled,
+.dashboard-content [data-slot="button"][data-pagination]:disabled {
+  cursor: not-allowed;
+  opacity: .4;
+}
