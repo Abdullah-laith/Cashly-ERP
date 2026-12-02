@@ -7,7 +7,7 @@ import {
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useOrganization } from '@/components/organization-provider';
 import { Icon3D } from '@/components/ui/Icon3D';
 import { useUserRole, type Permission } from '@/lib/permissions';
@@ -51,6 +51,10 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
   const pathname = usePathname();
   const { organization, trialDaysRemaining, subscriptionDaysRemaining, isSuperAdmin, returnedCount, trashCount } = useOrganization();
   const [openItems, setOpenItems] = useState<string[]>([]);
+  useEffect(() => {
+    const activeGroup = menuItems.find(item => item.children?.some(child => pathname === child.path));
+    if (activeGroup) setOpenItems([activeGroup.name]);
+  }, [pathname]);
   const { role, can } = useUserRole();
   const menuPermission = (path: string): Permission | null => {
     if (path.startsWith('/dashboard/invoicing')) return 'pos_sell';
