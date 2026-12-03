@@ -26,6 +26,7 @@ SET search_path = public
 AS $$
 DECLARE
   owner_id UUID := auth.uid();
+  jwt_org_id UUID := NULLIF(auth.jwt() ->> 'organization_id', '')::UUID;
   customer_row public.customers;
   invoice_row RECORD;
   remaining NUMERIC := p_amount;
@@ -39,7 +40,7 @@ BEGIN
   SELECT * INTO customer_row
   FROM public.customers
   WHERE id = p_customer_id AND deleted_at IS NULL
-    AND (user_id = owner_id OR organization_id = NULLIF(auth.jwt() ->> 'organization_id', '')::UUID)
+    AND (user_id = owner_id OR (jwt_org_id IS NOT NULL AND organization_id = jwt_org_id))
   FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'العميل غير تابع لحسابك'; END IF;
   IF p_amount > COALESCE(customer_row.balance, 0) + 0.0001 THEN RAISE EXCEPTION 'مبلغ الدفعة أكبر من رصيد العميل'; END IF;
@@ -53,7 +54,7 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'أنشئ صندوقاً قبل تسجيل التحصيل'; END IF;
 
   INSERT INTO public.vouchers (type, amount, treasury_id, account_id, description, payment_method, transaction_date, user_id, organization_id)
-  VALUES ('receipt', p_amount, treasury_row.id, p_customer_id, COALESCE(p_description, 'تحصيل دفعة من العميل'), p_payment_method, CURRENT_DATE, owner_id, NULLIF(auth.jwt() ->> 'organization_id', '')::UUID)
+  VALUES ('receipt', p_amount, treasury_row.id, p_customer_id, COALESCE(p_description, 'تحصيل دفعة من العميل'), p_payment_method, CURRENT_DATE, owner_id, COALESCE(customer_row.organization_id, jwt_org_id))
   RETURNING id INTO voucher_id;
 
   FOR invoice_row IN

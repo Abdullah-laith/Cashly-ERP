@@ -83,6 +83,7 @@ DECLARE
   payment_type_value TEXT := COALESCE(p_payload ->> 'payment_type', 'cash');
   debt_value NUMERIC := COALESCE((p_payload ->> 'remaining_debt')::NUMERIC, 0);
   total_value NUMERIC := COALESCE((p_payload ->> 'total_amount')::NUMERIC, 0);
+  received_value NUMERIC := COALESCE((p_payload ->> 'received_amount')::NUMERIC, 0);
   tenant_ok BOOLEAN;
   customer_id_value UUID := NULLIF(p_payload ->> 'customer_id', '')::UUID;
   customer_name_value TEXT := NULLIF(trim(p_payload ->> 'customer_name'), '');
@@ -91,7 +92,9 @@ DECLARE
   normalized_customer_phone TEXT;
 BEGIN
   IF owner_id IS NULL THEN RAISE EXCEPTION 'يجب تسجيل الدخول أولاً'; END IF;
+  IF org_id IS NULL THEN SELECT organization_id INTO org_id FROM public.user_profiles WHERE id = owner_id; END IF;
   IF warehouse_id_value IS NULL THEN RAISE EXCEPTION 'اختر المخزن قبل إتمام البيع'; END IF;
+  IF received_value < 0 OR received_value > total_value THEN RAISE EXCEPTION 'المبلغ المقبوض غير صحيح'; END IF;
   IF jsonb_array_length(items) = 0 THEN RAISE EXCEPTION 'يجب أن تحتوي الفاتورة على مادة واحدة على الأقل'; END IF;
   IF jsonb_array_length(items) <> (SELECT COUNT(DISTINCT value ->> 'product_id') FROM jsonb_array_elements(items)) THEN
     RAISE EXCEPTION 'لا يمكن تكرار المنتج في الفاتورة';
@@ -174,8 +177,8 @@ BEGIN
     UPDATE public.customers SET balance = COALESCE(balance, 0) + debt_value, last_invoice_date = NOW()
     WHERE id = created_invoice.customer_id;
   END IF;
-  IF payment_type_value IN ('cash', 'نقدي') AND treasury_id_value IS NOT NULL THEN
-    UPDATE public.treasuries SET balance = COALESCE(balance, 0) + total_value WHERE id = treasury_id_value;
+  IF treasury_id_value IS NOT NULL AND received_value > 0 THEN
+    UPDATE public.treasuries SET balance = COALESCE(balance, 0) + received_value WHERE id = treasury_id_value;
   END IF;
 
   RETURN to_jsonb(created_invoice);

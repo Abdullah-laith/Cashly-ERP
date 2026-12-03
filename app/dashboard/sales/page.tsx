@@ -286,11 +286,11 @@ export default function SalesHistoryPage() {
 
 
   return (
-    <div className="p-8 space-y-6 bg-transparent min-h-screen text-slate-100">
+    <div className="w-full min-h-screen space-y-6 bg-transparent p-4 text-slate-100 md:p-6 lg:p-8">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <h1 className="text-2xl font-bold text-slate-100">سجل المبيعات</h1>
+        <div><h1 className="text-2xl font-bold text-slate-100">سجل المبيعات</h1><p className="mt-1 text-sm text-slate-400">كل الفواتير والحركات في شاشة واحدة واسعة.</p></div>
         <div className="flex flex-wrap items-center gap-2"><Button variant="outline" onClick={exportSales} className="border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/15"><Download className="w-4 h-4" /> تصدير Excel</Button><Button variant="outline" onClick={exportToPDF}><FileText className="w-4 h-4" /> تحميل PDF</Button></div>
-        <div className="relative w-64">
+        <div className="relative w-full sm:w-72">
 
           <Search className="absolute right-3 top-3 w-4 h-4 text-slate-400" />
           <Input
@@ -301,6 +301,7 @@ export default function SalesHistoryPage() {
           />
         </div>
       </div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4"><Card><CardContent className="p-4"><p className="text-xs text-slate-400">إجمالي المبيعات</p><p className="mt-1 tabular-nums text-lg font-bold text-orange-300">{filteredInvoices.reduce((sum, inv) => sum + Number(inv.total_amount || 0), 0).toLocaleString('en-US')} {currencySymbol()}</p></CardContent></Card><Card><CardContent className="p-4"><p className="text-xs text-slate-400">إجمالي الأرباح</p><p className="mt-1 tabular-nums text-lg font-bold text-emerald-300">{filteredInvoices.reduce((sum, inv) => sum + Number(inv.profit_total || 0), 0).toLocaleString('en-US')} {currencySymbol()}</p></CardContent></Card><Card><CardContent className="p-4"><p className="text-xs text-slate-400">عدد الفواتير</p><p className="mt-1 tabular-nums text-lg font-bold">{filteredInvoices.length.toLocaleString('en-US')}</p></CardContent></Card><Card><CardContent className="p-4"><p className="text-xs text-slate-400">الفواتير الآجلة</p><p className="mt-1 tabular-nums text-lg font-bold text-amber-300">{filteredInvoices.filter(inv => inv.payment_type === 'آجل').length.toLocaleString('en-US')}</p></CardContent></Card></div>
       <PeriodNavigator value={periodSelection} onChange={setPeriodSelection} />
 
       <Card className="bg-[#111C2E] border border-[#263752] rounded-2xl overflow-hidden shadow-xl">
@@ -310,7 +311,7 @@ export default function SalesHistoryPage() {
           ) : filteredInvoices.length === 0 ? (
             <EmptyState title="لا توجد مبيعات بعد" description="ستظهر الفواتير هنا بعد إتمام أول عملية بيع." actionLabel="إنشاء أول فاتورة" onAction={() => { window.location.href = '/dashboard/invoicing'; }} />
           ) : (
-            <div className="overflow-x-auto"><Table className="min-w-[760px] table-fixed w-full">
+            <div className="overflow-x-auto"><Table className="w-full min-w-[1180px] table-auto">
               <TableHeader>
                 <TableRow className="border-[#263752] hover:bg-transparent">
                   <TableHead className="text-right px-4 py-3.5 text-slate-400">التاريخ والوقت</TableHead>

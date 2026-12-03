@@ -15,22 +15,28 @@
     --success: #12966f;
   }
 
-  html { background: #0B1120; }
+  html { background: #0B1120; font-family: var(--font-ibm-plex-sans-arabic), sans-serif; }
+  body, input, button, select, textarea, table { background: #0B1120; color: #F1F5F9; font-family: inherit; }
   body { background: #0B1120; color: #F1F5F9; }
+  .tabular-nums, .tabular-nums * { font-variant-numeric: tabular-nums; }
   html.dark { background: #0B1120; }
   html.dark body { background: #0B1120; color: #18263D; }
   button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid #38BDF8; outline-offset: 2px; }
 }
 
 @media print {
-  @page { size: A4; margin: 12mm; }
-  html, body { width: auto !important; min-width: 0 !important; min-height: 0 !important; margin: 0 !important; background: #fff !important; color: #000 !important; }
+  @page { size: A4 portrait; margin: 12mm; }
+  html, body { width: auto !important; min-width: 0 !important; min-height: 0 !important; margin: 0 !important; background: #fff !important; color: #0F172A !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
   body * { visibility: hidden !important; }
   #printable-invoice, #printable-invoice * { visibility: visible !important; }
   #printable-invoice { display: block !important; position: absolute !important; inset: 0 !important; width: 100% !important; margin: 0 !important; padding: 0 !important; background: #fff !important; color: #000 !important; }
   #printable-report, #printable-report * { visibility: visible !important; }
   #printable-report { display: block !important; position: absolute !important; inset: 0 !important; width: 100% !important; margin: 0 !important; padding: 0 !important; background: #fff !important; color: #000 !important; }
-  #printable-report [data-slot="card"] { border: 1px solid #000 !important; box-shadow: none !important; }
+  #printable-report [data-slot="card"] { border: 1px solid #CBD5E1 !important; box-shadow: none !important; }
+  #printable-report, #printable-report * { overflow: visible !important; max-height: none !important; }
+  #printable-report table { page-break-inside: auto !important; }
+  #printable-report thead { display: table-header-group !important; }
+  #printable-report tr { break-inside: avoid !important; page-break-inside: avoid !important; }
   aside, header, nav, button, input, textarea, select, .no-print { display: none !important; }
   .print-only, .print-report-heading { display: block !important; }
   table { border-collapse: collapse !important; color: #000 !important; background: #fff !important; }
@@ -1007,7 +1013,11 @@ html.dark tr:hover {
   #printable-invoice { display: block !important; position: absolute !important; inset: 0 !important; width: 100% !important; margin: 0 !important; padding: 0 !important; background: #111C2E !important; color: #000 !important; }
   #printable-report, #printable-report * { visibility: visible !important; }
   #printable-report { display: block !important; position: absolute !important; inset: 0 !important; width: 100% !important; margin: 0 !important; padding: 0 !important; background: #111C2E !important; color: #000 !important; }
-  #printable-report [data-slot="card"] { border: 1px solid #000 !important; box-shadow: none !important; }
+  #printable-report [data-slot="card"] { border: 1px solid #CBD5E1 !important; box-shadow: none !important; }
+  #printable-report, #printable-report * { overflow: visible !important; max-height: none !important; }
+  #printable-report table { page-break-inside: auto !important; }
+  #printable-report thead { display: table-header-group !important; }
+  #printable-report tr { break-inside: avoid !important; page-break-inside: avoid !important; }
   aside, header, nav, button, input, textarea, select, .no-print { display: none !important; }
   .print-only, .print-report-heading { display: block !important; }
   table { border-collapse: collapse !important; color: #000 !important; background: #111C2E !important; }

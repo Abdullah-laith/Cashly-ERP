@@ -210,7 +210,8 @@ export default function InvoicingPage() {
       (!normalizedPhone && normalizeCustomerText(candidate.name) === normalizeCustomerText(customer.name))
     );
     if (existing) return chooseCustomer(existing);
-    const { data, error } = await supabase.from('customers').insert([{ ...customer, phone: normalizedPhone || null, customer_type: customerType, organization_id: organizationId }]).select().single();
+    const { data: { user } } = await supabase.auth.getUser();
+    const { data, error } = await supabase.from('customers').insert([{ ...customer, phone: normalizedPhone || null, customer_type: customerType, organization_id: organizationId, user_id: user?.id || null }]).select().single();
     if (error) return toast.error(`تعذر حفظ الزبون: ${error.message}`);
     soundEngine.playSave();
     setCustomers([...(customers || []), data]);
@@ -229,13 +230,18 @@ export default function InvoicingPage() {
     setSaving(true);
     try {
       const normalizedPhone = normalizeCustomerPhone(customer.phone);
+      if (!selectedCustomer && customer.name.trim()) {
+        const existing = customers.find(candidate => (normalizedPhone && normalizeCustomerPhone(candidate.phone) === normalizedPhone) || normalizeCustomerText(candidate.name) === normalizeCustomerText(customer.name));
+        if (existing) chooseCustomer(existing);
+      }
       // Only an explicitly selected suggestion reuses a customer. A typed name/phone
       // that was not selected is intentionally treated as a new customer by the RPC.
-      const matchingCustomer = selectedCustomer || null;
+      const matchingCustomer = selectedCustomer || customers.find(candidate => (normalizedPhone && normalizeCustomerPhone(candidate.phone) === normalizedPhone) || normalizeCustomerText(candidate.name) === normalizeCustomerText(customer.name)) || null;
       const payload: any = {
         invoice_number: invoiceNumber, customer_id: matchingCustomer?.id || null,
         customer_name: matchingCustomer?.name || customer.name || 'عميل نقدي', customer_phone: matchingCustomer?.phone || normalizedPhone || null,
         total_amount: total, payment_type: payment, payment_currency: selectedPaymentCurrency, exchange_rate: selectedPaymentCurrency === organization.default_currency ? 1 : exchangeRate, remaining_debt: payment === 'cash' ? 0 : due,
+        received_amount: payment === 'cash' ? total : receivedInBaseCurrency,
         created_at: (() => {
           const selected = invoiceDate ? new Date(`${invoiceDate}T00:00:00+03:00`) : new Date();
           const current = new Date();

@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { CurrencyInput } from '@/components/ui/CurrencyInput';
 import { toast } from 'sonner';
 import { invalidateCache } from '@/src/lib/fast-cache';
+import { useOrganization } from '@/components/organization-provider';
 
 const numberFormatter = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 const dateFormatter = new Intl.DateTimeFormat('ar-IQ', { year: 'numeric', month: 'short', day: 'numeric' });
@@ -34,6 +35,7 @@ const dateLabel = (value: string | null) => value ? dateFormatter.format(new Dat
 
 export default function DebtsPage() {
   useCurrencySubscription();
+  const { organizationId } = useOrganization();
   const [tab, setTab] = useState<Tab>('customers');
   const [customers, setCustomers] = useState<CustomerDebt[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierDebt[]>([]);
@@ -45,6 +47,7 @@ export default function DebtsPage() {
   const [paymentCustomer, setPaymentCustomer] = useState<CustomerDebt | null>(null);
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('نقداً');
+  const [paymentNote, setPaymentNote] = useState('');
   const [savingPayment, setSavingPayment] = useState(false);
 
   const loadDebts = useCallback(async () => {
@@ -53,12 +56,12 @@ export default function DebtsPage() {
     const monthStart = new Date();
     monthStart.setDate(1);
     monthStart.setHours(0, 0, 0, 0);
-    const [customerResult, invoiceResult, supplierResult, receiptsResult] = await Promise.all([
-      supabase.from('customers').select('id, name, phone, balance, created_at').is('deleted_at', null),
-      supabase.from('invoices').select('customer_id, customer_name, remaining_debt, created_at').is('deleted_at', null).neq('status', 'returned').gt('remaining_debt', 0).order('created_at', { ascending: false }),
-      supabase.from('suppliers').select('id, name, phone, balance, created_at').is('deleted_at', null).gt('balance', 0).order('balance', { ascending: false }),
-      supabase.from('vouchers').select('amount').eq('type', 'receipt').gte('created_at', monthStart.toISOString()),
-    ]);
+    let customerQuery = supabase.from('customers').select('id, name, phone, balance, created_at').is('deleted_at', null);
+    let invoiceQuery = supabase.from('invoices').select('customer_id, customer_name, remaining_debt, created_at').is('deleted_at', null).neq('status', 'returned').gt('remaining_debt', 0).order('created_at', { ascending: false });
+    let supplierQuery = supabase.from('suppliers').select('id, name, phone, balance, created_at').is('deleted_at', null).gt('balance', 0).order('balance', { ascending: false });
+    let receiptsQuery = supabase.from('vouchers').select('amount').eq('type', 'receipt').gte('created_at', monthStart.toISOString());
+    if (organizationId) { customerQuery = customerQuery.eq('organization_id', organizationId); invoiceQuery = invoiceQuery.eq('organization_id', organizationId); supplierQuery = supplierQuery.eq('organization_id', organizationId); receiptsQuery = receiptsQuery.eq('organization_id', organizationId); }
+    const [customerResult, invoiceResult, supplierResult, receiptsResult] = await Promise.all([customerQuery, invoiceQuery, supplierQuery, receiptsQuery]);
     const queryError = customerResult.error || invoiceResult.error || supplierResult.error || receiptsResult.error;
     if (queryError) {
       setError(`تعذر تحميل مركز التحصيل: ${queryError.message}`);
@@ -83,7 +86,7 @@ export default function DebtsPage() {
     setSuppliers(((supplierResult.data || []) as Array<{ id: string; name: string; phone: string | null; balance: number | string | null; created_at: string }>).map(supplier => ({ ...supplier, balance: Number(supplier.balance || 0) })));
     setCollectedThisMonth((receiptsResult.data || []).reduce((sum, voucher) => sum + Number(voucher.amount || 0), 0));
     setLoading(false);
-  }, []);
+  }, [organizationId]);
 
   useEffect(() => { void loadDebts(); }, [loadDebts]);
 
@@ -99,6 +102,7 @@ export default function DebtsPage() {
     setPaymentCustomer(customer);
     setPaymentAmount(String(customer.balance));
     setPaymentMethod('نقداً');
+    setPaymentNote('');
   };
 
   const savePayment = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -114,7 +118,7 @@ export default function DebtsPage() {
       p_customer_id: paymentCustomer.id,
       p_amount: amount,
       p_payment_method: paymentMethod,
-      p_description: `تحصيل دفعة من العميل ${paymentCustomer.name}`,
+      p_description: paymentNote.trim() || `تحصيل دفعة من العميل ${paymentCustomer.name}`,
     });
     if (paymentError) {
       toast.error(`تعذر تسجيل الدفعة: ${paymentError.message}`);
@@ -146,7 +150,7 @@ export default function DebtsPage() {
         {tab === 'customers' ? <div className="overflow-x-auto"><table className="w-full min-w-[980px] text-right text-sm"><thead className="bg-[#18263D] text-xs text-slate-300"><tr className="border-b border-[#263752]"><th className="px-4 py-3">الزبون</th><th className="px-4 py-3">رقم الهاتف</th><th className="px-4 py-3">آخر فاتورة / حركة</th><th className="px-4 py-3">المبلغ المتبقي</th><th className="px-4 py-3">الإجراءات</th></tr></thead><tbody>{!loading && filteredCustomers.map(customer => <tr key={customer.id} className="border-b border-[#263752] transition hover:bg-[#18263D]"><td className="px-4 py-4"><Link href={`/dashboard/customers/${customer.id}`} className="font-bold text-slate-100 hover:text-orange-300">{customer.name}</Link></td><td className="px-4 py-4"><div className="flex items-center gap-2"><span className="text-slate-300">{customer.phone || '—'}</span>{customer.phone && <a href={`https://wa.me/${normalizeCustomerPhone(customer.phone).replace(/^0/, '964')}?text=${encodeURIComponent(`أهلاً ${customer.name}، نذكّركم بلطف بأن المبلغ المتبقي بذمتكم هو ${money(customer.balance)}. شكراً لتعاملكم معنا.`)}`} target="_blank" rel="noreferrer" aria-label={`إرسال تذكير واتساب إلى ${customer.name}`} className="rounded-lg p-1.5 text-emerald-300 hover:bg-emerald-500/15"><MessageCircle className="h-4 w-4" /></a>}</div></td><td className="px-4 py-4 text-slate-400">{dateLabel(customer.lastActivity)}</td><td className="px-4 py-4 font-bold tabular-nums text-rose-400">{money(customer.balance)}</td><td className="px-4 py-4"><div className="flex flex-wrap gap-2"><Button size="sm" onClick={() => openPayment(customer)} className="border border-emerald-500/25 bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25"><Wallet className="h-4 w-4" /> تسديد دفعة</Button><Link href={`/dashboard/customers/${customer.id}`} className="inline-flex h-7 items-center gap-1 rounded-xl border border-sky-500/25 bg-sky-500/15 px-2.5 text-xs font-semibold text-sky-400 hover:bg-sky-500/25"><FileText className="h-3.5 w-3.5" /> كشف الحساب</Link></div></td></tr>)}</tbody></table>{!loading && filteredCustomers.length === 0 && <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center"><CheckCircle2 className="h-12 w-12 text-emerald-400" /><h2 className="text-xl font-bold text-slate-100">ممتاز! لا توجد ديون متبقية حالياً</h2><p className="max-w-md text-sm leading-6 text-slate-400">ستظهر هنا تلقائياً أي فاتورة يتم بيعها بطريقة الدفع (آجل / دين)</p><Link href="/dashboard/invoicing" className="mt-2 inline-flex h-10 items-center gap-2 rounded-xl bg-[#F97316] px-4 text-sm font-bold text-white hover:bg-orange-500"><Plus className="h-4 w-4" /> إنشاء فاتورة جديدة</Link></div>}{loading && <div className="px-6 py-16 text-center text-sm text-slate-400">جارٍ تحميل أرصدة العملاء...</div>}</div> : <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-right text-sm"><thead className="bg-[#18263D] text-xs text-slate-300"><tr className="border-b border-[#263752]"><th className="px-4 py-3">المورد</th><th className="px-4 py-3">رقم الهاتف</th><th className="px-4 py-3">الرصيد المستحق</th><th className="px-4 py-3">الإجراء</th></tr></thead><tbody>{filteredSuppliers.map(supplier => <tr key={supplier.id} className="border-b border-[#263752] hover:bg-[#18263D]"><td className="px-4 py-4 font-bold">{supplier.name}</td><td className="px-4 py-4 text-slate-300">{supplier.phone || '—'}</td><td className="px-4 py-4 font-bold tabular-nums text-rose-400">{money(supplier.balance)}</td><td className="px-4 py-4"><Link href="/dashboard/purchases/suppliers" className="text-sky-400 hover:text-sky-300">فتح ملف المورد</Link></td></tr>)}</tbody></table>{filteredSuppliers.length === 0 && <div className="px-6 py-16 text-center text-sm text-slate-400">لا توجد ديون موردين مسجلة حالياً.</div>}</div>}
       </section>
 
-      {paymentCustomer && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setPaymentCustomer(null); }}><form onSubmit={savePayment} className="w-full max-w-md space-y-5 rounded-2xl border border-[#263752] bg-[#111C2E] p-6 shadow-2xl"><div className="flex items-start justify-between gap-3"><div><p className="text-sm font-bold text-emerald-400">تحصيل دفعة</p><h2 className="mt-1 text-xl font-bold">{paymentCustomer.name}</h2><p className="mt-1 text-sm text-slate-400">الرصيد الحالي: {money(paymentCustomer.balance)}</p></div><button type="button" aria-label="إغلاق" onClick={() => setPaymentCustomer(null)} className="rounded-lg p-2 text-slate-400 hover:bg-[#18263D] hover:text-white"><X className="h-5 w-5" /></button></div><label className="grid gap-1.5 text-sm font-semibold text-slate-300">مبلغ الدفعة ({currencySymbol()})<CurrencyInput value={paymentAmount} onValueChange={setPaymentAmount} required autoFocus placeholder="أدخل المبلغ" /></label><label className="grid gap-1.5 text-sm font-semibold text-slate-300">طريقة التحصيل<select value={paymentMethod} onChange={event => setPaymentMethod(event.target.value)} className="h-10 rounded-xl border border-[#263752] bg-[#18263D] px-3 font-normal text-slate-100"><option>نقداً</option><option>بطاقة</option><option>تحويل مصرفي</option></select></label><div className="flex gap-2"><Button type="button" variant="outline" className="flex-1" onClick={() => setPaymentAmount(String(paymentCustomer.balance))}>سداد كامل الدين</Button><Button type="submit" disabled={savingPayment} className="flex-1 bg-emerald-600 text-white hover:bg-emerald-500">{savingPayment ? 'جارٍ التسجيل...' : 'تسجيل الدفعة'}</Button></div></form></div>}
+      {paymentCustomer && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setPaymentCustomer(null); }}><form onSubmit={savePayment} className="w-full max-w-md space-y-5 rounded-2xl border border-[#263752] bg-[#111C2E] p-6 shadow-2xl"><div className="flex items-start justify-between gap-3"><div><p className="text-sm font-bold text-emerald-400">تحصيل دفعة</p><h2 className="mt-1 text-xl font-bold">{paymentCustomer.name}</h2><p className="mt-1 text-sm text-slate-400">الرصيد الحالي: {money(paymentCustomer.balance)}</p></div><button type="button" aria-label="إغلاق" onClick={() => setPaymentCustomer(null)} className="rounded-lg p-2 text-slate-400 hover:bg-[#18263D] hover:text-white"><X className="h-5 w-5" /></button></div><label className="grid gap-1.5 text-sm font-semibold text-slate-300">مبلغ الدفعة ({currencySymbol()})<CurrencyInput value={paymentAmount} onValueChange={setPaymentAmount} required autoFocus placeholder="أدخل المبلغ" /></label><label className="grid gap-1.5 text-sm font-semibold text-slate-300">ملاحظة اختيارية<textarea value={paymentNote} onChange={event => setPaymentNote(event.target.value)} rows={2} placeholder="أضف ملاحظة للسند" className="rounded-xl border border-[#263752] bg-[#18263D] px-3 py-2 text-sm font-normal text-slate-100 outline-none focus:border-orange-400" /></label><label className="grid gap-1.5 text-sm font-semibold text-slate-300">طريقة التحصيل<select value={paymentMethod} onChange={event => setPaymentMethod(event.target.value)} className="h-10 rounded-xl border border-[#263752] bg-[#18263D] px-3 font-normal text-slate-100"><option>نقداً</option><option>بطاقة</option><option>تحويل مصرفي</option></select></label><div className="flex gap-2"><Button type="button" variant="outline" className="flex-1" onClick={() => setPaymentAmount(String(paymentCustomer.balance))}>سداد كامل الدين</Button><Button type="submit" disabled={savingPayment} className="flex-1 bg-emerald-600 text-white hover:bg-emerald-500">{savingPayment ? 'جارٍ التسجيل...' : 'تسجيل الدفعة'}</Button></div></form></div>}
     </div>
   );
 }

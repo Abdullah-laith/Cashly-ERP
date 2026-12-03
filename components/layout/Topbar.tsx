@@ -1,8 +1,9 @@
 'use client';
 
 import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
-import { AlertTriangle, Bell, ChevronDown, CreditCard, Copy, LogOut, Menu, Settings, ShieldCheck, User, UserRound } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Bell, ChevronDown, CreditCard, Copy, LogOut, Menu, Settings, ShieldCheck, User, UserRound } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import SoundToggle from '@/components/sound-toggle';
@@ -14,6 +15,8 @@ type Notice = { id: string; text: string; href: string; kind: 'stock' | 'debt' }
 
 export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
   useCurrencySubscription();
+  const router = useRouter();
+  const pathname = usePathname();
   const { organization, role: dashboardRole, user, isSuperAdmin, can, subscriptionDaysRemaining } = useDashboard();
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -79,6 +82,7 @@ export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
           </div>}
         </div>
         <div className="order-1 flex items-center gap-3">
+          {pathname !== '/dashboard' && <button type="button" onClick={() => { if (window.history.length > 1 && document.referrer.startsWith(window.location.origin)) router.back(); else router.push('/dashboard'); }} className="print:hidden inline-flex items-center gap-2 rounded-xl border border-[#263752] bg-[#18263D] px-3 py-1.5 text-sm font-semibold text-slate-200 transition hover:border-orange-500/50 hover:text-white" aria-label="رجوع"><ArrowRight className="h-4 w-4" />رجوع</button>}
           {onMenuClick && <button type="button" aria-label="فتح القائمة" title="القائمة" onClick={onMenuClick} className="icon-button mobile-menu-button"><Menu className="h-5 w-5" /></button>}
           <SoundToggle />
           <div className="relative" ref={noticeBox}>
