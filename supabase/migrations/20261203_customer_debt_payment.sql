@@ -43,7 +43,7 @@ BEGIN
     AND (user_id = owner_id OR (jwt_org_id IS NOT NULL AND organization_id = jwt_org_id))
   FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'العميل غير تابع لحسابك'; END IF;
-  IF p_amount > COALESCE(customer_row.balance, 0) + 0.0001 THEN RAISE EXCEPTION 'مبلغ الدفعة أكبر من رصيد العميل'; END IF;
+  IF p_amount > COALESCE((SELECT SUM(remaining_debt) FROM public.invoices WHERE customer_id = p_customer_id AND deleted_at IS NULL AND COALESCE(status, 'completed') <> 'returned'), 0) + 0.0001 THEN RAISE EXCEPTION 'مبلغ الدفعة أكبر من رصيد العميل'; END IF;
 
   SELECT * INTO treasury_row
   FROM public.treasuries
@@ -71,7 +71,7 @@ BEGIN
     remaining := remaining - applied;
   END LOOP;
 
-  UPDATE public.customers SET balance = GREATEST(0, COALESCE(balance, 0) - p_amount) WHERE id = p_customer_id;
+  UPDATE public.customers SET balance = COALESCE((SELECT SUM(remaining_debt) FROM public.invoices WHERE customer_id = p_customer_id AND deleted_at IS NULL AND COALESCE(status, 'completed') <> 'returned'), 0), last_invoice_date = NOW() WHERE id = p_customer_id;
   UPDATE public.treasuries SET balance = COALESCE(balance, 0) + p_amount WHERE id = treasury_row.id;
 
   RETURN jsonb_build_object('voucher_id', voucher_id, 'customer_id', p_customer_id, 'amount', p_amount, 'treasury_id', treasury_row.id);

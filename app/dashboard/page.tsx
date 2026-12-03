@@ -20,6 +20,7 @@ import { soundEngine } from '@/lib/sound-engine';
 import { EmptyState, CardSkeleton } from '@/components/ui/EmptyState';
 import { getCached, setCached, invalidateCache } from '@/src/lib/fast-cache';
 import { isMonthKey, MONTH_SELECTION_STORAGE_KEY } from '@/lib/month-selection';
+import { getReceivables } from '@/src/lib/debts';
 
 type Period = 'today' | 'month' | 'year' | 'all';
 type Invoice = {
@@ -90,7 +91,7 @@ export default function DashboardPage() {
   useCurrencySubscription();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { organization, can } = useOrganization();
+  const { organization, organizationId, can } = useOrganization();
   const [periodSelection, setPeriodSelection] = useState<PeriodSelection>(() => createPeriodSelection(new Date(), 'monthly'));
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [hoveredSegment, setHoveredSegment] = useState<string | null>(null);
@@ -126,7 +127,7 @@ export default function DashboardPage() {
     : periodLabel[period];
   const fetchDashboard = useCallback(async () => {
     const range = periodRange(periodSelection);
-    const cacheKey = `dashboard:${range?.start.toISOString() || 'all'}:${range?.end.toISOString() || 'all'}`;
+    const cacheKey = `dashboard:${organizationId || 'default'}:${range?.start.toISOString() || 'all'}:${range?.end.toISOString() || 'all'}`;
     const cached = getCached<{ invoices: Invoice[]; invoiceItems: InvoiceItem[]; stats: typeof stats }>(cacheKey);
     if (cached) { setInvoices(cached.invoices); setInvoiceItems(cached.invoiceItems); setStats(cached.stats); setLoading(false); }
     else setLoading(true);
@@ -137,20 +138,21 @@ export default function DashboardPage() {
     const expensesQuery = supabase.from('expenses').select('amount,created_at');
     const expenseVouchersQuery = supabase.from('vouchers').select('amount,created_at').eq('type', 'expense');
     const receiptsQuery = supabase.from('vouchers').select('amount,created_at').eq('type', 'receipt');
-    const [invoiceResult, purchasesResult, expensesResult, expenseVouchersResult, debtsResult, receiptsResult] = await Promise.all([
+    const receivablesPromise = getReceivables(organizationId);
+    const [invoiceResult, purchasesResult, expensesResult, expenseVouchersResult, receivablesResult, receiptsResult] = await Promise.all([
       range ? invoiceQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : invoiceQuery,
       range ? purchasesQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : purchasesQuery,
       range ? expensesQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : expensesQuery,
       range ? expenseVouchersQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : expenseVouchersQuery,
-      supabase.from('invoices').select('remaining_debt').is('deleted_at', null).neq('status', 'returned').gt('remaining_debt', 0),
+      receivablesPromise,
       range ? receiptsQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : receiptsQuery,
     ]);
     const invoiceIds = (invoiceResult.data || []).map(invoice => invoice.id).filter(Boolean);
     const itemsResult = invoiceIds.length ? await supabase.from('invoice_items').select('invoice_id, product_id, quantity, price, cost_price, products(cost_price, buy_price)').in('invoice_id', invoiceIds) : { data: [], error: null };
-    for (const [label, result] of [['invoices', invoiceResult], ['purchases', purchasesResult], ['expenses', expensesResult], ['expense vouchers', expenseVouchersResult], ['receivables', debtsResult], ['receipts', receiptsResult]] as const) {
+    for (const [label, result] of [['invoices', invoiceResult], ['purchases', purchasesResult], ['expenses', expensesResult], ['expense vouchers', expenseVouchersResult], ['receipts', receiptsResult]] as const) {
       if (result.error) console.error(`Failed to load dashboard ${label}:`, result.error.message);
     }
-    const failed = [invoiceResult, purchasesResult, expensesResult, expenseVouchersResult, debtsResult, receiptsResult, itemsResult].find(result => result.error);
+    const failed = [invoiceResult, purchasesResult, expensesResult, expenseVouchersResult, receiptsResult, itemsResult].find(result => result.error);
     if (failed?.error) {
       setLoadError('تعذر تحديث ملخص لوحة التحكم. تحقق من الاتصال ثم حاول مرة أخرى.');
       setLoading(false);
@@ -169,13 +171,13 @@ export default function DashboardPage() {
     const cashSales = activeInvoices.filter(invoice => invoice.payment_type === 'cash' || invoice.payment_type === 'نقدي').reduce((total, invoice) => total + Number(invoice.total_amount || 0), 0);
     setInvoices(activeInvoices);
     setInvoiceItems(rows);
-    const nextStats = { purchases: sum((purchasesResult.data || []).map(row => row.total_cost)), expenses: sum((expensesResult.data || []).map(row => row.amount)) + sum((expenseVouchersResult.data || []).map(row => row.amount)), receivables: sum((debtsResult.data || []).map(row => row.remaining_debt)), cogs, netSales, cashIn: cashSales + sum((receiptsResult.data || []).map(row => row.amount)) };
+    const nextStats = { purchases: sum((purchasesResult.data || []).map(row => row.total_cost)), expenses: sum((expensesResult.data || []).map(row => row.amount)) + sum((expenseVouchersResult.data || []).map(row => row.amount)), receivables: receivablesResult.totalReceivables, cogs, netSales, cashIn: cashSales + sum((receiptsResult.data || []).map(row => row.amount)) };
     setCached(cacheKey, { invoices: activeInvoices, invoiceItems: rows, stats: nextStats });
     setStats(nextStats);
     setLastUpdated(new Date());
     setLoading(false);
     setIsRefreshing(false);
-  }, [periodSelection]);
+  }, [organizationId, periodSelection]);
 
   useEffect(() => {
     setNow(new Date());
@@ -270,7 +272,7 @@ export default function DashboardPage() {
   const kpiCards = [
     { title: `إجمالي المبيعات ${periodScope}`, value: sales, href: `/dashboard/sales?${periodQuery}`, icon: TrendingUp, tone: 'emerald' as const, note: `${invoices.length.toLocaleString('en-US')} فاتورة مكتملة` },
     { title: `صافي الربح ${periodScope}`, value: profit, href: `/dashboard/reports?${periodQuery}`, icon: profit >= 0 ? Activity : TrendingDown, tone: profit >= 0 ? 'blue' as const : 'rose' as const, note: `هامش ${profitMargin.toFixed(1)}% · تكلفة: ${money(stats.cogs)} · مصاريف: ${money(stats.expenses)}` },
-    { title: 'الديون المستحقة', value: stats.receivables, href: `/dashboard/debts?${periodQuery}`, icon: Wallet, tone: 'amber' as const, note: 'تابع التحصيل قبل أن يتراكم' },
+    { title: 'الديون المستحقة', value: stats.receivables, href: '/dashboard/debts', icon: Wallet, tone: 'amber' as const, note: 'تابع التحصيل قبل أن يتراكم' },
     { title: `المصاريف والمشتريات ${periodScope}`, value: stats.expenses + stats.purchases, href: `/dashboard/finance/expenses?${periodQuery}`, icon: Receipt, tone: 'violet' as const, note: `تشغيل: ${money(stats.expenses)} · مخزون: ${money(stats.purchases)}` },
   ].filter(card => card.href.startsWith('/dashboard/sales') || can('view_dashboard_profits') || can('manage_finance'));
   const creditInvoices = invoices.filter(invoice => invoice.payment_type === 'credit' || invoice.payment_type === 'آجل');
