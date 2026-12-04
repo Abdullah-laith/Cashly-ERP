@@ -36,10 +36,9 @@ SET organization_id = p.organization_id
 FROM public.user_profiles p
 WHERE c.organization_id IS NULL AND c.user_id = p.id AND p.organization_id IS NOT NULL;
 
-UPDATE public.invoices i
-SET organization_id = p.organization_id
-FROM public.user_profiles p
-WHERE i.organization_id IS NULL AND i.user_id = p.id AND p.organization_id IS NOT NULL;
+-- Do not backfill invoices.organization_id here. Existing per-user invoice
+-- numbers can collide within an organization, and invoice ownership is not
+-- needed for settlement: the RPC accepts owner-scoped legacy invoices.
 
 UPDATE public.vouchers v
 SET organization_id = p.organization_id

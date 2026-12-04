@@ -6,7 +6,28 @@ SET organization_id = p.organization_id
 FROM public.user_profiles p
 WHERE i.organization_id IS NULL
   AND i.user_id = p.id
-  AND p.organization_id IS NOT NULL;
+  AND p.organization_id IS NOT NULL
+  -- Historical per-user invoice numbers can collide within an organization.
+  -- Keep colliding rows owner-scoped instead of violating the tenant unique index.
+  AND NOT EXISTS (
+    SELECT 1
+    FROM public.invoices candidate
+    JOIN public.user_profiles candidate_owner ON candidate_owner.id = candidate.user_id
+    WHERE candidate.organization_id IS NULL
+      AND candidate_owner.organization_id = p.organization_id
+      AND candidate.invoice_number = i.invoice_number
+      AND candidate.id <> i.id
+  )
+  AND (
+    i.invoice_number IS NULL
+    OR NOT EXISTS (
+      SELECT 1
+      FROM public.invoices existing
+      WHERE existing.organization_id = p.organization_id
+        AND existing.invoice_number = i.invoice_number
+        AND existing.id <> i.id
+    )
+  );
 
 UPDATE public.customers c
 SET organization_id = p.organization_id
