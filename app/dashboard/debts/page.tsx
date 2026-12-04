@@ -86,20 +86,21 @@ export default function DebtsPage() {
   const savePayment = async () => {
     if (!paymentCustomer || savingPayment) return;
     const amount = parsedPaymentAmount;
-    if (!Number.isFinite(amount) || amount <= 0 || amount > paymentCustomer.balance) { setPaymentErrorMessage('أدخل مبلغاً أكبر من صفر ولا يتجاوز الرصيد المتبقي.'); toast.error('مبلغ الدفعة غير صحيح'); return; }
+    if (!Number.isFinite(amount) || amount <= 0) { setPaymentErrorMessage('أدخل مبلغاً أكبر من صفر.'); toast.error('مبلغ الدفعة غير صحيح'); return; }
     setPaymentErrorMessage(''); setSavingPayment(true);
     try {
       const rpcResult = paymentCustomer.customerId
         ? await supabase.rpc('record_customer_debt_payment', { p_customer_id: paymentCustomer.customerId, p_amount: amount, p_payment_method: paymentMethod, p_description: paymentNote.trim() || `تحصيل دفعة من العميل ${paymentCustomer.name}` })
         : await supabase.rpc('record_legacy_debt_payment', { p_customer_name: paymentCustomer.name, p_customer_phone: paymentCustomer.phone, p_amount: amount, p_payment_method: paymentMethod, p_description: paymentNote.trim() || `تحصيل دفعة من العميل ${paymentCustomer.name}` });
       if (rpcResult.error) throw rpcResult.error;
-      const result = rpcResult.data as { voucher_id?: string; updated_invoice_count?: number; remaining_after?: number } | null;
+      const result = rpcResult.data as { voucher_id?: string; customer_id?: string | null; updated_invoice_count?: number; remaining_before?: number; remaining_after?: number } | null;
       const updatedRows = Number(result?.updated_invoice_count || 0);
+      const remainingBefore = Number(result?.remaining_before);
       const remainingAfter = Number(result?.remaining_after);
-      if (!result?.voucher_id || updatedRows <= 0 || !Number.isFinite(remainingAfter) || remainingAfter >= paymentCustomer.balance || Math.abs((paymentCustomer.balance - remainingAfter) - amount) > 0.01) {
+      if (!result?.voucher_id || updatedRows <= 0 || !Number.isFinite(remainingBefore) || !Number.isFinite(remainingAfter) || remainingAfter > remainingBefore + 0.01 || Math.abs((remainingBefore - remainingAfter) - amount) > 0.01) {
         throw new Error('لم تؤكد قاعدة البيانات تحديث أي فاتورة أو نقص الرصيد فعلياً. لم يتم عرض نجاح العملية.');
       }
-      const settlement: Settlement = { voucherId: result.voucher_id, customerId: paymentCustomer.customerId, customerName: paymentCustomer.name, customerPhone: paymentCustomer.phone, amount, remainingAfter };
+      const settlement: Settlement = { voucherId: result.voucher_id, customerId: result.customer_id || paymentCustomer.customerId, customerName: paymentCustomer.name, customerPhone: paymentCustomer.phone, amount, remainingAfter };
       setLastSettlement(settlement); invalidateCache('customers'); invalidateCache('finance'); invalidateCache('dashboard');
       await loadDebts(); router.refresh();
       toast.success('تم تسجيل سند القبض وتحديث الفواتير والصندوق');
