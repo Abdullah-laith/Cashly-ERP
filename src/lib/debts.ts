@@ -28,9 +28,11 @@ export type ReceivablesResult = {
   totalReceivables: number;
 };
 
-type CustomerRow = { id: string; name: string; phone: string | null };
+type CustomerRow = { id: string; name: string; phone: string | null; user_id: string | null; organization_id: string | null };
 type InvoiceRow = {
   id: string;
+  user_id: string | null;
+  organization_id: string | null;
   invoice_number: string | null;
   customer_id: string | null;
   customer_name: string | null;
@@ -59,16 +61,24 @@ const normalizePhone = (value: string | null | undefined) => (value || '')
   .trim();
 
 export async function getReceivables(organizationId: string | null): Promise<ReceivablesResult> {
+  const { data: { user }, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  if (!user) throw new Error('يجب تسجيل الدخول أولاً');
+
   let invoiceQuery = supabase
     .from('invoices')
-    .select('id, invoice_number, customer_id, customer_name, customer_phone, total_amount, remaining_debt, payment_type, created_at, status')
+    .select('id, user_id, organization_id, invoice_number, customer_id, customer_name, customer_phone, total_amount, remaining_debt, payment_type, created_at, status')
     .is('deleted_at', null)
     .neq('status', 'returned')
     .order('created_at', { ascending: false });
-  let customerQuery = supabase.from('customers').select('id, name, phone').is('deleted_at', null);
+  let customerQuery = supabase.from('customers').select('id, name, phone, user_id, organization_id').is('deleted_at', null);
   if (organizationId) {
-    invoiceQuery = invoiceQuery.eq('organization_id', organizationId);
-    customerQuery = customerQuery.eq('organization_id', organizationId);
+    const tenantFilter = `organization_id.eq.${organizationId},user_id.eq.${user.id}`;
+    invoiceQuery = invoiceQuery.or(tenantFilter);
+    customerQuery = customerQuery.or(tenantFilter);
+  } else {
+    invoiceQuery = invoiceQuery.eq('user_id', user.id);
+    customerQuery = customerQuery.eq('user_id', user.id);
   }
   const [{ data: invoiceData, error: invoiceError }, { data: customerData, error: customerError }] = await Promise.all([invoiceQuery, customerQuery]);
   if (invoiceError) throw invoiceError;

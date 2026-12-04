@@ -71,6 +71,7 @@ AS $$
 DECLARE
   owner_id UUID := auth.uid();
   org_id UUID := NULLIF(auth.jwt() ->> 'organization_id', '')::UUID;
+  payload_org_id UUID := NULLIF(p_payload ->> 'organization_id', '')::UUID;
   warehouse_id_value UUID := NULLIF(p_payload ->> 'warehouse_id', '')::UUID;
   treasury_id_value UUID := NULLIF(p_payload ->> 'treasury_id', '')::UUID;
   line_item JSONB;
@@ -92,9 +93,17 @@ DECLARE
   normalized_customer_phone TEXT;
 BEGIN
   IF owner_id IS NULL THEN RAISE EXCEPTION 'يجب تسجيل الدخول أولاً'; END IF;
-  IF org_id IS NULL THEN SELECT organization_id INTO org_id FROM public.user_profiles WHERE id = owner_id; END IF;
+  IF org_id IS NULL THEN
+    SELECT organization_id INTO org_id FROM public.user_profiles WHERE id = owner_id;
+  END IF;
+  IF org_id IS NULL THEN org_id := payload_org_id; END IF;
   IF warehouse_id_value IS NULL THEN RAISE EXCEPTION 'اختر المخزن قبل إتمام البيع'; END IF;
   IF received_value < 0 OR received_value > total_value THEN RAISE EXCEPTION 'المبلغ المقبوض غير صحيح'; END IF;
+  IF payment_type_value IN ('credit', 'آجل', 'دين') AND debt_value <> GREATEST(total_value - received_value, 0) THEN
+    debt_value := GREATEST(total_value - received_value, 0);
+  ELSIF payment_type_value IN ('cash', 'نقدي') THEN
+    debt_value := 0;
+  END IF;
   IF jsonb_array_length(items) = 0 THEN RAISE EXCEPTION 'يجب أن تحتوي الفاتورة على مادة واحدة على الأقل'; END IF;
   IF jsonb_array_length(items) <> (SELECT COUNT(DISTINCT value ->> 'product_id') FROM jsonb_array_elements(items)) THEN
     RAISE EXCEPTION 'لا يمكن تكرار المنتج في الفاتورة';
