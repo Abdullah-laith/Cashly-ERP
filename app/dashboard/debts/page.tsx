@@ -104,7 +104,9 @@ export default function DebtsPage() {
       await loadDebts(); router.refresh();
       toast.success('تم تسجيل سند القبض وتحديث الفواتير والصندوق');
     } catch (paymentException) {
-      const message = `تعذر تسجيل الدفعة: ${paymentException instanceof Error ? paymentException.message : 'حدث خطأ غير متوقع'}`;
+      const paymentError = paymentException as { message?: string; details?: string; hint?: string; code?: string };
+      const detail = [paymentError.message, paymentError.details, paymentError.hint].filter(Boolean).join(' — ');
+      const message = `تعذر تسجيل الدفعة${paymentError.code ? ` [${paymentError.code}]` : ''}: ${detail || (paymentException instanceof Error ? paymentException.message : String(paymentException) || 'خطأ غير معروف من Supabase')}`;
       setPaymentErrorMessage(message); toast.error(message);
     } finally { setSavingPayment(false); }
   };

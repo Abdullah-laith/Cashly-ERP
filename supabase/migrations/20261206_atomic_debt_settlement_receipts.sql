@@ -36,6 +36,7 @@ AS $$
 DECLARE
   owner_id UUID := auth.uid();
   jwt_org_id UUID := NULLIF(auth.jwt() ->> 'organization_id', '')::UUID;
+  effective_org_id UUID;
   customer_row public.customers;
   invoice_row RECORD;
   remaining NUMERIC := p_amount;
@@ -48,11 +49,12 @@ DECLARE
   voucher_id UUID;
 BEGIN
   IF owner_id IS NULL THEN RAISE EXCEPTION 'يجب تسجيل الدخول أولاً'; END IF;
+  IF jwt_org_id IS NULL THEN SELECT organization_id INTO effective_org_id FROM public.user_profiles WHERE id = owner_id; ELSE effective_org_id := jwt_org_id; END IF;
   IF p_amount IS NULL OR p_amount <= 0 THEN RAISE EXCEPTION 'مبلغ الدفعة يجب أن يكون أكبر من صفر'; END IF;
 
   SELECT * INTO customer_row FROM public.customers
   WHERE id = p_customer_id AND deleted_at IS NULL
-    AND (user_id = owner_id OR (jwt_org_id IS NOT NULL AND organization_id = jwt_org_id))
+    AND (user_id = owner_id OR (effective_org_id IS NOT NULL AND organization_id = effective_org_id))
   FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'العميل غير تابع لحسابك'; END IF;
 
@@ -63,7 +65,7 @@ BEGIN
   IF p_amount > total_before + 0.0001 THEN RAISE EXCEPTION 'مبلغ الدفعة أكبر من رصيد العميل'; END IF;
 
   SELECT * INTO treasury_row FROM public.treasuries
-  WHERE ((organization_id = jwt_org_id) OR (organization_id IS NULL AND user_id = owner_id))
+  WHERE ((effective_org_id IS NOT NULL AND organization_id = effective_org_id) OR (organization_id IS NULL AND user_id = owner_id))
   ORDER BY is_default DESC NULLS LAST, created_at ASC LIMIT 1 FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'أنشئ صندوقاً قبل تسجيل التحصيل'; END IF;
 
@@ -88,7 +90,7 @@ BEGIN
   IF remaining > 0.0001 OR updated_invoice_count = 0 THEN RAISE EXCEPTION 'لم يتم تحديث أي فاتورة للدين'; END IF;
 
   INSERT INTO public.vouchers (type, amount, treasury_id, account_id, description, payment_method, transaction_date, user_id, organization_id)
-  VALUES ('receipt', p_amount, treasury_row.id, p_customer_id, COALESCE(p_description, 'تحصيل دفعة من العميل'), p_payment_method, CURRENT_DATE, owner_id, COALESCE(customer_row.organization_id, jwt_org_id))
+  VALUES ('receipt', p_amount, treasury_row.id, p_customer_id, COALESCE(p_description, 'تحصيل دفعة من العميل'), p_payment_method, CURRENT_DATE, owner_id, COALESCE(customer_row.organization_id, effective_org_id))
   RETURNING id INTO voucher_id;
 
   SELECT COALESCE(SUM(remaining_debt), 0) INTO total_after
