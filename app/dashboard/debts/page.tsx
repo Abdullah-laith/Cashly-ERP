@@ -43,6 +43,7 @@ export default function DebtsPage() {
   const [paymentMethod, setPaymentMethod] = useState('نقداً');
   const [paymentNote, setPaymentNote] = useState('');
   const [savingPayment, setSavingPayment] = useState(false);
+  const [paymentErrorMessage, setPaymentErrorMessage] = useState('');
 
   const loadDebts = useCallback(async () => {
     setLoading(true);
@@ -84,32 +85,41 @@ export default function DebtsPage() {
     setPaymentAmount(String(customer.balance));
     setPaymentMethod('نقداً');
     setPaymentNote('');
+    setPaymentErrorMessage('');
   };
 
-  const savePayment = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const savePayment = async () => {
     if (!paymentCustomer || savingPayment) return;
     const amount = Number(paymentAmount.replace(/[٬،,\s]/g, ''));
     if (!Number.isFinite(amount) || amount <= 0 || amount > paymentCustomer.balance) {
       toast.error('أدخل مبلغاً صحيحاً لا يتجاوز الرصيد المتبقي');
       return;
     }
+    setPaymentErrorMessage('');
     setSavingPayment(true);
-    const { error: paymentError } = paymentCustomer.customerId
-      ? await supabase.rpc('record_customer_debt_payment', { p_customer_id: paymentCustomer.customerId, p_amount: amount, p_payment_method: paymentMethod, p_description: paymentNote.trim() || `تحصيل دفعة من العميل ${paymentCustomer.name}` })
-      : await supabase.rpc('record_legacy_debt_payment', { p_customer_name: paymentCustomer.name, p_customer_phone: paymentCustomer.phone, p_amount: amount, p_payment_method: paymentMethod, p_description: paymentNote.trim() || `تحصيل دفعة من العميل ${paymentCustomer.name}` });
-    if (paymentError) {
-      toast.error(`تعذر تسجيل الدفعة: ${paymentError.message}`);
+    try {
+      const { error: paymentError } = paymentCustomer.customerId
+        ? await supabase.rpc('record_customer_debt_payment', { p_customer_id: paymentCustomer.customerId, p_amount: amount, p_payment_method: paymentMethod, p_description: paymentNote.trim() || `تحصيل دفعة من العميل ${paymentCustomer.name}` })
+        : await supabase.rpc('record_legacy_debt_payment', { p_customer_name: paymentCustomer.name, p_customer_phone: paymentCustomer.phone, p_amount: amount, p_payment_method: paymentMethod, p_description: paymentNote.trim() || `تحصيل دفعة من العميل ${paymentCustomer.name}` });
+      if (paymentError) {
+        const message = `تعذر تسجيل الدفعة: ${paymentError.message}`;
+        setPaymentErrorMessage(message);
+        toast.error(message);
+        return;
+      }
+      invalidateCache('customers');
+      invalidateCache('finance');
+      invalidateCache('dashboard');
+      setPaymentCustomer(null);
+      toast.success('تم تسجيل سند القبض وتحديث رصيد العميل والصندوق');
+      await loadDebts();
+    } catch (paymentException) {
+      const message = `تعذر تسجيل الدفعة: ${paymentException instanceof Error ? paymentException.message : 'حدث خطأ غير متوقع'}`;
+      setPaymentErrorMessage(message);
+      toast.error(message);
+    } finally {
       setSavingPayment(false);
-      return;
     }
-    invalidateCache('customers');
-    invalidateCache('finance');
-    invalidateCache('dashboard');
-    setPaymentCustomer(null);
-    setSavingPayment(false);
-    toast.success('تم تسجيل سند القبض وتحديث رصيد العميل والصندوق');
-    await loadDebts();
   };
 
   return (
@@ -128,7 +138,7 @@ export default function DebtsPage() {
         {tab === 'customers' ? <div className="overflow-x-auto"><table className="w-full min-w-[980px] text-right text-sm"><thead className="bg-[#18263D] text-xs text-slate-300"><tr className="border-b border-[#263752]"><th className="px-4 py-3">الزبون</th><th className="px-4 py-3">رقم الهاتف</th><th className="px-4 py-3">عدد الفواتير</th><th className="px-4 py-3">آخر فاتورة / حركة</th><th className="px-4 py-3">المبلغ المتبقي</th><th className="px-4 py-3">الإجراءات</th></tr></thead><tbody>{!loading && filteredCustomers.map(customer => <tr key={customer.id} className="border-b border-[#263752] transition hover:bg-[#18263D]"><td className="px-4 py-4"><Link href={customer.customerId ? `/dashboard/customers/${customer.customerId}` : '/dashboard/customers'} className="font-bold text-slate-100 hover:text-orange-300">{customer.name}</Link></td><td className="px-4 py-4"><div className="flex items-center gap-2"><span className="text-slate-300">{customer.phone || '—'}</span>{customer.phone && <a href={`https://wa.me/${normalizeCustomerPhone(customer.phone).replace(/^0/, '964')}?text=${encodeURIComponent(`أهلاً ${customer.name}، نذكّركم بلطف بأن المبلغ المتبقي بذمتكم هو ${money(customer.balance)}. شكراً لتعاملكم معنا.`)}`} target="_blank" rel="noreferrer" aria-label={`إرسال تذكير واتساب إلى ${customer.name}`} className="rounded-lg p-1.5 text-emerald-300 hover:bg-emerald-500/15"><MessageCircle className="h-4 w-4" /></a>}</div></td><td className="px-4 py-4 tabular-nums text-slate-300">{customer.invoiceCount.toLocaleString('en-US')}<div className="mt-1 max-w-xs truncate text-xs text-slate-500">{customer.invoices.map(invoice => invoice.invoiceNumber || invoice.id.slice(0, 8)).join('، ')}</div></td><td className="px-4 py-4 text-slate-400">{dateLabel(customer.lastActivity)}</td><td className="px-4 py-4 font-bold tabular-nums text-rose-400">{money(customer.balance)}</td><td className="px-4 py-4"><div className="flex flex-wrap gap-2"><Button size="sm" onClick={() => openPayment(customer)} className="border border-emerald-500/25 bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25"><Wallet className="h-4 w-4" /> تسديد دفعة</Button><Link href={customer.customerId ? `/dashboard/customers/${customer.customerId}` : '/dashboard/customers'} className="inline-flex h-7 items-center gap-1 rounded-xl border border-sky-500/25 bg-sky-500/15 px-2.5 text-xs font-semibold text-sky-400 hover:bg-sky-500/25"><FileText className="h-3.5 w-3.5" /> كشف الحساب</Link></div></td></tr>)}</tbody></table>{!loading && filteredCustomers.length === 0 && <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center"><CheckCircle2 className="h-12 w-12 text-emerald-400" /><h2 className="text-xl font-bold text-slate-100">ممتاز! لا توجد ديون متبقية حالياً</h2><p className="max-w-md text-sm leading-6 text-slate-400">ستظهر هنا تلقائياً أي فاتورة يتم بيعها بطريقة الدفع (آجل / دين)</p><Link href="/dashboard/invoicing" className="mt-2 inline-flex h-10 items-center gap-2 rounded-xl bg-[#F97316] px-4 text-sm font-bold text-white hover:bg-orange-500"><Plus className="h-4 w-4" /> إنشاء فاتورة جديدة</Link></div>}{loading && <div className="px-6 py-16 text-center text-sm text-slate-400">جارٍ تحميل أرصدة العملاء...</div>}</div> : <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-right text-sm"><thead className="bg-[#18263D] text-xs text-slate-300"><tr className="border-b border-[#263752]"><th className="px-4 py-3">المورد</th><th className="px-4 py-3">رقم الهاتف</th><th className="px-4 py-3">الرصيد المستحق</th><th className="px-4 py-3">الإجراء</th></tr></thead><tbody>{filteredSuppliers.map(supplier => <tr key={supplier.id} className="border-b border-[#263752] hover:bg-[#18263D]"><td className="px-4 py-4 font-bold">{supplier.name}</td><td className="px-4 py-4 text-slate-300">{supplier.phone || '—'}</td><td className="px-4 py-4 font-bold tabular-nums text-rose-400">{money(supplier.balance)}</td><td className="px-4 py-4"><Link href="/dashboard/purchases/suppliers" className="text-sky-400 hover:text-sky-300">فتح ملف المورد</Link></td></tr>)}</tbody></table>{filteredSuppliers.length === 0 && <div className="px-6 py-16 text-center text-sm text-slate-400">لا توجد ديون موردين مسجلة حالياً.</div>}</div>}
       </section>
 
-      {paymentCustomer && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setPaymentCustomer(null); }}><form onSubmit={savePayment} className="w-full max-w-md space-y-5 rounded-2xl border border-[#263752] bg-[#111C2E] p-6 shadow-2xl"><div className="flex items-start justify-between gap-3"><div><p className="text-sm font-bold text-emerald-400">تحصيل دفعة</p><h2 className="mt-1 text-xl font-bold">{paymentCustomer.name}</h2><p className="mt-1 text-sm text-slate-400">الرصيد الحالي: {money(paymentCustomer.balance)}</p></div><button type="button" aria-label="إغلاق" onClick={() => setPaymentCustomer(null)} className="rounded-lg p-2 text-slate-400 hover:bg-[#18263D] hover:text-white"><X className="h-5 w-5" /></button></div><label className="grid gap-1.5 text-sm font-semibold text-slate-300">مبلغ الدفعة ({currencySymbol()})<CurrencyInput value={paymentAmount} onValueChange={setPaymentAmount} required autoFocus placeholder="أدخل المبلغ" /></label><label className="grid gap-1.5 text-sm font-semibold text-slate-300">ملاحظة اختيارية<textarea value={paymentNote} onChange={event => setPaymentNote(event.target.value)} rows={2} placeholder="أضف ملاحظة للسند" className="rounded-xl border border-[#263752] bg-[#18263D] px-3 py-2 text-sm font-normal text-slate-100 outline-none focus:border-orange-400" /></label><label className="grid gap-1.5 text-sm font-semibold text-slate-300">طريقة التحصيل<select value={paymentMethod} onChange={event => setPaymentMethod(event.target.value)} className="h-10 rounded-xl border border-[#263752] bg-[#18263D] px-3 font-normal text-slate-100"><option>نقداً</option><option>بطاقة</option><option>تحويل مصرفي</option></select></label><div className="flex gap-2"><Button type="button" variant="outline" className="flex-1" onClick={() => setPaymentAmount(String(paymentCustomer.balance))}>سداد كامل الدين</Button><Button type="submit" disabled={savingPayment} className="flex-1 bg-emerald-600 text-white hover:bg-emerald-500">{savingPayment ? 'جارٍ التسجيل...' : 'تسجيل الدفعة'}</Button></div></form></div>}
+      {paymentCustomer && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setPaymentCustomer(null); }}><form onSubmit={event => { event.preventDefault(); void savePayment(); }} className="w-full max-w-md space-y-5 rounded-2xl border border-[#263752] bg-[#111C2E] p-6 shadow-2xl"><div className="flex items-start justify-between gap-3"><div><p className="text-sm font-bold text-emerald-400">تحصيل دفعة</p><h2 className="mt-1 text-xl font-bold">{paymentCustomer.name}</h2><p className="mt-1 text-sm text-slate-400">الرصيد الحالي: {money(paymentCustomer.balance)}</p></div><button type="button" aria-label="إغلاق" onClick={() => setPaymentCustomer(null)} className="rounded-lg p-2 text-slate-400 hover:bg-[#18263D] hover:text-white"><X className="h-5 w-5" /></button></div><label className="grid gap-1.5 text-sm font-semibold text-slate-300">مبلغ الدفعة ({currencySymbol()})<CurrencyInput value={paymentAmount} onValueChange={setPaymentAmount} required autoFocus placeholder="أدخل المبلغ" /></label><label className="grid gap-1.5 text-sm font-semibold text-slate-300">ملاحظة اختيارية<textarea value={paymentNote} onChange={event => setPaymentNote(event.target.value)} rows={2} placeholder="أضف ملاحظة للسند" className="rounded-xl border border-[#263752] bg-[#18263D] px-3 py-2 text-sm font-normal text-slate-100 outline-none focus:border-orange-400" /></label><label className="grid gap-1.5 text-sm font-semibold text-slate-300">طريقة التحصيل<select value={paymentMethod} onChange={event => setPaymentMethod(event.target.value)} className="h-10 rounded-xl border border-[#263752] bg-[#18263D] px-3 font-normal text-slate-100"><option>نقداً</option><option>بطاقة</option><option>تحويل مصرفي</option></select></label>{paymentErrorMessage && <p role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/15 p-3 text-sm leading-6 text-rose-300">{paymentErrorMessage}</p>}<div className="flex gap-2"><Button type="button" variant="outline" className="flex-1" onClick={() => { setPaymentAmount(String(paymentCustomer.balance)); toast.success('تم ملء مبلغ الدين كاملاً'); }} disabled={savingPayment}>سداد كامل الدين</Button><Button type="button" onClick={() => { void savePayment(); }} disabled={savingPayment} className="flex-1 bg-emerald-600 text-white hover:bg-emerald-500">{savingPayment ? 'جارٍ التسجيل...' : 'تسجيل الدفعة'}</Button></div></form></div>}
     </div>
   );
 }
