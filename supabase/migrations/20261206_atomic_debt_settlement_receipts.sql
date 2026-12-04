@@ -130,7 +130,7 @@ BEGIN
     WHERE customer_id IS NULL AND deleted_at IS NULL AND COALESCE(status, 'completed') <> 'returned'
       AND ((org_id IS NOT NULL AND organization_id = org_id) OR (organization_id IS NULL AND user_id = owner_id))
       AND ((normalized_phone <> '' AND regexp_replace(translate(COALESCE(customer_phone, ''), '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789'), '\s+', '', 'g') = normalized_phone)
-        OR (normalized_phone = '' AND lower(regexp_replace(translate(COALESCE(customer_name, ''), 'أإآةى', 'اااهي'), '\s+', '', 'g')) = normalized_name);
+        OR (normalized_phone = '' AND lower(regexp_replace(translate(COALESCE(customer_name, ''), 'أإآةى', 'اااهي'), '\s+', '', 'g')) = normalized_name));
   RETURN public.record_customer_debt_payment(customer_row.id, p_amount, p_payment_method, p_description);
 END;
 $$;
