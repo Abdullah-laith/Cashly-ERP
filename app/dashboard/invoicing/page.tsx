@@ -33,7 +33,7 @@ type CartLine = Product & { qty: number; price: number };
 
 const money = (value: number) => `${value.toLocaleString('en-US')} ${currencySymbol()}`;
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Baghdad', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-const newInvoiceNumber = () => `INV-${new Date().getTime().toString().slice(-8)}`;
+const newInvoiceNumber = () => `INV-${Date.now().toString().slice(-8)}${Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`;
 const normalizeDigits = (value: string) => value.replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
 const numberValue = (value: string) => Number(normalizeDigits(value)) || 0;
 
@@ -226,7 +226,11 @@ export default function InvoicingPage() {
       payload.discount_mode = discountMode;
       payload.shipping_amount = shippingNumber;
       if (!warehouseId) throw new Error('اختر المخزن قبل إتمام البيع');
-      const { data: invoice, error } = await supabase.rpc('create_sale_atomic', { p_payload: payload });
+      let { data: invoice, error } = await supabase.rpc('create_sale_atomic', { p_payload: payload });
+      if (error?.code === '23505' && error.message.includes('invoice_number')) {
+        payload.invoice_number = newInvoiceNumber();
+        ({ data: invoice, error } = await supabase.rpc('create_sale_atomic', { p_payload: payload }));
+      }
       if (error) {
         console.error('Failed to create sale invoice:', error.message);
         throw error;
@@ -252,7 +256,7 @@ export default function InvoicingPage() {
         currency: organization.default_currency,
       };
       soundEngine.playSaleSuccess();
-      void logAuditEvent({ action: 'create_sale', entityType: 'invoice', entityId: String((invoice as { id: string }).id), details: { invoice_number: invoiceNumber, customer: payload.customer_name, total: total, items: cart.length } });
+      void logAuditEvent({ action: 'create_sale', entityType: 'invoice', entityId: String((invoice as { id: string }).id), details: { invoice_number: payload.invoice_number, customer: payload.customer_name, total: total, items: cart.length } });
       invalidateCache('customers');
       invalidateCache('products');
       invalidateCache('sales');
@@ -266,7 +270,7 @@ export default function InvoicingPage() {
       } else {
         setShowPostSaleModal(true);
       }
-      setCart([]); setReceived(''); setDiscount(''); setShipping(''); setNotes(''); setShowNotes(false); setDelivery(false);
+      setInvoiceNumber(newInvoiceNumber()); setCart([]); setReceived(''); setDiscount(''); setShipping(''); setNotes(''); setShowNotes(false); setDelivery(false);
     } catch (error: any) {
       soundEngine.playError();
       const message = error?.code === 'PGRST202'
