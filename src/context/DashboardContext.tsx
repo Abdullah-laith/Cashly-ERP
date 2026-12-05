@@ -32,7 +32,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   const refreshOrganization = useCallback(async () => {
     const { data: { user: currentUser } } = await supabase.auth.getUser(); setUser(currentUser);
     if (!currentUser) { setLoading(false); return; }
-    const [{ data: settings, error }, profileResult, orgResult] = await Promise.all([
+    const [{ data: ownSettings, error }, profileResult, orgResult] = await Promise.all([
       supabase.from('organization_settings').select('*').eq('user_id', currentUser.id).maybeSingle(),
       supabase.from('user_profiles').select('*').eq('id', currentUser.id).maybeSingle(),
       supabase.rpc('get_my_org_id'),
@@ -40,10 +40,13 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     if (error) console.error('Failed to load organization settings:', error.message);
     const nextProfile = (profileResult.data || null) as Record<string, unknown> | null;
     const nextRole = (nextProfile?.role as string | undefined) || null;
-    const nextOrganizationId = (orgResult.data as string | null) || (nextProfile?.organization_id as string | undefined) || (settings?.organization_id as string | undefined) || null;
+    const nextOrganizationId = (orgResult.data as string | null) || (nextProfile?.organization_id as string | undefined) || (ownSettings?.organization_id as string | undefined) || null;
+    let settings = ownSettings;
     let resolvedSettings = settings;
     if (nextOrganizationId) {
       const { data: org } = await supabase.from('organizations').select('*').eq('id', nextOrganizationId).maybeSingle();
+      // staff have no settings row of their own: use the store owner's (logo, currency, address)
+      if (!settings && org?.owner_id) settings = (await supabase.from('organization_settings').select('*').eq('user_id', org.owner_id).maybeSingle()).data;
       if (org) resolvedSettings = { ...settings, ...org, organization_id: nextOrganizationId };
     }
     if (resolvedSettings) { const normalized = { ...defaults, ...resolvedSettings, business_name: resolvedSettings.business_name || resolvedSettings.org_name || resolvedSettings.name || 'Cashly', business_address: resolvedSettings.business_address || resolvedSettings.address || '' } as OrganizationSettings; setSystemCurrency(normalized.default_currency || normalized.currency || 'IQD'); setOrganization(normalized); }

@@ -12,7 +12,7 @@ import { soundEngine } from '@/lib/sound-engine';
 import { logAuditEvent } from '@/lib/audit';
 import { useUndoToast } from '@/components/ui/UndoToastProvider';
 import { getCached, setCached, invalidateCache } from '@/src/lib/fast-cache';
-import { useUserRole, canViewSensitiveInventory, canManageProducts } from '@/lib/permissions';
+import { useUserRole } from '@/lib/permissions';
 
 type Product = { id: string; name: string; serial_number?: string | null; code?: string | null; sku?: string | null; category?: string | null; unit?: string | null; supplier_id?: string | null; supplier_name?: string | null; sell_price: number | null; quantity: number | null; cost_price: number | null; min_stock?: number | null; notes?: string | null };
 type Warehouse = { id: string; name: string; is_default: boolean };
@@ -43,9 +43,9 @@ export default function ProductsPage() {
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const { showUndo } = useUndoToast();
-  const { role } = useUserRole();
-  const canManage = canManageProducts(role);
-  const canSeeSensitive = canViewSensitiveInventory(role);
+  const { can } = useUserRole();
+  const canManage = can('manage_inventory');
+  const canSeeSensitive = can('view_cost_prices');
 
   const load = async () => {
     const cached = getCached<{ products: Product[]; warehouses: Warehouse[]; stocks: Stock[]; suppliers: Supplier[] }>('products');

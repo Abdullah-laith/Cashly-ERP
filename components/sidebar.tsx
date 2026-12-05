@@ -57,6 +57,7 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
   }, [pathname]);
   const { role, can } = useUserRole();
   const menuPermission = (path: string): Permission | null => {
+    if (path === '/dashboard') return 'view_dashboard_profits';
     if (path.startsWith('/dashboard/invoicing')) return 'pos_sell';
     if (path.startsWith('/dashboard/sales')) return 'view_sales';
     if (path.startsWith('/dashboard/returns')) return 'manage_returns';
@@ -121,10 +122,8 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
         ))}
       </div>
       {isSuperAdmin && <Link href="/dashboard/admin" prefetch={true} onClick={onNavigate} className={cn("sidebar-link mt-3 flex items-center gap-3 px-3.5 py-3", pathname === '/dashboard/admin' ? 'is-active font-medium' : '')}><Icon3D icon={Shield} tone="orange" size="sm" /><span>إدارة الاشتراكات</span></Link>}
-      {can('view_audit_logs') && <>
-        <Link href="/dashboard/audit-log" prefetch={true} onClick={onNavigate} className={cn("sidebar-link mt-3 flex items-center gap-3 px-3.5 py-3", pathname === '/dashboard/audit-log' ? 'is-active font-medium' : '')}><Icon3D icon={ActivityIcon} tone="orange" size="sm" /><span>سجل الحركات</span></Link>
-        <Link href="/dashboard/trash" prefetch={true} onClick={onNavigate} className={cn("sidebar-link flex items-center justify-between gap-3 px-3.5 py-3", pathname === '/dashboard/trash' ? 'is-active font-medium' : '')}><span className="flex items-center gap-3"><Icon3D icon={Trash2} tone="orange" size="sm" /><span>سلة المحذوفات</span></span>{trashCount > 0 && <span className="rounded-full bg-orange-500/15 px-2 py-0.5 text-xs font-bold text-orange-300">{trashCount}</span>}</Link>
-      </>}
+      {can('view_audit_logs') && <Link href="/dashboard/audit-log" prefetch={true} onClick={onNavigate} className={cn("sidebar-link mt-3 flex items-center gap-3 px-3.5 py-3", pathname === '/dashboard/audit-log' ? 'is-active font-medium' : '')}><Icon3D icon={ActivityIcon} tone="orange" size="sm" /><span>سجل الحركات</span></Link>}
+      {can('delete_records') && <Link href="/dashboard/trash" prefetch={true} onClick={onNavigate} className={cn("sidebar-link flex items-center justify-between gap-3 px-3.5 py-3", pathname === '/dashboard/trash' ? 'is-active font-medium' : '')}><span className="flex items-center gap-3"><Icon3D icon={Trash2} tone="orange" size="sm" /><span>سلة المحذوفات</span></span>{trashCount > 0 && <span className="rounded-full bg-orange-500/15 px-2 py-0.5 text-xs font-bold text-orange-300">{trashCount}</span>}</Link>}
       <div className="mt-auto space-y-3 pt-5">
       {isSuperAdmin ? <div className="block rounded-xl border border-orange-500/40 bg-orange-500/15 px-3 py-2 shadow-sm" aria-label="مدير النظام، وصول كامل">
           <div className="flex items-center gap-2"><Shield className="h-3.5 w-3.5 shrink-0 text-orange-300" /><div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-2"><p className="truncate text-xs font-semibold text-orange-200">مدير النظام</p><p className="shrink-0 text-xs text-orange-300">وصول كامل</p></div><div className="mt-1 h-1 overflow-hidden rounded-full bg-orange-500/30"><span className="block h-full w-full rounded-full bg-orange-500" /></div></div></div>
