@@ -91,14 +91,14 @@ const printStyles = `
   .section-title { margin: 18px 0 8px; font-size: 12px; font-weight: 800; }
   .customer-box { padding: 0; border: 1px solid #94a3b8; border-radius: 10px; background: #F8FAFC; overflow: hidden; }
   .customer-table { table-layout: fixed; }
-  .customer-cell { display: flex; align-items: center; justify-content: flex-start; gap: 10px; }
+  .customer-cell { display: flex; align-items: center; justify-content: flex-start; gap: 5px; }
   .customer-label::after { content: ':'; }
-  .customer-table td { width: 50%; padding: 9px 14px; font-size: 13.5px; border: 1px solid #94a3b8; }
+  .customer-table td { width: 50%; padding: 6px 10px; font-size: 13.5px; border: 1px solid #94a3b8; }
   .customer-table tr:first-child td { border-top: 0; }
   .customer-table tr:last-child td { border-bottom: 0; }
   .customer-table td:first-child { border-right: 0; }
   .customer-table td:last-child { border-left: 0; }
-  .customer-label { color: #1e293b; font-weight: 600; min-width: 90px; flex-shrink: 0; }
+  .customer-label { color: #1e293b; font-weight: 600; width: auto; }
   .customer-value { color: #000000; font-weight: 700; }
   .items-table { table-layout: fixed; margin-top: 18px; font-size: 13.5px; }
   .items-table th { padding: 10px 8px; background: #0F172A; color: #fff; font-weight: 700; }
