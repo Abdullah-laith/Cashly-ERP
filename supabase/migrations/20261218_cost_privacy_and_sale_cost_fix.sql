@@ -26,37 +26,8 @@ BEGIN
   END LOOP;
 END $do$;
 
--- --------------------------------------------- 2a) cost columns behind permission-masking views
-DO $do$
-DECLARE r RECORD; keep TEXT; sel TEXT; tenant TEXT;
-  can_see TEXT := $c$(public.has_staff_permission('view_cost_prices') OR public.has_staff_permission('view_reports')
-                      OR public.has_staff_permission('view_dashboard_profits') OR public.has_staff_permission('manage_purchases'))$c$;
-BEGIN
-  FOR r IN SELECT * FROM (VALUES
-    ('products',      'products_costed',      ARRAY['cost_price', 'buy_price']),
-    ('invoice_items', 'invoice_items_costed', ARRAY['cost_price'])
-  ) AS v(tbl, vw, costs) LOOP
-    CONTINUE WHEN to_regclass('public.' || r.tbl) IS NULL;
-    SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position)
-      INTO keep FROM information_schema.columns
-      WHERE table_schema = 'public' AND table_name = r.tbl AND column_name <> ALL (r.costs);
-    SELECT string_agg(CASE WHEN column_name = ANY (r.costs)
-                           THEN format('CASE WHEN %s THEN t.%I END AS %I', can_see, column_name, column_name)
-                           ELSE format('t.%I', column_name) END, ', ' ORDER BY ordinal_position)
-      INTO sel FROM information_schema.columns WHERE table_schema = 'public' AND table_name = r.tbl;
-    tenant := '(t.organization_id = public.get_my_org_id() OR (t.organization_id IS NULL AND t.user_id = auth.uid()))';
-
-    EXECUTE format('DROP VIEW IF EXISTS public.%I', r.vw);
-    EXECUTE format('CREATE VIEW public.%I WITH (security_barrier = true) AS SELECT %s FROM public.%I t WHERE public.is_my_account_active() AND %s',
-                   r.vw, sel, r.tbl, tenant);
-    EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC, anon', r.vw);
-    EXECUTE format('GRANT SELECT ON public.%I TO authenticated', r.vw);
-
-    -- table-level SELECT off, every non-cost column back on (RLS still applies to the table itself)
-    EXECUTE format('REVOKE SELECT ON public.%I FROM authenticated, anon', r.tbl);
-    EXECUTE format('GRANT SELECT (%s) ON public.%I TO authenticated', keep, r.tbl);
-  END LOOP;
-END $do$;
+-- --------------------------------------------- 2a) cost-column views: moved to 20261219_costed_views_security_invoker.sql
+-- (run that file after this one; it creates products_costed / invoice_items_costed as security_invoker views)
 
 -- --------------------------------------------- 2b) finance tables: reads need a finance-related permission
 DO $do$
