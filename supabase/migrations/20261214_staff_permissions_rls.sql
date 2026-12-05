@@ -67,7 +67,8 @@ END $$;
 -- Each function is renamed to <name>__impl (no EXECUTE for app users) and a same-signature wrapper
 -- checks the permission, then calls it. Function bodies are untouched.
 -- NOTE: a later `CREATE OR REPLACE FUNCTION <name>` replaces the wrapper; re-run this file afterwards.
-DO $$
+-- $do$ (not $$): the generated function text below must not contain the block's own delimiter.
+DO $do$
 DECLARE r RECORD; p RECORD; impl TEXT; sig TEXT; res TEXT; calls TEXT; body TEXT;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
@@ -102,12 +103,12 @@ BEGIN
 BEGIN
   IF NOT (%s) THEN RAISE EXCEPTION 'ليس لديك صلاحية لهذه العملية' USING ERRCODE = '42501'; END IF;
   %s
-END $w$$f$, r.fname, pg_get_function_arguments(p.oid), res, r.cond, body);
+END $w$ $f$, r.fname, pg_get_function_arguments(p.oid), res, r.cond, body);
       EXECUTE format('REVOKE ALL ON FUNCTION public.%I(%s) FROM PUBLIC, anon', r.fname, sig);
       EXECUTE format('GRANT EXECUTE ON FUNCTION public.%I(%s) TO authenticated', r.fname, sig);
     END LOOP;
   END LOOP;
-END $$;
+END $do$;
 
 NOTIFY pgrst, 'reload schema';
 
