@@ -239,7 +239,10 @@ export default function InvoicingPage() {
         console.error('Sale RPC returned no persisted invoice identifier:', invoice);
         throw new Error('لم تُرجع قاعدة البيانات رقم الفاتورة المحفوظة؛ لم يتم تأكيد البيع');
       }
+      // RPC does not store the method; non-fatal if the column migration is not applied yet.
+      await supabase.from('invoices').update({ payment_method: paymentMethod }).eq('id', (invoice as { id: string }).id);
       const invoiceForPrint: InvoiceData = {
+        paymentMethod, paid: payload.received_amount, remaining: payload.remaining_debt, notes: notes || undefined,
         invoiceNumber: String((invoice as { invoice_number?: string }).invoice_number || invoiceNumber),
         createdAt: payload.created_at,
         customerName: payload.customer_name,

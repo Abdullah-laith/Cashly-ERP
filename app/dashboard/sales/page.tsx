@@ -6,13 +6,14 @@ import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Trash2, Search, Download, FileText, Printer, RotateCcw, PackageCheck, Pencil, Plus, Minus } from 'lucide-react';
+import { Trash2, Search, Download, FileText, Printer, RotateCcw, PackageCheck, Pencil, Plus, Minus, Eye, MoreVertical, MessageCircle } from 'lucide-react';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast-provider';
 import { Badge } from '@/components/ui/badge';
 import { useOrganization } from '@/components/organization-provider';
-import { printInvoicePDF, printReportPDF, type InvoiceData, type ReportData } from '@/lib/print-engine';
+import { printInvoicePDF, printReportPDF, paymentMethodLabel, type InvoiceData, type ReportData } from '@/lib/print-engine';
 import { PeriodNavigator, createPeriodSelection, periodRange, type PeriodSelection } from '@/components/ui/PeriodNavigator';
 import { formatBaghdadDateTime } from '@/lib/date-format';
 import { EmptyState, TableSkeleton } from '@/components/ui/EmptyState';
@@ -43,6 +44,9 @@ interface Invoice {
   created_at: string;
   deleted_at: string | null;
   payment_type: 'نقدي' | 'آجل';
+  payment_method?: string | null;
+  received_amount?: number | null;
+  notes?: string | null;
   items: Product[];
   invoice_number?: string | null;
   customer_type?: 'online' | 'in_store' | null;
@@ -67,6 +71,8 @@ export default function SalesHistoryPage() {
   const { organization } = useOrganization();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [methodFilter, setMethodFilter] = useState('all');
+  const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
   const [loading, setLoading] = useState(true);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [confirmReturn, setConfirmReturn] = useState<string | null>(null);
@@ -211,6 +217,7 @@ export default function SalesHistoryPage() {
     const rawSearch = searchTerm.trim().toLowerCase();
     const numericSearch = rawSearch.replace(/^inv[-\s#]*/i, '').replace(/^0+/, '');
     return invoices.filter(inv => {
+      if (methodFilter !== 'all' && (inv.payment_method || 'cash') !== methodFilter) return false;
       const invoiceNumber = (inv.invoice_number || '').toLowerCase();
       const invoiceDigits = invoiceNumber.replace(/^inv[-\s#]*/i, '').replace(/^0+/, '');
       return (inv.customer_name || '').toLowerCase().includes(rawSearch) ||
@@ -218,16 +225,19 @@ export default function SalesHistoryPage() {
         invoiceNumber.includes(rawSearch) ||
         (numericSearch.length > 0 && invoiceDigits === numericSearch);
     });
-  }, [invoices, searchTerm]);
+  }, [invoices, searchTerm, methodFilter]);
   const pageSize = 30;
   const [page, setPage] = useState(1);
   const pageCount = Math.max(1, Math.ceil(filteredInvoices.length / pageSize));
   const paginatedInvoices = filteredInvoices.slice((page - 1) * pageSize, page * pageSize);
-  useEffect(() => { setPage(1); }, [searchTerm, startDateIso, endDateIso]);
+  useEffect(() => { setPage(1); }, [searchTerm, methodFilter, startDateIso, endDateIso]);
 
   const exportSales = () => {
     soundEngine.playPrint();
-    void exportToExcel({ fileName: 'sales_report.xlsx', sheetName: 'سجل المبيعات', title: 'تقرير سجل المبيعات', columns: [{ header: 'التاريخ', key: 'date' }, { header: 'العميل', key: 'customer' }, { header: 'رقم الفاتورة', key: 'invoice' }, { header: 'الإجمالي', key: 'total', numeric: true }, { header: 'الحالة', key: 'status' }], rows: filteredInvoices.map(inv => ({ date: inv.created_at, customer: inv.customer_name || 'عميل نقدي', invoice: inv.invoice_number || inv.id, total: Number(inv.total_amount || 0), status: inv.status === 'returned' ? 'راجع' : 'مباعة' })), summaryRow: { date: '', customer: 'الإجمالي', invoice: '', total: filteredInvoices.reduce((sum, inv) => sum + Number(inv.total_amount || 0), 0), status: '' } });
+    const sum = (pick: (inv: Invoice) => number) => filteredInvoices.reduce((total, inv) => total + pick(inv), 0);
+    const columns = [{ header: 'رقم الفاتورة', key: 'invoice' }, { header: 'التاريخ والوقت', key: 'date' }, { header: 'العميل', key: 'customer' }, { header: 'رقم الهاتف', key: 'phone' }, { header: 'نوع الدفع', key: 'type' }, { header: 'طريقة الدفع', key: 'method' }, { header: 'الحالة', key: 'status' }, { header: 'التكلفة', key: 'cost', numeric: true }, { header: 'صافي الربح', key: 'profit', numeric: true }, { header: 'الإجمالي', key: 'total', numeric: true }];
+    const rows = filteredInvoices.map(inv => ({ invoice: inv.invoice_number || inv.id, date: new Date(inv.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' }), customer: inv.customer_name || 'عميل نقدي', phone: inv.customer_phone || '', type: inv.payment_type === 'آجل' ? 'آجل' : 'نقدي', method: paymentMethodLabel(inv.payment_method), status: inv.status === 'returned' ? 'مرتجعة' : inv.payment_type === 'آجل' ? 'آجل' : 'مدفوعة', cost: Number(inv.cost_total || 0), profit: Number(inv.profit_total || 0), total: Number(inv.total_amount || 0) }));
+    void exportToExcel({ fileName: 'sales_report.xlsx', sheetName: 'سجل المبيعات', title: 'تقرير سجل المبيعات', storeName: organization.business_name, columns, rows, summaryRow: { invoice: 'الإجمالي', cost: sum(inv => Number(inv.cost_total || 0)), profit: sum(inv => Number(inv.profit_total || 0)), total: sum(inv => Number(inv.total_amount || 0)) } });
   };
 
   const loadInvoiceLines = async (invoice: Invoice) => {
@@ -263,6 +273,7 @@ export default function SalesHistoryPage() {
       invoiceNumber: invoice.invoice_number || invoice.id.slice(0, 8), createdAt: invoice.created_at,
       customerName: invoice.customer_name || 'عميل نقدي', customerPhone: invoice.customer_phone || undefined,
       customerType: invoice.customer_type || 'in_store', paymentType: invoice.payment_type === 'آجل' ? 'credit' : 'cash',
+      paymentMethod: invoice.payment_method, notes: invoice.notes || undefined, paid: invoice.payment_type === 'آجل' ? Number(invoice.received_amount || 0) : Number(invoice.total_amount || 0), remaining: Number(invoice.remaining_debt || 0),
       lines: lines.length ? lines : (invoice.items || []).map(item => ({ name: item.name, qty: Number(item.quantity || 0), price: Number(item.quantity ? item.price || 0 : 0) })),
       returnReason: invoice.status === 'returned' ? invoice.return_reason || 'غير محدد' : undefined,
       returnNote: invoice.status === 'returned' ? invoice.return_note || undefined : undefined,
@@ -290,6 +301,7 @@ export default function SalesHistoryPage() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div><h1 className="text-2xl font-bold text-slate-100">سجل المبيعات</h1><p className="mt-1 text-sm text-slate-400">كل الفواتير والحركات في شاشة واحدة واسعة.</p></div>
         <div className="flex flex-wrap items-center gap-2"><Button variant="outline" onClick={exportSales} className="border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/15"><Download className="w-4 h-4" /> تصدير Excel</Button><Button variant="outline" onClick={exportToPDF}><FileText className="w-4 h-4" /> تحميل PDF</Button></div>
+        <select value={methodFilter} onChange={e => setMethodFilter(e.target.value)} aria-label="طريقة الدفع" className="h-9 rounded-xl border border-[#263752] bg-[#111C2E] px-3 text-sm text-slate-200"><option value="all">طريقة الدفع: الكل</option><option value="cash">كاش</option><option value="qi_card">كي كارد</option><option value="zain_cash">زين كاش</option><option value="balance">رصيد</option></select>
         <div className="relative w-full sm:w-72">
 
           <Search className="absolute right-3 top-3 w-4 h-4 text-slate-400" />
@@ -311,37 +323,43 @@ export default function SalesHistoryPage() {
           ) : filteredInvoices.length === 0 ? (
             <EmptyState title="لا توجد مبيعات بعد" description="ستظهر الفواتير هنا بعد إتمام أول عملية بيع." actionLabel="إنشاء أول فاتورة" onAction={() => { window.location.href = '/dashboard/invoicing'; }} />
           ) : (
-            <div className="overflow-x-auto"><Table className="w-full min-w-[1180px] table-auto">
+            <div className="overflow-x-auto"><Table className="w-full min-w-[1180px] table-auto tabular-nums">
               <TableHeader>
                 <TableRow className="border-[#263752] hover:bg-transparent">
-                  <TableHead className="text-right px-4 py-3.5 text-slate-400">التاريخ والوقت</TableHead>
-                  <TableHead className="text-right px-4 py-3.5 text-slate-400">رقم الفاتورة</TableHead>
-                  <TableHead className="text-right px-4 py-3.5 text-slate-400">العميل</TableHead>
-                  <TableHead className="text-right px-4 py-3.5 text-slate-400">المخزن</TableHead>
-                  <TableHead className="text-right px-4 py-3.5 text-slate-400">الدفع / الحالة</TableHead>
-                  {canViewCosts && <TableHead className="text-right px-4 py-3.5 text-slate-400">التكلفة</TableHead>}
-                  {canViewProfits && <TableHead className="text-right px-4 py-3.5 text-slate-400">صافي الربح</TableHead>}
-                  <TableHead className="text-right px-4 py-3.5 text-slate-400">الإجمالي</TableHead>
-                  <TableHead className="text-right px-4 py-3.5 text-slate-400">إجراءات</TableHead>
+                  <TableHead className="text-right px-4 py-4 text-slate-400">التاريخ والوقت</TableHead>
+                  <TableHead className="text-right px-4 py-4 text-slate-400">رقم الفاتورة</TableHead>
+                  <TableHead className="text-right px-4 py-4 text-slate-400">العميل</TableHead>
+                  <TableHead className="text-right px-4 py-4 text-slate-400">المخزن</TableHead>
+                  <TableHead className="text-right px-4 py-4 text-slate-400">الدفع / الحالة</TableHead>
+                  {canViewCosts && <TableHead className="text-right px-4 py-4 text-slate-400">التكلفة</TableHead>}
+                  {canViewProfits && <TableHead className="text-right px-4 py-4 text-slate-400">صافي الربح</TableHead>}
+                  <TableHead className="text-right px-4 py-4 text-slate-400">الإجمالي</TableHead>
+                  <TableHead className="text-right px-4 py-4 text-slate-400">إجراءات</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {paginatedInvoices.map((inv) => (
                   <TableRow key={inv.id} className={`border-[#263752] ${inv.status === 'returned' ? 'border-r-4 border-rose-500 bg-rose-500/15 hover:bg-rose-500/15' : 'hover:bg-[#18263D]'}`}>
-                    <TableCell className="text-right px-4 py-3.5 text-sm"><span className="block">{formatBaghdadDateTime(inv.created_at).date}</span><span className="mt-1 block text-xs text-slate-400">{formatBaghdadDateTime(inv.created_at).time}</span></TableCell>
-                    <TableCell className="text-right px-4 py-3.5 font-bold text-orange-300">{inv.invoice_number || inv.id.slice(0, 8)}</TableCell>
-                    <TableCell className="text-right px-4 py-3.5 font-medium">{inv.customer_name || 'عميل نقدي'}<span className="mt-1 block text-xs text-slate-400">{inv.customer_phone || 'بدون هاتف'}</span></TableCell>
-                    <TableCell className="text-right px-4 py-3.5"><Badge variant="secondary">{inv.warehouse_name || 'غير محدد'}</Badge></TableCell>
-                    <TableCell className="text-right px-4 py-3.5"><span className="block text-sm">{inv.payment_type === 'آجل' ? 'آجل' : 'نقدي'}</span>{inv.status === 'returned' ? <Badge className="mt-1 bg-rose-100 text-rose-300">راجع</Badge> : <Badge className="mt-1 bg-emerald-500/15 text-emerald-300">مباعة</Badge>}</TableCell>
-                    {canViewCosts && <TableCell className="text-right px-4 py-3.5 font-semibold text-slate-300">{Number(inv.cost_total || 0).toLocaleString('en-US')} {currencySymbol()}</TableCell>}
-                    {canViewProfits && <TableCell className={`text-right px-4 py-3.5 font-bold ${Number(inv.profit_total || 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{Number(inv.profit_total || 0).toLocaleString('en-US')} {currencySymbol()}</TableCell>}
-                    <TableCell className={`text-right px-4 py-3.5 font-bold ${inv.status === 'returned' ? 'text-rose-300 line-through decoration-rose-300' : 'text-[#10B981]'}`}>{Number(inv.total_amount).toLocaleString('en-US')} {currencySymbol()}</TableCell>
-                    <TableCell className="text-right px-4 py-3.5"><div className="flex gap-2">
-                      <Button variant="ghost" size="sm" onClick={() => printSingleInvoice(inv)} className="text-blue-400" title="طباعة الفاتورة"><Printer className="w-4 h-4" /></Button>
-                      <Button variant="ghost" size="sm" onClick={async () => { const lines = await loadInvoiceLines(inv); shareInvoiceViaWhatsApp({ invoiceNumber: inv.invoice_number || inv.id.slice(0, 8), createdAt: inv.created_at, customerName: inv.customer_name || 'عميل نقدي', customerPhone: inv.customer_phone || undefined, customerType: inv.customer_type || 'in_store', paymentType: inv.payment_type === 'آجل' ? 'credit' : 'cash', lines: lines.length ? lines : (inv.items || []).map(item => ({ name: item.name, qty: Number(item.quantity || 0), price: Number(item.price || 0) })), subtotal: Number(inv.subtotal_amount ?? inv.total_amount ?? 0), discount: Number(inv.discount_amount || 0), discountMode: inv.discount_mode || 'amount', shipping: Number(inv.shipping_amount || 0), total: Number(inv.total_amount || 0), currency: 'IQD' }, organization); }} className="border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/15" title="إرسال واتساب">إرسال واتساب</Button>
-                      {canDelete && inv.status !== 'returned' && <Button variant="ghost" size="sm" onClick={() => void openEdit(inv)} className="text-orange-300 hover:bg-orange-500/15" title="تعديل الفاتورة"><Pencil className="w-4 h-4" /></Button>}
-                      {canDelete && inv.status !== 'returned' && <Button variant="ghost" size="sm" onClick={() => { setConfirmReturn(inv.id); setReturnReason('الزبون لم يرد / مغلق'); setRestoreStock(true); }} className="gap-1 text-rose-300 hover:bg-rose-500/15" title="تأشير كـ راجع"><RotateCcw className="w-4 h-4" /> <span className="hidden lg:inline">تأشير كـ راجع</span></Button>}
-                      {canDelete && <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(inv.id)} className="text-red-400 hover:text-rose-300"><Trash2 className="w-4 h-4" /></Button>}
+                    <TableCell className="text-right px-4 py-4 text-sm"><span className="block">{formatBaghdadDateTime(inv.created_at).date}</span><span className="mt-1 block text-xs text-slate-400">{formatBaghdadDateTime(inv.created_at).time}</span></TableCell>
+                    <TableCell className="text-right px-4 py-4 font-bold text-orange-300">{inv.invoice_number || inv.id.slice(0, 8)}</TableCell>
+                    <TableCell className="text-right px-4 py-4 font-medium">{inv.customer_name || 'عميل نقدي'}<span className="mt-1 block text-xs text-slate-400">{inv.customer_phone || 'بدون هاتف'}</span></TableCell>
+                    <TableCell className="text-right px-4 py-4"><Badge variant="secondary">{inv.warehouse_name || 'غير محدد'}</Badge></TableCell>
+                    <TableCell className="text-right px-4 py-4"><div className="flex flex-col items-start gap-1">{inv.status === 'returned' ? <Badge className="bg-rose-500/15 text-rose-300">مرتجعة</Badge> : inv.payment_type === 'آجل' ? <Badge className="bg-orange-500/15 text-orange-300">آجل</Badge> : <Badge className="bg-emerald-500/15 text-emerald-300">مدفوعة</Badge>}<Badge variant="secondary">{paymentMethodLabel(inv.payment_method)}</Badge></div></TableCell>
+                    {canViewCosts && <TableCell className="text-right px-4 py-4 font-semibold text-slate-300">{Number(inv.cost_total || 0).toLocaleString('en-US')} {currencySymbol()}</TableCell>}
+                    {canViewProfits && <TableCell className={`text-right px-4 py-4 font-bold ${Number(inv.profit_total || 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{Number(inv.profit_total || 0).toLocaleString('en-US')} {currencySymbol()}</TableCell>}
+                    <TableCell className={`text-right px-4 py-4 font-bold ${inv.status === 'returned' ? 'text-rose-300 line-through decoration-rose-300' : 'text-[#10B981]'}`}>{Number(inv.total_amount).toLocaleString('en-US')} {currencySymbol()}</TableCell>
+                    <TableCell className="text-right px-4 py-4"><div className="flex items-center gap-1.5">
+                      <Button variant="ghost" size="sm" onClick={() => setPreviewInvoice(inv)} className="h-8 w-8 border border-[#263752] bg-[#0B1120]/60 p-0 text-slate-300 hover:bg-[#18263D] hover:text-orange-300" title="معاينة التفاصيل" aria-label="معاينة التفاصيل"><Eye className="h-4 w-4" /></Button>
+                      <Button variant="ghost" size="sm" onClick={() => printSingleInvoice(inv)} className="h-8 w-8 border border-[#263752] bg-[#0B1120]/60 p-0 text-slate-300 hover:bg-[#18263D] hover:text-orange-300" title="طباعة الفاتورة" aria-label="طباعة الفاتورة"><Printer className="h-4 w-4" /></Button>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger render={<Button variant="ghost" size="sm" className="h-8 w-8 border border-[#263752] bg-[#0B1120]/60 p-0 text-slate-300 hover:bg-[#18263D] hover:text-orange-300" title="المزيد" aria-label="المزيد" />}><MoreVertical className="h-4 w-4" /></DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-52 border border-[#263752] bg-[#111C2E] text-slate-200" dir="rtl">
+                          <DropdownMenuItem onClick={async () => { const lines = await loadInvoiceLines(inv); shareInvoiceViaWhatsApp({ invoiceNumber: inv.invoice_number || inv.id.slice(0, 8), createdAt: inv.created_at, customerName: inv.customer_name || 'عميل نقدي', customerPhone: inv.customer_phone || undefined, customerType: inv.customer_type || 'in_store', paymentType: inv.payment_type === 'آجل' ? 'credit' : 'cash', lines: lines.length ? lines : (inv.items || []).map(item => ({ name: item.name, qty: Number(item.quantity || 0), price: Number(item.price || 0) })), subtotal: Number(inv.subtotal_amount ?? inv.total_amount ?? 0), discount: Number(inv.discount_amount || 0), discountMode: inv.discount_mode || 'amount', shipping: Number(inv.shipping_amount || 0), total: Number(inv.total_amount || 0), currency: 'IQD' }, organization); }}><MessageCircle className="h-4 w-4" /> إرسال واتساب</DropdownMenuItem>
+                          {canDelete && inv.status !== 'returned' && <DropdownMenuItem onClick={() => void openEdit(inv)}><Pencil className="h-4 w-4" /> تعديل الفاتورة</DropdownMenuItem>}
+                          {canDelete && inv.status !== 'returned' && <DropdownMenuItem onClick={() => { setConfirmReturn(inv.id); setReturnReason('الزبون لم يرد / مغلق'); setRestoreStock(true); }}><RotateCcw className="h-4 w-4" /> تغيير لراجع / إرجاع الفاتورة</DropdownMenuItem>}
+                          {canDelete && <><DropdownMenuSeparator /><DropdownMenuItem variant="destructive" onClick={() => setConfirmDelete(inv.id)} className="text-rose-300"><Trash2 className="h-4 w-4" /> حذف الفاتورة</DropdownMenuItem></>}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div></TableCell>
                   </TableRow>
                 ))}
@@ -353,6 +371,8 @@ export default function SalesHistoryPage() {
       </Card>
 
       {editingInvoice && <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#18263D]/30 p-4 backdrop-blur-sm"><Card className="max-h-[90vh] w-full max-w-3xl overflow-y-auto bg-[#111C2E] p-6" dir="rtl"><div className="flex items-center justify-between"><h3 className="text-lg font-bold">تعديل الفاتورة {editingInvoice.invoice_number || ''}</h3><Button variant="ghost" onClick={() => setEditingInvoice(null)}>إلغاء</Button></div><div className="mt-4 grid gap-3 md:grid-cols-2"><Input value={editForm.customer_name} onChange={e => setEditForm({ ...editForm, customer_name: e.target.value })} placeholder="اسم الزبون" /><Input value={editForm.customer_phone} onChange={e => setEditForm({ ...editForm, customer_phone: e.target.value })} placeholder="رقم الهاتف" /><select className="h-9 rounded-xl border border-[#263752] px-3" value={editForm.customer_type} onChange={e => setEditForm({ ...editForm, customer_type: e.target.value })}><option value="in_store">زيارة للمحل</option><option value="online">أونلاين</option></select><select className="h-9 rounded-xl border border-[#263752] px-3" value={editForm.payment_type} onChange={e => setEditForm({ ...editForm, payment_type: e.target.value })}><option value="cash">نقدي</option><option value="credit">آجل</option></select></div><div className="mt-5 space-y-2"><p className="font-semibold">الأصناف</p>{editItems.map((item, index) => <div key={`${item.productId}-${index}`} className="flex items-center gap-2 rounded-xl bg-[#18263D] p-2"><span className="min-w-0 flex-1 truncate">{item.name}</span><Button type="button" variant="outline" size="icon" onClick={() => setEditItems(items => items.map((current, i) => i === index ? { ...current, quantity: current.quantity - 1 } : current).filter(current => current.quantity > 0))}><Minus className="h-4 w-4" /></Button><span className="w-10 text-center">{item.quantity}</span><Button type="button" variant="outline" size="icon" onClick={() => setEditItems(items => items.map((current, i) => i === index ? { ...current, quantity: current.quantity + 1 } : current))}><Plus className="h-4 w-4" /></Button><span className="w-28 text-left">{(item.quantity * Number(item.price || 0)).toLocaleString('en-US')} {currencySymbol()}</span></div>)}</div><div className="mt-5 grid gap-3 md:grid-cols-3"><CurrencyInput value={editForm.subtotal_amount} onValueChange={value => setEditForm({ ...editForm, subtotal_amount: value })} placeholder="المجموع الفرعي" /><CurrencyInput value={editForm.discount_amount} onValueChange={value => setEditForm({ ...editForm, discount_amount: value })} placeholder="الخصم" /><select className="h-9 rounded-xl border border-[#263752] px-3" value={editForm.discount_mode} onChange={e => setEditForm({ ...editForm, discount_mode: e.target.value })}><option value="amount">الخصم بالدينار</option><option value="percent">الخصم بالنسبة</option></select><CurrencyInput value={editForm.shipping_amount} onValueChange={value => setEditForm({ ...editForm, shipping_amount: value })} placeholder="أجور التوصيل" /></div><textarea className="mt-3 w-full rounded-xl border border-[#263752] p-3" value={editForm.notes} onChange={e => setEditForm({ ...editForm, notes: e.target.value })} placeholder="ملاحظات" /><div className="mt-5 flex justify-end"><Button disabled={savingEdit} onClick={() => void saveEdit()} className="bg-orange-500 text-white hover:bg-orange-600">{savingEdit ? 'جارٍ الحفظ...' : 'حفظ التعديل'}</Button></div></Card></div>}
+
+      {previewInvoice && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" onClick={() => setPreviewInvoice(null)}><Card className="w-full max-w-md bg-[#111C2E] p-6" dir="rtl" onClick={e => e.stopPropagation()}><h3 className="mb-4 text-lg font-bold">فاتورة {previewInvoice.invoice_number || previewInvoice.id.slice(0, 8)}</h3><dl className="space-y-2 text-sm tabular-nums">{([['العميل', previewInvoice.customer_name || 'عميل نقدي'], ['الهاتف', previewInvoice.customer_phone || '—'], ['التاريخ', `${formatBaghdadDateTime(previewInvoice.created_at).date} ${formatBaghdadDateTime(previewInvoice.created_at).time}`], ['نوع الدفع', previewInvoice.payment_type === 'آجل' ? 'آجل' : 'نقدي'], ['طريقة الدفع', paymentMethodLabel(previewInvoice.payment_method)], ['المخزن', previewInvoice.warehouse_name || 'غير محدد'], ['المتبقي', `${Number(previewInvoice.remaining_debt || 0).toLocaleString('en-US')} ${currencySymbol()}`], ['الإجمالي', `${Number(previewInvoice.total_amount || 0).toLocaleString('en-US')} ${currencySymbol()}`]] as const).map(([k, v]) => <div key={k} className="flex justify-between border-b border-[#263752] pb-1"><dt className="text-slate-400">{k}</dt><dd className="font-semibold">{v}</dd></div>)}</dl><div className="mt-5 flex justify-end gap-2"><Button variant="outline" onClick={() => void printSingleInvoice(previewInvoice)}><Printer className="h-4 w-4" /> طباعة</Button><Button variant="ghost" onClick={() => setPreviewInvoice(null)}>إغلاق</Button></div></Card></div>}
 
       {confirmReturn && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#18263D]/30 p-4 backdrop-blur-sm">
