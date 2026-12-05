@@ -19,12 +19,15 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
   const [checkingOnboarding, setCheckingOnboarding] = useState(true);
   const [accessDenied, setAccessDenied] = useState(false);
   const pathname = usePathname();
-  const { role, user, profile, isAccountActive, isSuperAdmin } = useDashboard();
+  const { role, user, profile, isAccountActive, isSuperAdmin, loading } = useDashboard();
 
   useEffect(() => {
     let active = true;
     const fetchData = async () => {
-      if (user) {
+      if (loading) return;
+      // staff (any non-owner role) never go through onboarding
+      const isStaff = Boolean(role) && role !== 'owner' && role !== 'admin' && !isSuperAdmin;
+      if (user && !isStaff) {
         const { data: settingsData, error } = await supabase.from('organization_settings').select('onboarding_completed').eq('user_id', user.id).maybeSingle();
         if (error) console.error('Failed to load onboarding status:', error.message);
         if (settingsData?.onboarding_completed === false) { window.location.replace('/onboarding'); return; }
@@ -33,7 +36,7 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
     };
     void fetchData();
     return () => { active = false; };
-  }, [user]);
+  }, [user, role, isSuperAdmin, loading]);
 
   useEffect(() => { setAccessDenied(Boolean(profile && !canAccessRoute({ ...profile, role, is_super_admin: isSuperAdmin, is_active: isAccountActive }, pathname))); }, [profile, role, isSuperAdmin, isAccountActive, pathname]);
 

@@ -28,7 +28,7 @@ export default function OnboardingPage() {
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => { supabase.auth.getUser().then(({ data }) => { if (!data.user) window.location.href = '/login'; else setUserId(data.user.id); setLoading(false); }); }, []);
+  useEffect(() => { supabase.auth.getUser().then(({ data }) => { if (!data.user) window.location.href = '/login'; else { const uid = data.user.id; supabase.from('user_profiles').select('role').eq('id', uid).maybeSingle().then(({ data: p }) => { if (p?.role && p.role !== 'owner' && p.role !== 'admin') { window.location.replace('/dashboard/invoicing'); return; } setUserId(uid); setLoading(false); }); return; } setLoading(false); }); }, []);
 
   function chooseLogo(file?: File) {
     if (!file || !file.type.startsWith('image/')) { setError('اختر ملف صورة صالحاً بصيغة PNG أو JPG'); return; }
