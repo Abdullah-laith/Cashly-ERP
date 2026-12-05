@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { getStaffRequestContext } from '@/lib/staff-api';
+import { getStaffRequestContext, logServerAudit } from '@/lib/staff-api';
 
 export async function DELETE(request: NextRequest) {
   const context = await getStaffRequestContext(request, 'manage_users');
@@ -15,5 +15,6 @@ export async function DELETE(request: NextRequest) {
   if (profileError) return NextResponse.json({ error: profileError.message }, { status: 400 });
   const { error: authError } = await context.admin.auth.admin.updateUserById(id, { ban_duration: '876000h' });
   if (authError) return NextResponse.json({ error: authError.message }, { status: 400 });
+  await logServerAudit(context.admin, { organizationId: context.organizationId, user: context.user, userName: context.actor.full_name, action: 'deactivate_staff', entityType: 'staff', entityId: id, details: { role: target.role } });
   return NextResponse.json({ success: true });
 }

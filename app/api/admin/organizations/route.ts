@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSuperAdmin, adminError } from '@/lib/admin-api';
+import { logServerAudit } from '@/lib/staff-api';
 import { getEffectiveStatus } from '@/lib/admin-status';
 
 export async function GET(request: NextRequest) {
@@ -40,6 +41,7 @@ export async function PATCH(request: NextRequest) {
     const { orgId, action, days, mode = 'add', notes } = body;
     if (!orgId || !action) return NextResponse.json({ error: 'orgId و action مطلوبان' }, { status: 422 });
     const { admin } = auth;
+    const audit = (details: Record<string, unknown>) => logServerAudit(admin, { organizationId: auth.profile.organization_id, user: auth.user, action: `admin_${action}`, entityType: 'organization', entityId: orgId, details: { store: org?.name, ...details } });
     const { data: org, error: lookupError } = await admin.from('organizations').select('*').eq('id', orgId).maybeSingle();
     if (lookupError) throw lookupError;
     if (!org) return NextResponse.json({ error: 'المتجر غير موجود' }, { status: 404 });
@@ -51,6 +53,7 @@ export async function PATCH(request: NextRequest) {
       if (password.length < 8) return NextResponse.json({ error: 'كلمة المرور يجب أن تحتوي على 8 أحرف على الأقل' }, { status: 422 });
       const { error: passwordError } = await admin.auth.admin.updateUserById(org.owner_id, { password });
       if (passwordError) throw passwordError;
+      await audit({ password_changed: true });
       return NextResponse.json({ organization: org, passwordReset: true });
     }
     if (action === 'update_email') {
@@ -63,6 +66,7 @@ export async function PATCH(request: NextRequest) {
       }
       const { error: profileEmailError } = await admin.from('user_profiles').update({ email: cleanEmail }).eq('id', org.owner_id);
       if (profileEmailError && !/column .*email|schema cache/i.test(profileEmailError.message)) throw profileEmailError;
+      await audit({ new_email: cleanEmail });
       return NextResponse.json({ organization: { ...org, owner_email: cleanEmail }, owner_email: cleanEmail, profileSyncError: profileEmailError?.message || null });
     }
     if (action === 'lifetime') { org.subscription_status = 'lifetime'; org.subscription_ends_at = null; org.plan_name = 'اشتراك دائمي'; }
@@ -81,6 +85,7 @@ export async function PATCH(request: NextRequest) {
     if (notes !== undefined) org.admin_notes = notes;
     const { data: updated, error } = await admin.from('organizations').update({ subscription_status: org.subscription_status, trial_ends_at: org.trial_ends_at, subscription_ends_at: org.subscription_ends_at, plan_name: org.plan_name, admin_notes: org.admin_notes }).eq('id', orgId).select('*').single();
     if (error) throw error;
+    await audit({ days, mode, status: updated.subscription_status, trial_ends_at: updated.trial_ends_at, subscription_ends_at: updated.subscription_ends_at });
     let settingsSyncError: string | null = null;
     if (updated.owner_id) {
       const { error: settingsError } = await admin.from('organization_settings').update({ organization_id: orgId, subscription_status: updated.subscription_status, trial_ends_at: updated.trial_ends_at, subscription_ends_at: updated.subscription_ends_at, plan_name: updated.plan_name, admin_notes: updated.admin_notes }).eq('user_id', updated.owner_id);
@@ -115,6 +120,7 @@ export async function DELETE(request: NextRequest) {
     }
     const { error: deleteError } = await admin.from('organizations').delete().eq('id', orgId);
     if (deleteError) throw deleteError;
+    await logServerAudit(admin, { organizationId: auth.profile.organization_id, user, action: 'admin_delete_organization', entityType: 'organization', entityId: orgId, details: { deleted_users: memberIds.size } });
     return NextResponse.json({ deleted: true });
   } catch (error) { return adminError(error); }
 }

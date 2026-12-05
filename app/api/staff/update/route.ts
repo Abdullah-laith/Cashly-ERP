@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { getStaffRequestContext } from '@/lib/staff-api';
+import { getStaffRequestContext, logServerAudit } from '@/lib/staff-api';
 import { PERMISSIONS, ROLE_PRESETS } from '@/lib/permissions';
 
 export async function PATCH(request: NextRequest) {
@@ -12,7 +12,8 @@ export async function PATCH(request: NextRequest) {
   const { data: target } = await context.admin.from('user_profiles').select('*').eq('id', id).eq('organization_id', context.organizationId).maybeSingle();
   if (!target) return NextResponse.json({ error: 'الموظف غير موجود' }, { status: 404 });
   if (target.role === 'owner' || target.is_super_admin) return NextResponse.json({ error: 'لا يمكن تعديل صاحب المتجر أو مدير النظام' }, { status: 403 });
-  if (role && !ROLE_PRESETS[role]) return NextResponse.json({ error: 'الدور الوظيفي غير صالح' }, { status: 422 });
+  if (id === context.user.id && (role !== undefined || permissions !== undefined || is_active !== undefined)) return NextResponse.json({ error: 'لا يمكنك تعديل صلاحياتك بنفسك' }, { status: 403 });
+  if (role && (role === 'owner' || !ROLE_PRESETS[role])) return NextResponse.json({ error: 'الدور الوظيفي غير صالح' }, { status: 422 });
   const nextRole = role || target.role || 'custom';
   const patch: Record<string, unknown> = {};
   if (full_name !== undefined) patch.full_name = full_name.trim();
@@ -23,5 +24,6 @@ export async function PATCH(request: NextRequest) {
   const { data: profile, error } = await context.admin.from('user_profiles').update(patch).eq('id', id).eq('organization_id', context.organizationId).select('*').single();
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
   if (password) { if (password.length < 8) return NextResponse.json({ error: 'كلمة المرور يجب أن تحتوي على 8 أحرف على الأقل' }, { status: 422 }); const { error: passwordError } = await context.admin.auth.admin.updateUserById(id, { password }); if (passwordError) return NextResponse.json({ error: passwordError.message }, { status: 400 }); }
+  await logServerAudit(context.admin, { organizationId: context.organizationId, user: context.user, userName: context.actor.full_name, action: 'update_staff', entityType: 'staff', entityId: id, details: { changed: Object.keys(patch), role: profile.role, password_changed: Boolean(password) } });
   return NextResponse.json({ profile });
 }
