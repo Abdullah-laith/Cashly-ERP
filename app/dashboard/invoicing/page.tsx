@@ -48,13 +48,7 @@ export default function InvoicingPage() {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('الكل');
-  const [customerQuery, setCustomerQuery] = useState('');
-  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [customer, setCustomer] = useState({ name: '', phone: '', address: '' });
-  const [customerMenuOpen, setCustomerMenuOpen] = useState(false);
-  const [customerFocused, setCustomerFocused] = useState(false);
-  const [customerHighlight, setCustomerHighlight] = useState(0);
-  const customerSearchRef = useRef<HTMLDivElement>(null);
   const [customerType, setCustomerType] = useState<'online' | 'in_store'>('in_store');
   const [postSaleInvoice, setPostSaleInvoice] = useState<InvoiceData | null>(null);
   const [showPostSaleModal, setShowPostSaleModal] = useState(false);
@@ -113,17 +107,6 @@ export default function InvoicingPage() {
   }, [warehouseId]);
 
   useEffect(() => {
-    const handleOutsideCustomerSearch = (event: MouseEvent) => {
-      if (!customerSearchRef.current?.contains(event.target as Node)) {
-        setCustomerFocused(false);
-        setCustomerMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutsideCustomerSearch);
-    return () => document.removeEventListener('mousedown', handleOutsideCustomerSearch);
-  }, []);
-
-  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
       const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
@@ -138,13 +121,6 @@ export default function InvoicingPage() {
 
   const availableQuantity = (product: Product) => warehouseStocks.find(stock => stock.product_id === product.id && stock.warehouse_id === warehouseId)?.quantity || 0;
   const categories = useMemo(() => ['الكل', ...Array.from(new Set(products.map(p => p.category).filter(Boolean))) as string[]], [products]);
-  const normalizedCustomerQuery = normalizeCustomerText(customerQuery);
-  const normalizedPhoneQuery = normalizeCustomerPhone(customerQuery);
-  const customerQueryHasText = customerQuery.trim().length > 0;
-  const visibleCustomers = customers.filter(c => {
-    if (!customerQueryHasText) return false;
-    return normalizeCustomerText(c.name).includes(normalizedCustomerQuery) || normalizeCustomerPhone(c.phone).includes(normalizedPhoneQuery);
-  }).slice(0, 8);
   const visibleProducts = products.filter(p => {
     const matchesQuery = !query || `${p.name} ${p.sku || ''} ${p.code || ''}`.toLowerCase().includes(query.toLowerCase());
     return matchesQuery && (category === 'الكل' || p.category === category);
@@ -195,55 +171,40 @@ export default function InvoicingPage() {
   const commitQtyDraft = (id: string, value: string) => { updateQty(id, numberValue(value)); setQuantityDrafts(({ [id]: _removed, ...rest }) => rest); };
   const commitPriceDraft = (id: string, value: string) => { updatePrice(id, value); setPriceDrafts(({ [id]: _removed, ...rest }) => rest); };
 
-  const chooseCustomer = (candidate: Customer) => {
-    setSelectedCustomer(candidate);
-    setCustomer({ name: candidate.name, phone: candidate.phone || '', address: candidate.governorate || candidate.address || '' });
-    setCustomerType(candidate.customer_type === 'online' || candidate.customer_channel === 'online' ? 'online' : 'in_store');
-    setCustomerQuery(candidate.name);
-    setCustomerFocused(false);
-    setCustomerMenuOpen(false);
-    setCustomerHighlight(0);
-  };
-
-  const saveCustomer = async () => {
-    if (saving) return;
-    if (!customer.name.trim()) return toast.error('اكتب اسم الزبون أولاً');
-    const normalizedPhone = normalizeCustomerPhone(customer.phone);
-    const existing = customers.find(candidate =>
-      (normalizedPhone && normalizeCustomerPhone(candidate.phone) === normalizedPhone) ||
-      (!normalizedPhone && normalizeCustomerText(candidate.name) === normalizeCustomerText(customer.name))
-    );
-    if (existing) return chooseCustomer(existing);
-    const { data: { user } } = await supabase.auth.getUser();
-    const { data, error } = await supabase.from('customers').insert([{ ...customer, phone: normalizedPhone || null, customer_type: customerType, organization_id: organizationId, user_id: user?.id || null }]).select().single();
-    if (error) return toast.error(`تعذر حفظ الزبون: ${error.message}`);
-    soundEngine.playSave();
-    setCustomers([...(customers || []), data]);
-    setSelectedCustomer(data);
-    setCustomerQuery(data.name);
-    setCustomerFocused(false);
-    setCustomerMenuOpen(false);
-    setCustomerType(data.customer_type === 'online' || data.customer_channel === 'online' ? 'online' : 'in_store');
-    toast.success('تم حفظ الزبون');
-  };
-
   const saveInvoice = async (print = false) => {
     if (saving) return;
     if (!cart.length) { soundEngine.playError(); return toast.error('أضف مادة واحدة على الأقل'); }
-    if (payment === 'credit' && !selectedCustomer && !customer.name.trim()) return toast.error('اختر زبوناً للفاتورة الآجلة');
+    const typedName = customer.name.trim();
+    const typedPhone = normalizeCustomerPhone(customer.phone);
+    const typedAddress = customer.address.trim();
+    if (payment === 'credit' && !typedName && !typedPhone) return toast.error('اكتب اسم أو هاتف الزبون للفاتورة الآجلة');
     setSaving(true);
     try {
-      const normalizedPhone = normalizeCustomerPhone(customer.phone);
-      if (!selectedCustomer && customer.name.trim()) {
-        const existing = customers.find(candidate => (normalizedPhone && normalizeCustomerPhone(candidate.phone) === normalizedPhone) || normalizeCustomerText(candidate.name) === normalizeCustomerText(customer.name));
-        if (existing) chooseCustomer(existing);
+      let matchingCustomer: Customer | null = null;
+      if (typedName || typedPhone) {
+        // Lookup is limited to the current account's customers (customers is loaded by organization_id).
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) throw new Error('يجب تسجيل الدخول أولاً');
+        const found = customers.find(c => typedPhone ? normalizeCustomerPhone(c.phone) === typedPhone : normalizeCustomerText(c.name) === normalizeCustomerText(typedName));
+        if (found) {
+          matchingCustomer = found;
+          const changes: Record<string, string> = {};
+          if (typedPhone && normalizeCustomerPhone(found.phone) !== typedPhone) changes.phone = typedPhone;
+          if (typedAddress && typedAddress !== found.address) changes.address = typedAddress;
+          if (Object.keys(changes).length) {
+            const { error } = await supabase.from('customers').update(changes).eq('id', found.id);
+            if (error) throw error;
+          }
+        } else {
+          const { data, error } = await supabase.from('customers').insert([{ name: typedName || typedPhone, phone: typedPhone || null, address: typedAddress || null, customer_type: customerType, organization_id: organizationId, user_id: user.id }]).select().single();
+          if (error) throw error;
+          matchingCustomer = data;
+          setCustomers([...customers, data]);
+        }
       }
-      // Only an explicitly selected suggestion reuses a customer. A typed name/phone
-      // that was not selected is intentionally treated as a new customer by the RPC.
-      const matchingCustomer = selectedCustomer || customers.find(candidate => (normalizedPhone && normalizeCustomerPhone(candidate.phone) === normalizedPhone) || normalizeCustomerText(candidate.name) === normalizeCustomerText(customer.name)) || null;
       const payload: any = {
         invoice_number: invoiceNumber, customer_id: matchingCustomer?.id || null,
-        customer_name: matchingCustomer?.name || customer.name || 'عميل نقدي', customer_phone: matchingCustomer?.phone || normalizedPhone || null,
+        customer_name: matchingCustomer?.name || 'عميل نقدي', customer_phone: typedPhone || matchingCustomer?.phone || null,
         total_amount: total, payment_type: payment, payment_currency: selectedPaymentCurrency, exchange_rate: selectedPaymentCurrency === organization.default_currency ? 1 : exchangeRate, remaining_debt: payment === 'cash' ? 0 : due,
         received_amount: payment === 'cash' ? total : receivedInBaseCurrency,
         created_at: (() => {
@@ -317,7 +278,7 @@ export default function InvoicingPage() {
 
   const suspendInvoice = () => {
     if (!cart.length) return toast.error('السلة فارغة');
-    const next = [...suspended, { id: `${invoiceNumber}-${Date.now()}`, invoiceNumber, cart, customer, selectedCustomer, customerType, payment, discount, discountMode, shipping, received, notes, warehouseId, treasuryId, priceMode, delivery, total, savedAt: new Date().toISOString() }];
+    const next = [...suspended, { id: `${invoiceNumber}-${Date.now()}`, invoiceNumber, cart, customer, customerType, payment, discount, discountMode, shipping, received, notes, warehouseId, treasuryId, priceMode, delivery, total, savedAt: new Date().toISOString() }];
     localStorage.setItem(suspendedStorageKey, JSON.stringify(next));
     setSuspended(next); setCart([]); setShowSuspended(false); toast.success('تم تعليق الفاتورة');
   };
@@ -325,7 +286,7 @@ export default function InvoicingPage() {
   const resumeInvoice = (item: any) => {
     setInvoiceNumber(item.invoiceNumber || newInvoiceNumber());
     setCart(item.cart || []); setCustomer(item.customer || { name: '', phone: '', address: '' });
-    setSelectedCustomer(item.selectedCustomer || null); setCustomerType(item.customerType || 'in_store');
+    setCustomerType(item.customerType || 'in_store');
     setPayment(item.payment || 'cash'); setDiscount(item.discount || ''); setDiscountMode(item.discountMode || 'amount');
     setShipping(item.shipping || ''); setReceived(item.received || ''); setNotes(item.notes || '');
     if (item.warehouseId) setWarehouseId(item.warehouseId);
@@ -365,13 +326,11 @@ export default function InvoicingPage() {
           </div>
         </section>
 
-        <aside className="bg-[#111C2E] border border-[#263752] rounded-2xl p-3 flex flex-col gap-2 overflow-hidden xl:sticky xl:top-4 xl:h-[calc(100vh-4rem)]">
+        <aside className="bg-[#111C2E] border border-[#263752] rounded-2xl p-3 flex flex-col gap-2 overflow-hidden h-fit max-h-[calc(100vh-5.5rem)] xl:sticky xl:top-4">
           <div className="flex items-center justify-between gap-2"><h2 className="font-bold text-lg">الفاتورة</h2><button type="button" onClick={() => setShowSuspended(true)} className="rounded-lg bg-orange-500 px-3 py-2 text-xs font-bold text-white shadow-sm hover:bg-orange-600">الفواتير المعلقة ({suspended.length})</button><span className="text-xs text-slate-400">{cart.length} مواد</span></div>
-          <div ref={customerSearchRef} className="relative z-30 shrink-0 space-y-2">
-            {selectedCustomer ? <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/15 p-2 text-sm"><div className="min-w-0"><p className="truncate font-bold text-emerald-200">{selectedCustomer.name}</p><p className="text-xs text-slate-400">{selectedCustomer.phone || 'بدون هاتف'}{Number(selectedCustomer.balance || 0) > 0 && <span className="mr-2 rounded-full bg-rose-500/15 px-2 py-0.5 font-bold text-rose-300">دين: {money(Number(selectedCustomer.balance))}</span>}</p></div><button type="button" aria-label="تغيير العميل" onClick={() => { setSelectedCustomer(null); setCustomerQuery(''); setCustomer({ name: '', phone: '', address: '' }); }} className="rounded p-1 text-emerald-300 hover:bg-emerald-500/20"><X className="w-4" /></button></div> : <><Search className="pointer-events-none absolute right-3 top-3 w-4 text-slate-400" /><Input value={customerQuery} onFocus={() => { setCustomerFocused(true); setCustomerMenuOpen(true); }} onChange={e => { const value = e.target.value; setCustomerQuery(value); setCustomer({ ...customer, name: value }); setSelectedCustomer(null); setCustomerFocused(true); setCustomerMenuOpen(true); setCustomerHighlight(0); }} onKeyDown={event => { if (event.key === 'Escape') { setCustomerFocused(false); setCustomerMenuOpen(false); return; } if (!customerMenuOpen) return; if (event.key === 'ArrowDown') { event.preventDefault(); setCustomerHighlight(index => Math.min(index + 1, Math.max(visibleCustomers.length - 1, 0))); } else if (event.key === 'ArrowUp') { event.preventDefault(); setCustomerHighlight(index => Math.max(index - 1, 0)); } else if (event.key === 'Enter' && visibleCustomers[customerHighlight]) { event.preventDefault(); chooseCustomer(visibleCustomers[customerHighlight]); } }} placeholder="عميل نقدي (عابر) — اكتب الاسم أو الهاتف للبحث" className="pr-10 bg-[#111C2E] border-[#263752]" />{customerFocused && customerMenuOpen && <div className="absolute inset-x-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-xl border border-[#263752] bg-[#111C2E] shadow-xl"><button type="button" onMouseDown={event => event.preventDefault()} onClick={() => { setCustomerQuery(''); setCustomer({ name: '', phone: '', address: '' }); setCustomerFocused(false); setCustomerMenuOpen(false); }} className="block w-full border-b border-[#263752] px-3 py-2.5 text-right text-sm text-slate-300 hover:bg-[#18263D]">عميل نقدي (عابر)</button>{visibleCustomers.map((c, index) => <button type="button" key={c.id} onMouseDown={event => event.preventDefault()} onClick={() => chooseCustomer(c)} className={`block w-full border-b border-[#263752] px-3 py-2.5 text-right text-sm ${index === customerHighlight ? 'bg-emerald-500/15' : 'hover:bg-[#18263D]'}`}><span className="flex items-center justify-between gap-2"><strong>{c.name}</strong>{Number(c.balance || 0) > 0 && <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-xs font-bold text-rose-300">دين: {money(Number(c.balance))}</span>}</span><span className="mt-1 block text-xs text-slate-400">{c.phone || 'بدون هاتف'}</span></button>)}{customerQueryHasText && !customers.some(c => normalizeCustomerText(c.name) === normalizedCustomerQuery) && <button type="button" onMouseDown={event => event.preventDefault()} className="flex w-full items-center gap-2 px-3 py-2.5 text-right text-sm text-orange-300 hover:bg-orange-500/15" onClick={() => void saveCustomer()}><UserPlus className="w-4" /> + استخدام "{customerQuery.trim()}" كعميل جديد</button>}</div>}</>}
-          </div>
-          <div className="shrink-0 space-y-2"><div className="grid grid-cols-2 gap-2"><Input placeholder="رقم الهاتف" value={customer.phone} onChange={e => { const value = e.target.value; const match = customers.find(candidate => normalizeCustomerPhone(candidate.phone) === normalizeCustomerPhone(value) && normalizeCustomerPhone(value).length > 0); setCustomer({ ...customer, phone: value }); if (match && !selectedCustomer) chooseCustomer(match); }} className="h-9 w-full bg-[#111C2E] border-[#263752]" /><Input placeholder="العنوان / المنطقة" value={customer.address} onChange={e => setCustomer({ ...customer, address: e.target.value })} className="h-9 w-full bg-[#111C2E] border-[#263752]" /></div><div className="flex items-center gap-2 text-xs"><div className="grid flex-1 grid-cols-2 gap-1 rounded-lg border border-[#263752] bg-[#111C2E] p-1">{([['in_store', 'داخل المحل'], ['online', 'أونلاين']] as const).map(([key, label]) => <button key={key} type="button" onClick={() => setCustomerType(key)} className={`rounded py-1.5 ${customerType === key ? 'bg-orange-500 text-white' : 'text-slate-400'}`}>{label}</button>)}</div><button type="button" aria-pressed={delivery} onClick={() => setDelivery(d => !d)} className={`rounded-full border px-4 py-2 font-bold ${delivery ? 'border-orange-500 bg-orange-500 text-white' : 'border-[#263752] text-slate-400'}`}>توصيل</button></div></div>
-          <div className="flex-1 min-h-0 overflow-y-auto space-y-2 border-y border-[#263752] py-2">{cart.length === 0 && <div className="text-center text-sm text-slate-400 py-8">السلة فارغة</div>}{cart.map(line => <div key={line.id} className="rounded-lg border border-[#263752] bg-[#0D1626] p-2 space-y-2"><div className="flex items-center justify-between gap-2 text-sm font-bold"><span className="truncate">{line.name}</span><button type="button" aria-label="حذف" data-sound="custom" onClick={() => { soundEngine.playDelete(); setCart(cart.filter(x => x.id !== line.id)); }} className="shrink-0 rounded p-1 hover:bg-rose-500/15"><Trash2 className="w-4 text-red-400" /></button></div><div className="flex items-center justify-between gap-2"><Input type="text" inputMode="decimal" placeholder="0" value={priceDrafts[line.id] ?? String(line.price)} onChange={e => setPriceDrafts({ ...priceDrafts, [line.id]: normalizeDigits(e.target.value) })} onBlur={e => commitPriceDraft(line.id, e.target.value)} className="h-7 w-20 bg-[#111C2E] border-[#263752] text-xs" /><div className="flex items-center gap-1"><button type="button" data-sound="custom" onClick={() => { soundEngine.playDelete(); changeQty(line.id, -1); }} className="p-1 bg-[#18263D] rounded"><Minus className="w-3" /></button><Input type="text" inputMode="decimal" value={quantityDrafts[line.id] ?? String(line.qty)} onChange={e => setQuantityDrafts({ ...quantityDrafts, [line.id]: normalizeDigits(e.target.value) })} onBlur={e => commitQtyDraft(line.id, e.target.value)} className="h-7 w-12 bg-[#111C2E] border-[#263752] px-1 text-center text-xs" /><button type="button" data-sound="custom" onClick={() => { soundEngine.playAddCart(); changeQty(line.id, 1); }} className="p-1 bg-[#18263D] rounded"><Plus className="w-3" /></button></div><span className="min-w-20 text-left text-sm font-extrabold text-emerald-400">{money(line.price * line.qty)}</span></div></div>)}</div>
+          <Input placeholder="اسم الزبون (اختياري)" value={customer.name} onChange={e => setCustomer({ ...customer, name: e.target.value })} className="h-9 shrink-0 w-full bg-[#111C2E] border-[#263752]" />
+          <div className="shrink-0 space-y-2"><div className="grid grid-cols-2 gap-2"><Input placeholder="رقم الهاتف" value={customer.phone} onChange={e => setCustomer({ ...customer, phone: e.target.value })} className="h-9 w-full bg-[#111C2E] border-[#263752]" /><Input placeholder="العنوان / المنطقة" value={customer.address} onChange={e => setCustomer({ ...customer, address: e.target.value })} className="h-9 w-full bg-[#111C2E] border-[#263752]" /></div><div className="flex items-center gap-2 text-xs"><div className="grid flex-1 grid-cols-2 gap-1 rounded-lg border border-[#263752] bg-[#111C2E] p-1">{([['in_store', 'داخل المحل'], ['online', 'أونلاين']] as const).map(([key, label]) => <button key={key} type="button" onClick={() => setCustomerType(key)} className={`rounded py-1.5 ${customerType === key ? 'bg-orange-500 text-white' : 'text-slate-400'}`}>{label}</button>)}</div><button type="button" aria-pressed={delivery} onClick={() => setDelivery(d => !d)} className={`rounded-full border px-4 py-2 font-bold ${delivery ? 'border-orange-500 bg-orange-500 text-white' : 'border-[#263752] text-slate-400'}`}>توصيل</button></div></div>
+          <div className="min-h-0 overflow-y-auto space-y-2 border-y border-[#263752] py-2">{cart.length === 0 && <div className="text-center text-sm text-slate-400 py-8">السلة فارغة</div>}{cart.map(line => <div key={line.id} className="rounded-lg border border-[#263752] bg-[#0D1626] p-2 space-y-2"><div className="flex items-center justify-between gap-2 text-sm font-bold"><span className="truncate">{line.name}</span><button type="button" aria-label="حذف" data-sound="custom" onClick={() => { soundEngine.playDelete(); setCart(cart.filter(x => x.id !== line.id)); }} className="shrink-0 rounded p-1 hover:bg-rose-500/15"><Trash2 className="w-4 text-red-400" /></button></div><div className="flex items-center justify-between gap-2"><Input type="text" inputMode="decimal" placeholder="0" value={priceDrafts[line.id] ?? String(line.price)} onChange={e => setPriceDrafts({ ...priceDrafts, [line.id]: normalizeDigits(e.target.value) })} onBlur={e => commitPriceDraft(line.id, e.target.value)} className="h-7 w-20 bg-[#111C2E] border-[#263752] text-xs" /><div className="flex items-center gap-1"><button type="button" data-sound="custom" onClick={() => { soundEngine.playDelete(); changeQty(line.id, -1); }} className="p-1 bg-[#18263D] rounded"><Minus className="w-3" /></button><Input type="text" inputMode="decimal" value={quantityDrafts[line.id] ?? String(line.qty)} onChange={e => setQuantityDrafts({ ...quantityDrafts, [line.id]: normalizeDigits(e.target.value) })} onBlur={e => commitQtyDraft(line.id, e.target.value)} className="h-7 w-12 bg-[#111C2E] border-[#263752] px-1 text-center text-xs" /><button type="button" data-sound="custom" onClick={() => { soundEngine.playAddCart(); changeQty(line.id, 1); }} className="p-1 bg-[#18263D] rounded"><Plus className="w-3" /></button></div><span className="min-w-20 text-left text-sm font-extrabold text-emerald-400">{money(line.price * line.qty)}</span></div></div>)}</div>
           <div className="shrink-0 space-y-2 text-sm"><div className="grid grid-cols-2 gap-2 text-xs">{([['cash', 'نقدي / مدفوع'], ['credit', 'آجل / دين']] as const).map(([key, label]) => <button type="button" key={key} onClick={() => setPayment(key)} className={`py-1.5 rounded border ${payment === key ? 'border-orange-500 bg-orange-500 text-white' : 'border-[#263752] text-slate-400'}`}>{label}</button>)}</div>
           <div className="grid grid-cols-4 gap-1.5 text-xs">{([['cash', 'كاش'], ['qi_card', 'كي كارد'], ['zain_cash', 'زين كاش'], ['balance', 'رصيد']] as const).map(([key, label]) => <button type="button" key={key} onClick={() => setPaymentMethod(key)} className={`py-1.5 rounded border ${paymentMethod === key ? 'border-orange-500 bg-orange-500 text-white' : 'border-[#263752] text-slate-400'}`}>{label}</button>)}</div>
           {organization.supports_usd_pricing && <div className="grid grid-cols-2 gap-2 text-xs">{([['IQD', 'دينار عراقي'], ['USD', 'دولار أمريكي']] as const).map(([code, label]) => <button type="button" key={code} onClick={() => setPaymentCurrency(code)} className={`rounded border py-1.5 ${selectedPaymentCurrency === code ? 'border-blue-600 bg-blue-600 text-white' : 'border-[#263752] text-slate-300'}`}>{label}</button>)}</div>}
