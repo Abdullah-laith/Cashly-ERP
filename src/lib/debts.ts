@@ -87,7 +87,7 @@ export async function getReceivables(organizationId: string | null): Promise<Rec
   const customerMap = new Map(((customerData || []) as CustomerRow[]).map(customer => [customer.id, customer]));
   const groups = new Map<string, ReceivableCustomer>();
   for (const row of (invoiceData || []) as InvoiceRow[]) {
-    const remainingDebt = Math.max(0, numeric(row.remaining_debt) || (['credit', 'آجل', 'دين'].includes(row.payment_type || '') ? numeric(row.total_amount) : 0));
+    const remainingDebt = Math.max(0, row.remaining_debt != null ? numeric(row.remaining_debt) : (['credit', 'آجل', 'دين'].includes(row.payment_type || '') ? numeric(row.total_amount) : 0));
     if (remainingDebt <= 0) continue;
     const linkedCustomer = row.customer_id ? customerMap.get(row.customer_id) : undefined;
     const name = linkedCustomer?.name || row.customer_name?.trim() || 'زبون غير محدد';

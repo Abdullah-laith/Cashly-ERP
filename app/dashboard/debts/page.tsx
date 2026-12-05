@@ -101,9 +101,12 @@ export default function DebtsPage() {
     if (!Number.isFinite(amount) || amount <= 0) { setPaymentErrorMessage('أدخل مبلغاً أكبر من صفر.'); toast.error('مبلغ الدفعة غير صحيح'); return; }
     setPaymentErrorMessage(''); setSavingPayment(true);
     try {
-      const rpcResult = paymentCustomer.customerId
-        ? await supabase.rpc('record_customer_debt_payment', { p_customer_id: paymentCustomer.customerId, p_amount: amount, p_payment_method: paymentMethod, p_description: paymentNote.trim() || `تحصيل دفعة من العميل ${paymentCustomer.name}` })
-        : await supabase.rpc('record_legacy_debt_payment', { p_customer_name: paymentCustomer.name, p_customer_phone: paymentCustomer.phone, p_amount: amount, p_payment_method: paymentMethod, p_description: paymentNote.trim() || `تحصيل دفعة من العميل ${paymentCustomer.name}` });
+      const rpcResult = await supabase.rpc('record_debt_payment_by_invoice_ids', {
+        p_invoice_ids: paymentCustomer.invoices.map(invoice => invoice.id),
+        p_amount: amount,
+        p_payment_method: paymentMethod,
+        p_description: paymentNote.trim() || `تحصيل دفعة من العميل ${paymentCustomer.name}`,
+      });
       if (rpcResult.error) throw rpcResult.error;
       const result = rpcResult.data as { voucher_id?: string; customer_id?: string | null; updated_invoice_count?: number; remaining_before?: number; remaining_after?: number } | null;
       const updatedRows = Number(result?.updated_invoice_count || 0);
@@ -114,7 +117,8 @@ export default function DebtsPage() {
       }
       const settlement: Settlement = { voucherId: result.voucher_id, customerId: result.customer_id || paymentCustomer.customerId, customerName: paymentCustomer.name, customerPhone: paymentCustomer.phone, amount, remainingAfter };
       setLastSettlement(settlement); invalidateCache('customers'); invalidateCache('finance'); invalidateCache('dashboard');
-      await loadDebts(); router.refresh();
+      await loadDebts();
+      router.refresh();
       toast.success('تم تسجيل سند القبض وتحديث الفواتير والصندوق');
     } catch (paymentException) {
       const paymentError = paymentException as { message?: string; details?: string; hint?: string; code?: string };
