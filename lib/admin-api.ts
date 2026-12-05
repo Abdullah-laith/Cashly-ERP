@@ -1,6 +1,7 @@
 import { createServerClient } from '@supabase/ssr';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
+import { friendlyError } from '@/lib/friendly-error';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 
 export async function requireSuperAdmin(request: NextRequest) {
@@ -21,6 +22,6 @@ export async function requireSuperAdmin(request: NextRequest) {
 }
 
 export function adminError(error: unknown) {
-  const message = error instanceof Error ? error.message : typeof error === 'object' && error && 'message' in error ? String(error.message) : 'حدث خطأ غير متوقع';
+  const message = friendlyError(error);
   return NextResponse.json({ error: message }, { status: 500 });
 }

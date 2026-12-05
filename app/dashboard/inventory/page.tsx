@@ -1,5 +1,6 @@
 'use client';
 
+import { friendlyError } from '@/lib/friendly-error';
 import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -27,7 +28,7 @@ type SupabaseErrorLike = { message?: string; details?: string; hint?: string; co
 
 const getSupabaseErrorMessage = (error: unknown, fallback: string) => {
   const err = error as SupabaseErrorLike;
-  return [err.message, err.details, err.hint].filter(Boolean).join(' — ') || fallback;
+  return friendlyError(error, fallback);
 };
 
 const throwSupabaseError = (error: unknown): never => {
@@ -74,7 +75,7 @@ export default function InventoryPage() {
     const cached = getCached<{ products: Product[]; warehouses: Warehouse[]; stocks: Stock[]; suppliers: Supplier[] }>('products');
     if (cached) { setProducts(cached.products); setWarehouses(cached.warehouses); setStocks(cached.stocks); setSuppliers(cached.suppliers); }
     const [{ data: productData, error: productError }, { data: stockData, error: stockError }, { data: supplierData, error: supplierError }] = await Promise.all([
-      supabase.from('products').select('*').is('deleted_at', null).order('name'),
+      supabase.from('products_costed').select('*').is('deleted_at', null).order('name'),
       supabase.from('product_warehouse_stock').select('product_id, warehouse_id, quantity, avg_cost'),
       supabase.from('suppliers').select('id, name, phone').is('deleted_at', null).order('name'),
     ]);
@@ -91,7 +92,7 @@ export default function InventoryPage() {
     setCached('products', next); setProducts(next.products); setWarehouses(next.warehouses); setStocks(next.stocks); setSuppliers(next.suppliers); setLegacyWarehouseSchema(isLegacy);
   };
 
-  useEffect(() => { load().catch(error => { setMessage({ type: 'error', text: error instanceof Error ? error.message : 'تعذر تحميل المنتجات' }); soundEngine.playError(); }); }, []);
+  useEffect(() => { load().catch(error => { setMessage({ type: 'error', text: friendlyError(error, 'تعذر تحميل المنتجات') }); soundEngine.playError(); }); }, []);
 
   const selectedWarehouseId = selectedWarehouse === 'all' ? null : selectedWarehouse;
   const rows = useMemo<ProductRow[]>(() => products.map(product => {
@@ -116,7 +117,7 @@ export default function InventoryPage() {
       if (error) throwSupabaseError(error);
       const supplier = data as Supplier; setSuppliers(current => [...current, supplier].sort((a, b) => a.name.localeCompare(b.name)));
       setForm(current => ({ ...current, supplierId: supplier.id, supplierName: supplier.name })); setNewSupplier({ name: '', phone: '' }); setShowSupplierForm(false); invalidateCache('products'); soundEngine.playSave(); setMessage({ type: 'success', text: 'تم حفظ المورد واختياره للمنتج' });
-    } catch (error) { const details = describeSupabaseError(error); console.error('Supplier save failed:', JSON.stringify(details)); setMessage({ type: 'error', text: getSupabaseErrorMessage(error, error instanceof Error ? error.message : 'تعذر حفظ المورد') }); soundEngine.playError(); } finally { setSaving(false); }
+    } catch (error) { const details = describeSupabaseError(error); console.error('Supplier save failed:', JSON.stringify(details)); setMessage({ type: 'error', text: getSupabaseErrorMessage(error, friendlyError(error, 'تعذر حفظ المورد')) }); soundEngine.playError(); } finally { setSaving(false); }
   };
 
   const saveProduct = async (event: FormEvent<HTMLFormElement>) => {
@@ -142,7 +143,7 @@ export default function InventoryPage() {
     } catch (error) {
       const details = describeSupabaseError(error);
       console.error('Product save failed:', JSON.stringify(details));
-      const errorMessage = getSupabaseErrorMessage(error, error instanceof Error ? error.message : 'تعذر حفظ المنتج');
+      const errorMessage = getSupabaseErrorMessage(error, friendlyError(error, 'تعذر حفظ المنتج'));
       setMessage({ type: 'error', text: errorMessage });
       try { soundEngine.playError(); } catch (soundError) { console.warn('Product error sound failed:', soundError); }
     } finally { setSaving(false); }
@@ -151,9 +152,9 @@ export default function InventoryPage() {
   const changeQuantity = async (row: ProductRow, delta: number) => { if (!selectedWarehouseId) return setMessage({ type: 'error', text: 'اختر مخزناً محدداً لتعديل الكمية' }); const next = row.selectedQuantity + delta; if (next < 0) return; try { const { error } = await supabase.from('product_warehouse_stock').upsert({ product_id: row.id, warehouse_id: selectedWarehouseId, quantity: next, avg_cost: Number(row.cost_price || 0) }, { onConflict: 'product_id,warehouse_id' }); if (error) throwSupabaseError(error); const { error: syncError } = await supabase.rpc('sync_product_total', { product_id_param: row.id }); if (syncError) throwSupabaseError(syncError); await logAuditEvent({ action: 'update_stock', entityType: 'product', entityId: row.id, details: { product: row.name, old_quantity: row.selectedQuantity, new_quantity: next } }); invalidateCache('products'); invalidateCache('dashboard'); soundEngine.playSave(); await load(); } catch (error) { console.error('Stock update failed:', JSON.stringify(describeSupabaseError(error))); setMessage({ type: 'error', text: getSupabaseErrorMessage(error, 'تعذر تعديل كمية المخزون') }); } };
   const removeProduct = async (row: ProductRow) => { if (!window.confirm('هل أنت متأكد من حذف المنتج؟')) return; try { const { error } = await supabase.from('products').update({ deleted_at: new Date().toISOString() }).eq('id', row.id); if (error) throwSupabaseError(error); await logAuditEvent({ action: 'delete_product', entityType: 'product', entityId: row.id, details: { product: row.name } }); invalidateCache('products'); invalidateCache('dashboard'); soundEngine.playSave(); await load(); } catch (error) { console.error('Product delete failed:', JSON.stringify(describeSupabaseError(error))); setMessage({ type: 'error', text: getSupabaseErrorMessage(error, 'تعذر حذف المنتج') }); } };
   const openWarehouse = (warehouse?: Warehouse) => { setEditingWarehouse(warehouse?.id || null); setWarehouseForm(warehouse ? { name: warehouse.name, location: warehouse.location || '', notes: warehouse.notes || '', is_default: warehouse.is_default } : emptyWarehouse); setShowWarehouseForm(true); };
-  const saveWarehouse = async () => { if (saving) return; if (!warehouseForm.name.trim()) return setMessage({ type: 'error', text: 'اكتب اسم المخزن أولاً' }); setSaving(true); try { if (warehouseForm.is_default && !legacyWarehouseSchema) { const { error } = await supabase.from('warehouses').update({ is_default: false }).neq('id', editingWarehouse || '00000000-0000-0000-0000-000000000000'); if (error) throwSupabaseError(error); } const payload = legacyWarehouseSchema ? { name: warehouseForm.name.trim(), location: warehouseForm.location.trim() || null } : { ...warehouseForm, name: warehouseForm.name.trim(), location: warehouseForm.location.trim() || null, notes: warehouseForm.notes.trim() || null }; const query = editingWarehouse ? supabase.from('warehouses').update(payload).eq('id', editingWarehouse) : supabase.from('warehouses').insert(payload); const { error } = await query; if (error) throwSupabaseError(error); setShowWarehouseForm(false); await load(); setMessage({ type: 'success', text: editingWarehouse ? 'تم تعديل المخزن' : 'تمت إضافة المخزن' }); } catch (error) { console.error('Warehouse save failed:', JSON.stringify(describeSupabaseError(error))); setMessage({ type: 'error', text: getSupabaseErrorMessage(error, error instanceof Error ? error.message : 'تعذر حفظ المخزن') }); } finally { setSaving(false); } };
+  const saveWarehouse = async () => { if (saving) return; if (!warehouseForm.name.trim()) return setMessage({ type: 'error', text: 'اكتب اسم المخزن أولاً' }); setSaving(true); try { if (warehouseForm.is_default && !legacyWarehouseSchema) { const { error } = await supabase.from('warehouses').update({ is_default: false }).neq('id', editingWarehouse || '00000000-0000-0000-0000-000000000000'); if (error) throwSupabaseError(error); } const payload = legacyWarehouseSchema ? { name: warehouseForm.name.trim(), location: warehouseForm.location.trim() || null } : { ...warehouseForm, name: warehouseForm.name.trim(), location: warehouseForm.location.trim() || null, notes: warehouseForm.notes.trim() || null }; const query = editingWarehouse ? supabase.from('warehouses').update(payload).eq('id', editingWarehouse) : supabase.from('warehouses').insert(payload); const { error } = await query; if (error) throwSupabaseError(error); setShowWarehouseForm(false); await load(); setMessage({ type: 'success', text: editingWarehouse ? 'تم تعديل المخزن' : 'تمت إضافة المخزن' }); } catch (error) { console.error('Warehouse save failed:', JSON.stringify(describeSupabaseError(error))); setMessage({ type: 'error', text: getSupabaseErrorMessage(error, friendlyError(error, 'تعذر حفظ المخزن')) }); } finally { setSaving(false); } };
   const deleteWarehouse = async (id: string) => { if ((warehouseCounts.get(id) || 0) > 0) return setMessage({ type: 'error', text: 'لا يمكن حذف مخزن يحتوي على منتجات' }); try { const { error } = await supabase.from('warehouses').delete().eq('id', id); if (error) throwSupabaseError(error); setConfirmDelete(null); if (selectedWarehouse === id) setSelectedWarehouse('all'); await load(); } catch (error) { console.error('Warehouse delete failed:', JSON.stringify(describeSupabaseError(error))); setMessage({ type: 'error', text: getSupabaseErrorMessage(error, 'تعذر حذف المخزن') }); } };
-  const doTransfer = async () => { if (saving) return; if (!transfer.productId || !transfer.fromWarehouseId || !transfer.toWarehouseId || transfer.quantity <= 0) return setMessage({ type: 'error', text: 'أكمل بيانات التحويل' }); setSaving(true); try { const { error } = await supabase.rpc('transfer_stock', { product_id_param: transfer.productId, from_warehouse_id_param: transfer.fromWarehouseId, to_warehouse_id_param: transfer.toWarehouseId, quantity_param: transfer.quantity }); if (error) throwSupabaseError(error); await logAuditEvent({ action: 'stock_transfer', entityType: 'warehouse', entityId: transfer.productId, details: transfer }); setShowTransfer(false); await load(); } catch (error) { console.error('Stock transfer failed:', JSON.stringify(describeSupabaseError(error))); setMessage({ type: 'error', text: getSupabaseErrorMessage(error, error instanceof Error ? error.message : 'تعذر تحويل المخزون') }); } finally { setSaving(false); } };
+  const doTransfer = async () => { if (saving) return; if (!transfer.productId || !transfer.fromWarehouseId || !transfer.toWarehouseId || transfer.quantity <= 0) return setMessage({ type: 'error', text: 'أكمل بيانات التحويل' }); setSaving(true); try { const { error } = await supabase.rpc('transfer_stock', { product_id_param: transfer.productId, from_warehouse_id_param: transfer.fromWarehouseId, to_warehouse_id_param: transfer.toWarehouseId, quantity_param: transfer.quantity }); if (error) throwSupabaseError(error); await logAuditEvent({ action: 'stock_transfer', entityType: 'warehouse', entityId: transfer.productId, details: transfer }); setShowTransfer(false); await load(); } catch (error) { console.error('Stock transfer failed:', JSON.stringify(describeSupabaseError(error))); setMessage({ type: 'error', text: getSupabaseErrorMessage(error, friendlyError(error, 'تعذر تحويل المخزون')) }); } finally { setSaving(false); } };
   const profit = parseNumber(form.sellPrice) - parseNumber(form.costPrice); const margin = parseNumber(form.sellPrice) > 0 ? profit / parseNumber(form.sellPrice) * 100 : 0;
 
   return <div dir="rtl" className="inventory-page min-h-screen min-w-0 max-w-full overflow-x-hidden bg-[#0B1120] p-6 text-slate-100">

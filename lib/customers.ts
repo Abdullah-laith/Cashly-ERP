@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/friendly-error';
 import { supabase } from '@/lib/supabase';
 import { staleWhileRevalidate, invalidateCache } from '@/src/lib/fast-cache';
 import { normalizeCustomerPhone, normalizeCustomerText } from '@/lib/customer-normalization';
@@ -21,7 +22,7 @@ export async function getCustomers(): Promise<Customer[]> {
     const { data, error } = await supabase.from('customers').select('*').is('deleted_at', null).order('created_at', { ascending: false });
     if (error) {
       console.error('Failed to load customers:', error.message);
-      throw new Error(`تعذر تحميل العملاء: ${error.message}`);
+      throw new Error(`تعذر تحميل العملاء: ${friendlyError(error)}`);
     }
     return data as Customer[];
   });

@@ -1,4 +1,5 @@
 'use client';
+import { friendlyError } from '@/lib/friendly-error';
 import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
@@ -41,7 +42,7 @@ export default function CustomersPage() {
         if (active) setCustomers(data || []);
       })
       .catch((e: unknown) => {
-        const message = e instanceof Error ? e.message : 'تعذر تحميل العملاء';
+        const message = friendlyError(e, 'تعذر تحميل العملاء');
         console.error('Failed to load customers page:', message);
         if (active) setError(message);
       });
@@ -61,7 +62,7 @@ export default function CustomersPage() {
     void logAuditEvent({ action: 'delete_customer', entityType: 'customer', entityId: id });
     showUndo(`تم نقل العميل ${customer?.name || ''} إلى سلة المحذوفات`, async () => {
       const { error } = await supabase.from('customers').update({ deleted_at: null, deleted_by: null }).eq('id', id);
-      if (error) { setError(error.message); return; }
+      if (error) { setError(friendlyError(error)); return; }
       void logAuditEvent({ action: 'restore_deleted', entityType: 'customer', entityId: id });
       const restored = await supabase.from('customers').select('id, name, phone, address, governorate, customer_type, customer_channel, balance, created_at').eq('id', id).single();
       if (restored.data) setCustomers(current => [restored.data as Customer, ...current]);

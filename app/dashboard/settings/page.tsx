@@ -1,5 +1,6 @@
 'use client';
 
+import { friendlyError } from '@/lib/friendly-error';
 import { ChangeEvent, useEffect, useState } from 'react';
 import { Building2, Image as ImageIcon, Save, Upload } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -35,12 +36,12 @@ export default function SettingsPage() {
       const extension = logo.name.split('.').pop()?.toLowerCase() || 'png';
       const path = `${user.id}/logo-${Date.now()}.${extension}`;
       const upload = await supabase.storage.from('company-logos').upload(path, logo, { upsert: true, contentType: logo.type });
-      if (upload.error) { setMessage(`تعذر رفع الشعار: ${upload.error.message}`); setSaving(false); return; }
+      if (upload.error) { setMessage(`تعذر رفع الشعار: ${friendlyError(upload.error)}`); setSaving(false); return; }
       logoUrl = supabase.storage.from('company-logos').getPublicUrl(path).data.publicUrl;
     }
     const payload = { user_id: user.id, business_name: settings.business_name.trim(), org_name: settings.business_name.trim(), logo_url: logoUrl, sales_channel: settings.sales_channel, business_category: settings.business_category, business_phone: settings.business_phone.trim(), business_address: settings.business_address.trim(), address: settings.business_address.trim(), default_currency: settings.default_currency, supports_usd_pricing: Boolean(settings.supports_usd_pricing), usd_exchange_rate: Math.max(1, Number(settings.usd_exchange_rate) || 1500) };
     const { error } = await saveOrganizationSettings(user.id, payload);
-    if (error) setMessage(`تعذر حفظ الإعدادات: ${error.message}`); else { setMessage('تم حفظ بيانات المشروع بنجاح'); setLogo(null); await refreshOrganization(); }
+    if (error) setMessage(`تعذر حفظ الإعدادات: ${friendlyError(error)}`); else { setMessage('تم حفظ بيانات المشروع بنجاح'); setLogo(null); await refreshOrganization(); }
     setSaving(false);
   };
 

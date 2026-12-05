@@ -1,5 +1,6 @@
 'use client';
 
+import { friendlyError } from '@/lib/friendly-error';
 import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import { FormEvent, useEffect, useState } from 'react';
 import { getSuppliers, addSupplier } from '@/lib/suppliers';
@@ -31,7 +32,7 @@ export default function SuppliersPage() {
       const data = await getSuppliers();
       setSuppliers((data || []) as Supplier[]);
     } catch (error) {
-      setMessage({ type: 'error', text: error instanceof Error ? error.message : 'تعذر تحميل الموردين' });
+      setMessage({ type: 'error', text: friendlyError(error, 'تعذر تحميل الموردين') });
     }
   };
 
@@ -53,7 +54,7 @@ export default function SuppliersPage() {
       setShowForm(false);
       setMessage({ type: 'success', text: 'تمت إضافة المورد بنجاح' });
     } catch (error) {
-      setMessage({ type: 'error', text: error instanceof Error ? error.message : 'تعذر حفظ المورد' });
+      setMessage({ type: 'error', text: friendlyError(error, 'تعذر حفظ المورد') });
     } finally {
       setSaving(false);
     }

@@ -1,5 +1,6 @@
 'use client';
 
+import { friendlyError } from '@/lib/friendly-error';
 import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -51,7 +52,7 @@ export default function ProductsPage() {
     const cached = getCached<{ products: Product[]; warehouses: Warehouse[]; stocks: Stock[]; suppliers: Supplier[] }>('products');
     if (cached) { setProducts(cached.products); setWarehouses(cached.warehouses); setStocks(cached.stocks); setSuppliers(cached.suppliers); }
     const [productsResult, warehousesResult, stocksResult, supplierResult] = await Promise.all([
-      supabase.from('products').select('*').is('deleted_at', null).order('created_at', { ascending: false }),
+      supabase.from('products_costed').select('*').is('deleted_at', null).order('created_at', { ascending: false }),
       supabase.from('warehouses').select('id, name, is_default').order('name'),
       supabase.from('product_warehouse_stock').select('product_id, warehouse_id, quantity, avg_cost'),
       supabase.from('suppliers').select('id, name').is('deleted_at', null).order('name'),
@@ -67,7 +68,7 @@ export default function ProductsPage() {
     setCached('products', next); setProducts(next.products); setWarehouses(next.warehouses); setStocks(next.stocks); setSuppliers(next.suppliers);
   };
 
-  useEffect(() => { load().catch(error => { setMessage({ type: 'error', text: error instanceof Error ? error.message : 'تعذر تحميل المنتجات' }); soundEngine.playError(); }); }, []);
+  useEffect(() => { load().catch(error => { setMessage({ type: 'error', text: friendlyError(error, 'تعذر تحميل المنتجات') }); soundEngine.playError(); }); }, []);
 
   const defaultWarehouse = warehouses.find(warehouse => warehouse.is_default)?.id || warehouses[0]?.id || '';
   const selectedWarehouse = selectedWarehouseId === 'all' ? null : selectedWarehouseId;
@@ -107,7 +108,7 @@ export default function ProductsPage() {
       if (syncError) throw syncError;
       await logAuditEvent({ action: editingId ? 'edit_product' : 'create_product', entityType: 'product', entityId: productId, details: { name: payload.name, sku: payload.sku, warehouse_id: form.warehouseId, quantity } });
       invalidateCache('products'); invalidateCache('dashboard'); soundEngine.playSave(); setShowForm(false); setEditingId(null); setForm(emptyForm); await load(); setMessage({ type: 'success', text: editingId ? 'تم تعديل المنتج بنجاح' : 'تمت إضافة المنتج بنجاح' });
-    } catch (error) { setMessage({ type: 'error', text: error instanceof Error ? error.message : 'تعذر حفظ المنتج' }); soundEngine.playError(); } finally { setSaving(false); }
+    } catch (error) { setMessage({ type: 'error', text: friendlyError(error, 'تعذر حفظ المنتج') }); soundEngine.playError(); } finally { setSaving(false); }
   };
 
   const changeDraft = (id: string, delta: number) => setQuantityDrafts(current => ({ ...current, [id]: String(Math.max(0, parseNumber(current[id] ?? String(rows.find(row => row.id === id)?.selectedQuantity || 0)) + delta)) }));
@@ -124,7 +125,7 @@ export default function ProductsPage() {
       if (syncError) throw syncError;
       await logAuditEvent({ action: 'update_stock', entityType: 'product', entityId: product.id, details: { product: product.name, old_quantity: old, new_quantity: next, warehouse_id: quantityWarehouseId } });
       invalidateCache('products'); invalidateCache('dashboard'); soundEngine.playSave(); await load(); setQuantityDrafts(current => ({ ...current, [product.id]: String(next) })); setMessage({ type: 'success', text: `تم تحديث كمية ${product.name}` });
-    } catch (error) { setMessage({ type: 'error', text: error instanceof Error ? error.message : 'تعذر تحديث الكمية' }); soundEngine.playError(); } finally { setQuantitySaving(null); }
+    } catch (error) { setMessage({ type: 'error', text: friendlyError(error, 'تعذر تحديث الكمية') }); soundEngine.playError(); } finally { setQuantitySaving(null); }
   };
 
   const remove = async (product: ProductRow) => {
@@ -135,7 +136,7 @@ export default function ProductsPage() {
       if (error) throw error;
       await logAuditEvent({ action: 'delete_product', entityType: 'product', entityId: product.id, details: { product: product.name } });
       invalidateCache('products'); invalidateCache('dashboard'); setProducts(current => current.filter(item => item.id !== product.id)); showUndo('تم نقل المنتج إلى سلة المحذوفات', async () => { await supabase.from('products').update({ deleted_at: null }).eq('id', product.id); await load(); soundEngine.playSave(); }); soundEngine.playSave();
-    } catch (error) { setMessage({ type: 'error', text: error instanceof Error ? error.message : 'تعذر حذف المنتج' }); soundEngine.playError(); } finally { setSaving(false); }
+    } catch (error) { setMessage({ type: 'error', text: friendlyError(error, 'تعذر حذف المنتج') }); soundEngine.playError(); } finally { setSaving(false); }
   };
 
   const profit = parseNumber(form.sellPrice) - parseNumber(form.costPrice); const margin = parseNumber(form.sellPrice) > 0 ? profit / parseNumber(form.sellPrice) * 100 : 0;

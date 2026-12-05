@@ -1,4 +1,5 @@
 'use client';
+import { friendlyError } from '@/lib/friendly-error';
 import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -21,7 +22,7 @@ export default function POSPage() {
   const [discountMode, setDiscountMode] = useState<'amount' | 'percent'>('amount');
 
   useEffect(() => {
-    supabase.from('products').select('*').is('deleted_at', null).then(({ data }) => setProducts(data || []));
+    supabase.from('products_costed').select('*').is('deleted_at', null).then(({ data }) => setProducts(data || []));
   }, []);
 
   const availableQuantity = (product: any) => Number(product.quantity ?? 0);
@@ -90,7 +91,7 @@ export default function POSPage() {
       soundEngine.playError();
       const message = e?.code === 'PGRST202'
         ? 'الدالة الذرية لحفظ البيع غير مفعّلة في قاعدة البيانات. طبّق supabase/atomic_transactions.sql ثم أعد المحاولة.'
-        : `خطأ: ${e?.message || 'تعذر حفظ الفاتورة'}`;
+        : `خطأ: ${friendlyError(e, 'تعذر حفظ الفاتورة')}`;
       toast.error(message);
     }
   };

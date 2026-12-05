@@ -1,5 +1,6 @@
 'use client';
 
+import { friendlyError } from '@/lib/friendly-error';
 import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -278,7 +279,7 @@ export default function InvoicingPage() {
       soundEngine.playError();
       const message = error?.code === 'PGRST202'
         ? 'قاعدة البيانات لا تحتوي الدالة الذرية لحفظ البيع. طبّق supabase/atomic_transactions.sql ثم أعد المحاولة.'
-        : `فشل حفظ الفاتورة: ${error?.message || 'خطأ غير معروف'}`;
+        : `فشل حفظ الفاتورة: ${friendlyError(error, 'خطأ غير معروف')}`;
       toast.error(message);
     } finally { setSaving(false); }
   };

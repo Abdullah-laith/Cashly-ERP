@@ -1,5 +1,6 @@
 'use client';
 
+import { friendlyError } from '@/lib/friendly-error';
 import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -26,7 +27,7 @@ const emptyForm: PurchaseForm = { supplierName: '', productId: '', productName: 
 type SupabaseErrorLike = { message?: string; details?: string; hint?: string; code?: string };
 const getSupabaseErrorMessage = (error: unknown, fallback: string) => {
   const details = error as SupabaseErrorLike;
-  return [details.message, details.details, details.hint].filter(Boolean).join(' — ') || fallback;
+  return friendlyError(error, fallback);
 };
 
 export default function PurchasesPage() {
@@ -43,7 +44,7 @@ export default function PurchasesPage() {
     const cached = getCached<{ products: Product[]; suppliers: Supplier[]; warehouses: Warehouse[]; purchases: Purchase[] }>('purchases');
     if (cached) { setProducts(cached.products); setSuppliers(cached.suppliers); setWarehouses(cached.warehouses); setPurchases(cached.purchases); }
     const [{ data: productData, error: productError }, supplierResult, warehouseResult, purchaseResult] = await Promise.all([
-      supabase.from('products').select('*').is('deleted_at', null).order('name'),
+      supabase.from('products_costed').select('*').is('deleted_at', null).order('name'),
       supabase.from('suppliers').select('*').is('deleted_at', null).order('name'),
       supabase.from('warehouses').select('*').order('name'),
       supabase.from('purchases').select('*').is('deleted_at', null).order('created_at', { ascending: false }),
@@ -52,8 +53,8 @@ export default function PurchasesPage() {
     if (supplierResult.error) console.error('Failed to load suppliers:', supplierResult.error.message);
     if (warehouseResult.error) console.error('Failed to load warehouses:', warehouseResult.error.message);
     if (productError) throw new Error(`تعذر تحميل المنتجات: ${productError.message}`);
-    if (supplierResult.error) throw new Error(`تعذر تحميل الموردين: ${supplierResult.error.message}`);
-    if (warehouseResult.error) throw new Error(`تعذر تحميل المخازن: ${warehouseResult.error.message}`);
+    if (supplierResult.error) throw new Error(`تعذر تحميل الموردين: ${friendlyError(supplierResult.error)}`);
+    if (warehouseResult.error) throw new Error(`تعذر تحميل المخازن: ${friendlyError(warehouseResult.error)}`);
     const { data: purchaseData, error: purchaseError } = purchaseResult;
     const fallback = purchaseError
       ? await supabase.from('purchases').select('*').order('created_at', { ascending: false })
@@ -61,7 +62,7 @@ export default function PurchasesPage() {
     if (purchaseError) console.error('Failed to load active purchases; retrying without soft-delete filter:', purchaseError.message);
     if (fallback.error) {
       console.error('Failed to load purchase history:', fallback.error.message);
-      throw new Error(`تعذر تحميل سجل المشتريات: ${fallback.error.message}`);
+      throw new Error(`تعذر تحميل سجل المشتريات: ${friendlyError(fallback.error)}`);
     }
     type PurchaseRow = { id: string; supplier_name: string | null; product_id: string | null; product_name?: string | null; quantity?: number | null; unit_cost?: number | null; total_cost: number | null; created_at: string };
     const productsById = new Map((productData || []).map(product => [product.id, product.name]));
@@ -80,7 +81,7 @@ export default function PurchasesPage() {
     setPurchases(purchasesWithNames as Purchase[]);
   };
 
-  useEffect(() => { void loadData().catch((error) => { const message = error instanceof Error ? error.message : 'تعذر تحميل سجل المشتريات'; console.error('Failed to load purchases page:', message); setMessage({ type: 'error', text: message }); }); }, []);
+  useEffect(() => { void loadData().catch((error) => { const message = friendlyError(error, 'تعذر تحميل سجل المشتريات'); console.error('Failed to load purchases page:', message); setMessage({ type: 'error', text: message }); }); }, []);
 
   const total = useMemo(() => {
     const quantity = Number(form.quantity) || 0;
@@ -132,7 +133,7 @@ export default function PurchasesPage() {
     } catch (error) {
       console.error('Purchase save failed:', error);
       soundEngine.playError();
-      setMessage({ type: 'error', text: getSupabaseErrorMessage(error, error instanceof Error ? error.message : 'تعذر حفظ الشراء') });
+      setMessage({ type: 'error', text: getSupabaseErrorMessage(error, friendlyError(error, 'تعذر حفظ الشراء')) });
     } finally {
       setSaving(false);
     }

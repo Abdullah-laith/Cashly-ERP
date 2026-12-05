@@ -1,5 +1,6 @@
 'use client';
 
+import { friendlyError } from '@/lib/friendly-error';
 import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import { useCallback, useState, useEffect, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -124,14 +125,14 @@ export default function SalesHistoryPage() {
 
       if (error) {
         console.error('Failed to fetch sales invoices:', error.message);
-        showToast(`تعذر تحميل سجل المبيعات: ${error.message}`);
+        showToast(`تعذر تحميل سجل المبيعات: ${friendlyError(error)}`);
       } else if (data) {
         const rows = data as Invoice[];
         const warehouseIds = Array.from(new Set(rows.map(row => row.warehouse_id).filter(Boolean)));
         const { data: warehouses } = warehouseIds.length ? await supabase.from('warehouses').select('id, name').in('id', warehouseIds) : { data: [] };
         const warehouseNames = new Map((warehouses || []).map((warehouse: { id: string; name: string }) => [warehouse.id, warehouse.name]));
         const invoiceIds = rows.map(row => row.id);
-        const { data: itemRows } = invoiceIds.length ? await supabase.from('invoice_items').select('invoice_id, quantity, price, cost_price').in('invoice_id', invoiceIds) : { data: [] };
+        const { data: itemRows } = invoiceIds.length ? await supabase.from('invoice_items_costed').select('invoice_id, quantity, price, cost_price').in('invoice_id', invoiceIds) : { data: [] };
         const totals = new Map<string, { cost: number; profit: number }>();
         for (const item of (itemRows || []) as Array<{ invoice_id: string; quantity: number; price: number; cost_price: number }>) {
           const current = totals.get(item.invoice_id) || { cost: 0, profit: 0 };
@@ -167,7 +168,7 @@ export default function SalesHistoryPage() {
     });
     if (error) {
       soundEngine.playError();
-      showToast(`فشل إرجاع الفاتورة: ${error.message}`);
+      showToast(`فشل إرجاع الفاتورة: ${friendlyError(error)}`);
     }
     else {
       void logAuditEvent({ action: 'return_invoice', entityType: 'invoice', entityId: id, details: { reason: returnReason, restore_stock: restoreStock } });
@@ -190,7 +191,7 @@ export default function SalesHistoryPage() {
       const response = await supabase.rpc('soft_delete_invoice_atomic', { p_invoice_id: id });
 
       if (response.error) {
-        showToast(`فشل الحذف: ${response.error.message}`);
+        showToast(`فشل الحذف: ${friendlyError(response.error)}`);
       } else if (!response.data) {
         showToast('لم يتم الحذف: لا توجد صلاحية أو الفاتورة محذوفة مسبقاً');
       } else {
@@ -202,7 +203,7 @@ export default function SalesHistoryPage() {
         setInvoices(prev => prev.filter(inv => inv.id !== id));
         showUndo(`تم نقل الفاتورة ${deleted?.invoice_number || id.slice(0, 8)} إلى سلة المحذوفات`, async () => {
           const { error } = await supabase.rpc('restore_invoice_atomic', { p_invoice_id: id });
-          if (error) { showToast(`فشل التراجع: ${error.message}`); return; }
+          if (error) { showToast(`فشل التراجع: ${friendlyError(error)}`); return; }
           await logAuditEvent({ action: 'restore_deleted', entityType: 'invoice', entityId: id });
           await fetchInvoices();
         });
@@ -259,7 +260,7 @@ export default function SalesHistoryPage() {
     setSavingEdit(true);
     const payload = { ...editForm, subtotal_amount: Number(editForm.subtotal_amount) || 0, discount_amount: Number(editForm.discount_amount) || 0, shipping_amount: Number(editForm.shipping_amount) || 0, items: editItems.map(item => ({ product_id: item.productId, quantity: item.quantity, price: item.price })) };
     const { data, error } = await supabase.rpc('edit_invoice_atomic', { p_invoice_id: editingInvoice.id, p_payload: payload });
-    if (error) { showToast(`فشل تعديل الفاتورة: ${error.message}`); soundEngine.playError(); setSavingEdit(false); return; }
+    if (error) { showToast(`فشل تعديل الفاتورة: ${friendlyError(error)}`); soundEngine.playError(); setSavingEdit(false); return; }
     void logAuditEvent({ action: 'edit_invoice', entityType: 'invoice', entityId: editingInvoice.id, details: { payload } });
     setInvoices(current => current.map(invoice => invoice.id === editingInvoice.id ? { ...invoice, ...(data as Partial<Invoice>), payment_type: payload.payment_type === 'credit' ? 'آجل' : 'نقدي' } : invoice));
     setEditingInvoice(null); setSavingEdit(false); soundEngine.playSave(); showToast('تم تعديل الفاتورة بنجاح');

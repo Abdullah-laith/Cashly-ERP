@@ -61,7 +61,7 @@ export async function getReportsData(
 ): Promise<ReportsData> {
   const range = periodRange(period);
   const invoiceQuery = supabase.from('invoices').select('id, invoice_number, customer_name, customer_phone, total_amount, subtotal_amount, discount_amount, discount_mode, shipping_amount, remaining_debt, payment_type, created_at').is('deleted_at', null).neq('status', 'returned').order('created_at', { ascending: false });
-  const productQuery = supabase.from('products').select('id, name, code, sku, quantity, min_quantity, min_stock_level, cost_price, buy_price, sell_price');
+  const productQuery = supabase.from('products_costed').select('id, name, code, sku, quantity, min_quantity, min_stock_level, cost_price, buy_price, sell_price');
   const customerQuery = supabase.from('customers').select('id, name, phone, balance, last_invoice_date').is('deleted_at', null).gt('balance', 0).order('balance', { ascending: false });
   const supplierQuery = supabase.from('suppliers').select('balance').is('deleted_at', null);
   const expenseQuery = supabase.from('expenses').select('amount, created_at');
@@ -79,7 +79,7 @@ export async function getReportsData(
 
   const activeInvoices = invoices || [];
   const invoiceIds = activeInvoices.map(invoice => invoice.id);
-  const itemQuery = invoiceIds.length ? supabase.from('invoice_items').select('invoice_id, product_id, quantity, price, cost_price, products(name, cost_price, buy_price)').in('invoice_id', invoiceIds) : null;
+  const itemQuery = invoiceIds.length ? supabase.from('invoice_items_costed').select('invoice_id, product_id, quantity, price, cost_price').in('invoice_id', invoiceIds) : null;
   const { data: items, error: itemError } = itemQuery ? await itemQuery : { data: [], error: null };
   if (itemError) throw itemError;
   const rows = (items || []) as Array<{ invoice_id: string; product_id: string | null; quantity: number | null; price: number | null; cost_price?: number | null; products?: { name?: string; cost_price?: number; buy_price?: number } | null }>;

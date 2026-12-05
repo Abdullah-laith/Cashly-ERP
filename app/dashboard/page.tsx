@@ -150,7 +150,7 @@ export default function DashboardPage() {
       range ? receiptsQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : receiptsQuery,
     ]);
     const invoiceIds = (invoiceResult.data || []).map(invoice => invoice.id).filter(Boolean);
-    const itemsResult = invoiceIds.length ? await supabase.from('invoice_items').select('invoice_id, product_id, quantity, price, cost_price, products(cost_price, buy_price)').in('invoice_id', invoiceIds) : { data: [], error: null };
+    const itemsResult = invoiceIds.length ? await supabase.from('invoice_items_costed').select('invoice_id, product_id, quantity, price, cost_price').in('invoice_id', invoiceIds) : { data: [], error: null };
     for (const [label, result] of [['invoices', invoiceResult], ['purchases', purchasesResult], ['expenses', expensesResult], ['expense vouchers', expenseVouchersResult], ['receipts', receiptsResult]] as const) {
       if (result.error) console.error(`Failed to load dashboard ${label}:`, result.error.message);
     }

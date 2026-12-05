@@ -1,4 +1,5 @@
 import { createServerClient } from '@supabase/ssr';
+import { friendlyError } from '@/lib/friendly-error';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
@@ -26,7 +27,7 @@ export async function getStaffRequestContext(request: NextRequest, permission: P
 }
 
 export function apiError(error: unknown, fallback = 'حدث خطأ غير متوقع') {
-  const message = error instanceof Error ? error.message : fallback;
+  const message = friendlyError(error, fallback);
   return NextResponse.json({ error: message }, { status: 400 });
 }
 

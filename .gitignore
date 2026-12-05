@@ -5,3 +5,7 @@
 *.log
 .DS_Store
 qa-report.json
+
+# all env files (keep a template)
+.env*
+!.env.example

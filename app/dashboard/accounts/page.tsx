@@ -1,5 +1,6 @@
 'use client';
 
+import { friendlyError } from '@/lib/friendly-error';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, FileText, Plus, Printer, Search, Trash2, WalletCards } from 'lucide-react';
@@ -113,7 +114,7 @@ export default function AccountsPage() {
     if (!window.confirm('هل أنت متأكد من حذف هذا السجل؟')) return;
     const table = item.source === 'expense' ? 'expenses' : 'vouchers';
     const { error } = await supabase.from(table).delete().eq('id', item.id);
-    if (error) showToast(`تعذر حذف السجل: ${error.message}`);
+    if (error) showToast(`تعذر حذف السجل: ${friendlyError(error)}`);
     else { showToast('تم حذف السجل'); void loadData(); }
   };
 
@@ -123,7 +124,7 @@ export default function AccountsPage() {
     const payload: Record<string, unknown> = { title: newExpense.title.trim(), amount, created_at: `${newExpense.date}T00:00:00+03:00` };
     if (organizationId) payload.organization_id = organizationId;
     const { data, error } = await supabase.from('expenses').insert(payload).select().single();
-    if (error || !data) return showToast(`تعذر حفظ المصروف: ${error?.message || 'خطأ غير معروف'}`);
+    if (error || !data) return showToast(`تعذر حفظ المصروف: ${friendlyError(error, 'خطأ غير معروف')}`);
     await logTransaction('EXPENSE', data.id, amount, `مصروف: ${newExpense.title.trim()}`);
     setNewExpense({ title: '', amount: '', date: initialExpenseDate() });
     showToast('تم تسجيل المصروف بنجاح');

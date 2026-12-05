@@ -1,5 +1,6 @@
 'use client';
 
+import { friendlyError } from '@/lib/friendly-error';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDownUp, CheckCircle2, FileText, MessageCircle, Pencil, Plus, Printer, Search, Trash2, Wallet, X } from 'lucide-react';
@@ -141,7 +142,7 @@ export default function DebtsPage() {
     if (!Number.isFinite(totalAmount) || totalAmount < 0) { setInvoiceActionError('أدخل إجمالياً صحيحاً.'); return; }
     setSavingInvoice(true); setInvoiceActionError('');
     const { error } = await supabase.rpc('edit_debt_invoice_atomic', { p_invoice_id: editingInvoice.id, p_payload: { customer_name: editInvoiceForm.customerName, customer_phone: editInvoiceForm.customerPhone, total_amount: totalAmount, payment_type: editInvoiceForm.paymentType, notes: editInvoiceForm.notes } });
-    if (error) { setInvoiceActionError(error.message); toast.error(`تعذر تعديل الدين: ${error.message}`); setSavingInvoice(false); return; }
+    if (error) { setInvoiceActionError(friendlyError(error)); toast.error(`تعذر تعديل الدين: ${friendlyError(error)}`); setSavingInvoice(false); return; }
     setEditingInvoice(null); setSavingInvoice(false); invalidateCache('customers'); invalidateCache('dashboard'); await loadDebts();
     toast.success('تم تعديل الدين وتحديث الرصيد');
   };
@@ -170,7 +171,7 @@ export default function DebtsPage() {
     if (!cancellingInvoice || savingInvoice) return;
     setSavingInvoice(true); setInvoiceActionError('');
     const { error } = await supabase.rpc('cancel_debt_invoice_atomic', { p_invoice_id: cancellingInvoice.id, p_reason: 'إلغاء الدين من مركز الديون' });
-    if (error) { setInvoiceActionError(error.message); toast.error(`تعذر إلغاء الدين: ${error.message}`); setSavingInvoice(false); return; }
+    if (error) { setInvoiceActionError(friendlyError(error)); toast.error(`تعذر إلغاء الدين: ${friendlyError(error)}`); setSavingInvoice(false); return; }
     setCancellingInvoice(null); setSavingInvoice(false); invalidateCache('customers'); invalidateCache('dashboard'); await loadDebts();
     toast.success('تم إلغاء الدين مع حفظ الفاتورة في السجل');
   };

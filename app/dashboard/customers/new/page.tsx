@@ -1,4 +1,5 @@
 'use client';
+import { friendlyError } from '@/lib/friendly-error';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { addCustomer } from '@/lib/customers';
@@ -27,7 +28,7 @@ export default function NewCustomerPage() {
       router.refresh();
     } catch (err: unknown) {
       soundEngine.playError();
-      setError(err instanceof Error ? err.message : 'تعذر حفظ العميل');
+      setError(friendlyError(err, 'تعذر حفظ العميل'));
     } finally {
       setSaving(false);
     }

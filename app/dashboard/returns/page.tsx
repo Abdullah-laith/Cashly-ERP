@@ -1,5 +1,6 @@
 'use client';
 
+import { friendlyError } from '@/lib/friendly-error';
 import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FileText, MessageCircle, PackageCheck, PackageX, Printer, RotateCcw, Search, Undo2 } from 'lucide-react';
@@ -77,7 +78,7 @@ export default function ReturnsPage() {
         totalQuery = totalQuery.gte('created_at', startDateIso).lte('created_at', endDateIso);
       }
       const [{ data, error }, { count, error: totalError }] = await Promise.all([returnedQuery, totalQuery]);
-      if (error) showToast(`تعذر تحميل الطلبات الراجعة: ${error.message}`);
+      if (error) showToast(`تعذر تحميل الطلبات الراجعة: ${friendlyError(error)}`);
       if (totalError) showToast(`تعذر حساب إجمالي الفواتير: ${totalError.message}`);
       const rows = (data || []) as ReturnInvoice[];
       if (rows.length) {
@@ -126,7 +127,7 @@ export default function ReturnsPage() {
     if (invoice.items?.length) return invoice.items.map(item => ({ name: item.name, qty: item.quantity, price: Number(item.price || 0) }));
     const { data, error } = await supabase.from('invoice_items').select('quantity, price, products(name)').eq('invoice_id', invoice.id);
     if (error) {
-      showToast(`تعذر تحميل تفاصيل الفاتورة: ${error.message}`);
+      showToast(`تعذر تحميل تفاصيل الفاتورة: ${friendlyError(error)}`);
       return [];
     }
     return ((data || []) as any[]).map(item => ({ name: Array.isArray(item.products) ? item.products[0]?.name || 'مبيعات عامة' : item.products?.name || 'مبيعات عامة', qty: Number(item.quantity || 0), price: Number(item.price || 0) }));
@@ -151,7 +152,7 @@ export default function ReturnsPage() {
     const { error } = await supabase.rpc('undo_return_invoice_atomic', { p_invoice_id: invoice.id });
     if (error) {
       soundEngine.playError();
-      showToast(`تعذر استعادة الطلب: ${error.message}`);
+      showToast(`تعذر استعادة الطلب: ${friendlyError(error)}`);
     }
     else { void logAuditEvent({ action: 'undo_return', entityType: 'invoice', entityId: invoice.id, details: { invoice_number: invoice.invoice_number } }); invalidateCache('returns'); invalidateCache('sales'); invalidateCache('dashboard'); soundEngine.playSave(); showToast('تمت استعادة الفاتورة كمباعة'); setInvoices(prev => prev.filter(row => row.id !== invoice.id)); }
     setUndoing(null);
