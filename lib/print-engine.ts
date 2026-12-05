@@ -65,11 +65,11 @@ export const formatPrintMoney = (value: unknown, _currency?: string) => formatMo
 const ltr = (value: unknown) => `<bdi dir="ltr">${escapeHtml(value)}</bdi>`;
 
 const printStyles = `
-  @page { size: A4; margin: 14mm; }
+  @page { size: A4; margin: 0; }
   * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
   html, body { margin: 0; padding: 0; background: #fff; color: #0F172A; font-family: Cairo, 'Segoe UI', Tahoma, Arial, sans-serif; }
   body { direction: rtl; text-align: right; }
-  .page { padding: 6mm 0 0; position: relative; }
+  .page { padding: 14mm; position: relative; font-size: 13.5px; }
   table { width: 100%; border-collapse: collapse; }
   .topbar { height: 6px; margin: 0 0 10mm; background: #F97316; }
   .header-table td { vertical-align: top; padding: 0; }
@@ -86,13 +86,18 @@ const printStyles = `
   .payment { display: inline-block; padding: 3px 10px; border-radius: 999px; color: #fff; font-weight: 700; background: #10B981; }
   .payment.credit { background: #F59E0B; }
   .payment.method { background: #0F172A; }
-  .items-table { font-size: 12px; }
+  
   .section-title { margin: 18px 0 8px; font-size: 12px; font-weight: 800; }
-  .customer-box { padding: 12px 14px; border: 1.5px solid #94a3b8; border-radius: 10px; background: #F8FAFC; }
-  .customer-table td { width: 50%; padding: 4px 0; font-size: 11px; }
-  .customer-label { color: #1e293b; margin-left: 8px; }
-  .customer-value { color: #0F172A; font-weight: 700; }
-  .items-table { table-layout: fixed; margin-top: 18px; font-size: 11px; }
+  .customer-box { padding: 0; border: 1px solid #94a3b8; border-radius: 10px; background: #F8FAFC; overflow: hidden; }
+  .customer-table { table-layout: fixed; }
+  .customer-table td { width: 50%; padding: 9px 12px; font-size: 13.5px; border: 1px solid #94a3b8; }
+  .customer-table tr:first-child td { border-top: 0; }
+  .customer-table tr:last-child td { border-bottom: 0; }
+  .customer-table td:first-child { border-right: 0; }
+  .customer-table td:last-child { border-left: 0; }
+  .customer-label { color: #1e293b; font-weight: 600; margin-left: 8px; }
+  .customer-value { color: #000000; font-weight: 700; }
+  .items-table { table-layout: fixed; margin-top: 18px; font-size: 13.5px; }
   .items-table th { padding: 10px 8px; background: #0F172A; color: #fff; font-weight: 700; }
   .items-table td { padding: 10px 8px; border: 1px solid #94a3b8; vertical-align: top; }
   .items-table th:nth-child(1), .items-table td:nth-child(1) { width: 7%; text-align: center; }
@@ -100,15 +105,15 @@ const printStyles = `
   .items-table th:nth-child(3), .items-table td:nth-child(3) { width: 12%; text-align: center; }
   .items-table th:nth-child(4), .items-table td:nth-child(4), .items-table th:nth-child(5), .items-table td:nth-child(5) { width: 19%; text-align: center; }
   .items-table tbody tr:nth-child(even) { background: #F8FAFC; }
-  .summary-table { border-collapse: separate; border-spacing: 0; width: 50%; margin-top: 16px; margin-left: 0; font-size: 11px; }
+  .summary-table { border-collapse: separate; border-spacing: 0; width: 50%; margin-top: 16px; margin-left: 0; font-size: 13.5px; }
   .summary-table td { padding: 7px 10px; border-bottom: 1px solid #cbd5e1; }
   .summary-table td:last-child { text-align: left; }
-  .grand-total td { padding: 11px 10px; border-top: 2px solid #f97316; border-bottom: 2px solid #f97316; background: #FFF7ED; color: #C2410C; font-size: 14px; font-weight: 800; }
+  .grand-total td { padding: 11px 10px; border-top: 2px solid #f97316; border-bottom: 2px solid #f97316; background: #FFF7ED; color: #C2410C; font-size: 16px; font-weight: 800; }
   .signature-table { margin-top: 22mm; table-layout: fixed; }
   .signature-table td { width: 50%; height: 85px; padding: 12px; border: 1.5px dashed #94a3b8; border-radius: 10px; color: #334155; font-size: 11px; vertical-align: top; }
   .signature-table td + td { border-right: 0; }
   .signature-table strong { color: #0F172A; }
-  .thanks { margin: 14px 0 0; color: #334155; text-align: center; font-size: 10px; }
+  .thanks { margin: 14px 0 0; color: #1e293b; text-align: center; font-size: 13px; }
   .report-summary td { width: 25%; padding: 10px; border: 1px solid #E2E8F0; background: #F8FAFC; }
   .report-summary strong { display: block; margin-top: 4px; color: #0F172A; font-size: 14px; }
   .report-table { table-layout: fixed; margin-top: 18px; font-size: 11px; }
@@ -163,7 +168,7 @@ export async function printInvoicePDF(invoice: InvoiceData, organization: Invoic
   const lines = invoice.lines.length ? invoice.lines : [{ name: 'مبيعات عامة', qty: 1, price: invoice.total, total: invoice.total }];
   const rows = lines.map((line, index) => `<tr><td>${ltr(index + 1)}</td><td>${escapeHtml(line.name)}</td><td>${ltr(formatPrintNumber(line.qty))}</td><td>${ltr(formatPrintMoney(line.price, invoice.currency))}</td><td>${ltr(formatPrintMoney(line.total ?? line.price * line.qty, invoice.currency))}</td></tr>`).join('');
   const returnBanner = invoice.returnReason ? `<div class="return-banner">طلب راجع · السبب: ${escapeHtml(invoice.returnReason)}${invoice.returnNote ? ` · ${escapeHtml(invoice.returnNote)}` : ''}${invoice.returnedAt ? ` · وقت الإرجاع: ${ltr(new Date(invoice.returnedAt).toLocaleString('en-US'))}` : ''}</div>` : '';
-  const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${escapeHtml(invoice.invoiceNumber)}</title><style>${printStyles}</style></head><body><main class="page">${organizationHeader(organization, invoice.returnReason ? 'طلب راجع' : 'فاتورة بيع', `<div>رقم الفاتورة: ${ltr(invoice.invoiceNumber)}</div><div>تاريخ الفاتورة: ${ltr(date.toLocaleString('en-US'))}</div>`)}${returnBanner}<h2 class="section-title">بيانات الزبون والدفع</h2><section class="customer-box"><table class="customer-table"><tr><td><span class="customer-label">اسم الزبون</span><strong class="customer-value">${escapeHtml(invoice.customerName || 'عميل نقدي')}</strong></td><td><span class="customer-label">رقم الهاتف</span><strong class="customer-value">${ltr(invoice.customerPhone || '—')}</strong></td></tr><tr><td><span class="customer-label">العنوان</span><strong class="customer-value">${escapeHtml(invoice.customerAddress || '—')}</strong></td><td><span class="customer-label">نوع الطلب</span><strong class="customer-value">${invoice.customerType === 'online' ? 'أونلاين' : 'داخل المحل'}${invoice.shipping > 0 ? ' + توصيل' : ''}</strong></td></tr><tr><td><span class="customer-label">نوع الدفع</span><strong class="payment ${invoice.paymentType === 'credit' ? 'credit' : ''}">${invoice.paymentType === 'credit' ? 'آجل' : 'نقدي'}</strong></td><td><span class="customer-label">طريقة الدفع</span><strong class="payment method">${escapeHtml(paymentMethodLabel(invoice.paymentMethod))}</strong></td></tr></table></section><table class="items-table"><thead><tr><th>ت</th><th>المنتج</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>${rows}</tbody></table><table class="summary-table"><tr><td>المجموع الفرعي</td><td>${ltr(formatPrintMoney(invoice.subtotal, invoice.currency))}</td></tr>${invoice.discount > 0 ? `<tr><td>${escapeHtml(discountLabel)}</td><td>${ltr(formatPrintMoney(invoice.discountMode === 'percent' ? invoice.subtotal * invoice.discount / 100 : invoice.discount, invoice.currency))}</td></tr>` : ''}${invoice.shipping > 0 ? `<tr><td>أجور التوصيل</td><td>${ltr(formatPrintMoney(invoice.shipping, invoice.currency))}</td></tr>` : ''}<tr class="grand-total"><td>الإجمالي النهائي الصافي</td><td>${ltr(formatPrintMoney(invoice.total, invoice.currency))}</td></tr>${invoice.paid !== undefined ? `<tr><td>المبلغ المدفوع</td><td>${ltr(formatPrintMoney(invoice.paid, invoice.currency))}</td></tr>` : ''}${invoice.paymentType === 'credit' && invoice.remaining !== undefined ? `<tr><td>المتبقي</td><td>${ltr(formatPrintMoney(invoice.remaining, invoice.currency))}</td></tr>` : ''}</table>${invoice.notes ? `<p class="meta-line" style="margin-top:10px">ملاحظات: <strong>${escapeHtml(invoice.notes)}</strong></p>` : ''}<table class="signature-table"><tr><td><strong>ختم وتوقيع الشركة</strong></td><td><strong>توقيع المستلم / الزبون</strong></td></tr></table><p class="thanks">شكراً لتعاملكم معنا، نتمنى لكم تجربة تسوق سعيدة.</p><div class="footer">${escapeHtml(organization.business_name || 'Cashly')}</div></main></body></html>`;
+  const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${escapeHtml(invoice.invoiceNumber)}</title><style>${printStyles}</style></head><body><main class="page">${organizationHeader(organization, invoice.returnReason ? 'طلب راجع' : 'فاتورة بيع', `<div>رقم الفاتورة: ${ltr(invoice.invoiceNumber)}</div><div>تاريخ الفاتورة: ${ltr(date.toLocaleString('en-US'))}</div>`)}${returnBanner}<h2 class="section-title">بيانات الزبون والدفع</h2><section class="customer-box"><table class="customer-table"><tr><td><span class="customer-label">اسم الزبون</span><strong class="customer-value">${escapeHtml(invoice.customerName || 'عميل نقدي')}</strong></td><td><span class="customer-label">رقم الهاتف</span><strong class="customer-value">${ltr(invoice.customerPhone || '—')}</strong></td></tr><tr><td><span class="customer-label">العنوان</span><strong class="customer-value">${escapeHtml(invoice.customerAddress || '—')}</strong></td><td><span class="customer-label">نوع الطلب</span><strong class="customer-value">${invoice.customerType === 'online' ? 'أونلاين' : 'داخل المحل'}${invoice.shipping > 0 ? ' + توصيل' : ''}</strong></td></tr><tr><td><span class="customer-label">نوع الدفع</span><strong class="payment ${invoice.paymentType === 'credit' ? 'credit' : ''}">${invoice.paymentType === 'credit' ? 'آجل' : 'نقدي'}</strong></td><td><span class="customer-label">طريقة الدفع</span><strong class="payment method">${escapeHtml(paymentMethodLabel(invoice.paymentMethod))}</strong></td></tr></table></section><table class="items-table"><thead><tr><th>ت</th><th>المنتج</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>${rows}</tbody></table><table class="summary-table"><tr><td>المجموع الفرعي</td><td>${ltr(formatPrintMoney(invoice.subtotal, invoice.currency))}</td></tr>${invoice.discount > 0 ? `<tr><td>${escapeHtml(discountLabel)}</td><td>${ltr(formatPrintMoney(invoice.discountMode === 'percent' ? invoice.subtotal * invoice.discount / 100 : invoice.discount, invoice.currency))}</td></tr>` : ''}${invoice.shipping > 0 ? `<tr><td>أجور التوصيل</td><td>${ltr(formatPrintMoney(invoice.shipping, invoice.currency))}</td></tr>` : ''}<tr class="grand-total"><td>الإجمالي النهائي الصافي</td><td>${ltr(formatPrintMoney(invoice.total, invoice.currency))}</td></tr>${invoice.paid !== undefined ? `<tr><td>المبلغ المدفوع</td><td>${ltr(formatPrintMoney(invoice.paid, invoice.currency))}</td></tr>` : ''}${invoice.paymentType === 'credit' && invoice.remaining !== undefined ? `<tr><td>المتبقي</td><td>${ltr(formatPrintMoney(invoice.remaining, invoice.currency))}</td></tr>` : ''}</table>${invoice.notes ? `<p class="meta-line" style="margin-top:10px">ملاحظات: <strong>${escapeHtml(invoice.notes)}</strong></p>` : ''}<table class="signature-table"><tr><td><strong>ختم وتوقيع الشركة</strong></td><td><strong>توقيع المستلم / الزبون</strong></td></tr></table><p class="thanks">شكراً لتعاملكم معنا، نتمنى لكم تجربة تسوق سعيدة.</p></main></body></html>`;
   await printHtml(html, 'طباعة الفاتورة');
 }
 
