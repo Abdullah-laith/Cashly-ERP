@@ -9,7 +9,7 @@ export async function logAuditEvent(event: AuditEvent) {
     if (!user) return;
     const { data: profile } = await supabase.from('user_profiles').select('full_name').eq('id', user.id).maybeSingle();
     await supabase.from('audit_logs').insert({
-      organization_id: user.id,
+      // organization_id is filled by the DB trigger (it was wrongly set to user.id, so RLS rejected every row)
       user_id: user.id,
       user_name: profile?.full_name || user.email || 'مستخدم',
       action: event.action,

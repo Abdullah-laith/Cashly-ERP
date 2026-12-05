@@ -29,3 +29,13 @@ export function apiError(error: unknown, fallback = 'حدث خطأ غير متو
   const message = error instanceof Error ? error.message : fallback;
   return NextResponse.json({ error: message }, { status: 400 });
 }
+
+// Server-side audit entry for staff/admin API actions. Never put passwords or keys in `details`.
+export async function logServerAudit(admin: NonNullable<ReturnType<typeof getSupabaseAdmin>>, entry: { organizationId: string | null | undefined; user: { id: string; email?: string | null }; userName?: string | null; action: string; entityType: string; entityId?: string | null; details?: Record<string, unknown> }) {
+  if (!entry.organizationId) return;
+  const { error } = await admin.from('audit_logs').insert({
+    organization_id: entry.organizationId, user_id: entry.user.id, user_name: entry.userName || entry.user.email || 'مستخدم',
+    action: entry.action, entity_type: entry.entityType, entity_id: entry.entityId || null, details: entry.details || {},
+  });
+  if (error) console.error('Audit log failed:', entry.action, error.message);
+}

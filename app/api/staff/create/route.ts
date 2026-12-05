@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { getStaffRequestContext } from '@/lib/staff-api';
+import { getStaffRequestContext, logServerAudit } from '@/lib/staff-api';
 import { ROLE_PRESETS, PERMISSIONS, type Permission } from '@/lib/permissions';
 
 export async function POST(request: NextRequest) {
@@ -16,5 +16,6 @@ export async function POST(request: NextRequest) {
   if (authError || !created.user) return NextResponse.json({ error: authError?.message?.toLowerCase().includes('already') ? 'هذا البريد الإلكتروني مسجّل مسبقاً' : (authError?.message || 'تعذر إنشاء الحساب') }, { status: 400 });
   const { data: profile, error } = await context.admin.from('user_profiles').upsert({ id: created.user.id, email: created.user.email, full_name: full_name.trim(), organization_id: context.organizationId, role, permissions: safePermissions, invited_by: context.user.id, is_active: true }, { onConflict: 'id' }).select('*').single();
   if (error) { await context.admin.auth.admin.deleteUser(created.user.id); return NextResponse.json({ error: error.message }, { status: 400 }); }
+  await logServerAudit(context.admin, { organizationId: context.organizationId, user: context.user, userName: context.actor.full_name, action: 'create_staff', entityType: 'staff', entityId: created.user.id, details: { email: created.user.email, role } });
   return NextResponse.json({ profile, credentials: { email: created.user.email, password } }, { status: 201 });
 }

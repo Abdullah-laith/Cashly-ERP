@@ -55,7 +55,7 @@ export type ReportData = {
   totalValue?: string | number;
 };
 
-const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, character => ({
+export const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[character] || character));
 
