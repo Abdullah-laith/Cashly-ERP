@@ -56,6 +56,33 @@ UPDATE public.organization_settings s SET organization_id = o.id
 FROM public.organizations o
 WHERE o.owner_id = s.user_id AND s.organization_id IS NULL;
 
+-- Legacy per-user invoice numbers can collide inside one organization
+-- (unique index invoices_organization_invoice_number_idx). Keep the store's
+-- existing invoice as-is and suffix the colliding legacy one, e.g. INV-123-a1b2.
+DO $$
+DECLARE renamed INT;
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'invoices' AND column_name = 'invoice_number') THEN
+    WITH m AS (
+      SELECT id AS uid, organization_id AS org_id FROM public.user_profiles WHERE organization_id IS NOT NULL
+      UNION ALL
+      SELECT o.owner_id, o.id FROM public.organizations o
+      WHERE o.owner_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM public.user_profiles p WHERE p.id = o.owner_id AND p.organization_id IS NOT NULL)
+    ), target AS (
+      SELECT i.id, i.organization_id IS NULL AS legacy,
+             row_number() OVER (PARTITION BY COALESCE(i.organization_id, m.org_id), i.invoice_number
+                                ORDER BY (i.organization_id IS NULL), i.id::text) AS rn
+      FROM public.invoices i LEFT JOIN m ON i.organization_id IS NULL AND i.user_id = m.uid
+      WHERE i.invoice_number IS NOT NULL AND COALESCE(i.organization_id, m.org_id) IS NOT NULL
+    )
+    UPDATE public.invoices i SET invoice_number = i.invoice_number || '-' || left(i.id::text, 4)
+    FROM target t WHERE t.id = i.id AND t.legacy AND t.rn > 1;
+    GET DIAGNOSTICS renamed = ROW_COUNT;
+    RAISE NOTICE 'renamed % colliding legacy invoice numbers', renamed;
+  END IF;
+END $$;
+
 -- ------------------------------------------ tenant tables: backfill + RLS
 DO $$
 DECLARE t TEXT; pol TEXT;
