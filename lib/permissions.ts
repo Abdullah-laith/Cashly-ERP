@@ -46,6 +46,9 @@ export function canAccessRoute(profile: StaffProfile, pathname: string) {
   return !rule || hasPermission(profile, rule[1]);
 }
 
+const LANDING_ROUTES = ['/dashboard/invoicing', '/dashboard/sales', '/dashboard/inventory', '/dashboard/purchases', '/dashboard/customers', '/dashboard/returns', '/dashboard/finance', '/dashboard/reports', '/dashboard/audit-log', '/dashboard/users', '/dashboard/settings'];
+export function firstAllowedRoute(profile: StaffProfile) { return LANDING_ROUTES.find((route) => canAccessRoute(profile, route)) || null; }
+
 export function isAdminRole(role?: string | null) { return role === 'owner' || role === 'admin' || role === 'manager'; }
 export function isCashierRole(role?: string | null) { return role === 'cashier' || role === 'staff'; }
 export function canViewSensitiveInventory(role?: string | null) { return role === 'owner' || role === 'admin' || role === 'manager' || role === 'inventory' || role === 'accountant'; }

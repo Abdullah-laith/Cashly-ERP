@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { useDashboard } from '@/src/context/DashboardContext';
-import { canAccessRoute } from '@/lib/permissions';
+import { canAccessRoute, firstAllowedRoute, hasPermission } from '@/lib/permissions';
 import Sidebar from '@/components/sidebar';
 import Topbar from '@/components/layout/Topbar';
 import GlobalSoundProvider from '@/components/global-sound-provider';
@@ -38,7 +38,15 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
     return () => { active = false; };
   }, [user, role, isSuperAdmin, loading]);
 
-  useEffect(() => { setAccessDenied(Boolean(profile && !canAccessRoute({ ...profile, role, is_super_admin: isSuperAdmin, is_active: isAccountActive }, pathname))); }, [profile, role, isSuperAdmin, isAccountActive, pathname]);
+  useEffect(() => {
+    if (!profile) return;
+    const p = { ...profile, role, is_super_admin: isSuperAdmin, is_active: isAccountActive };
+    const denied = !canAccessRoute(p, pathname);
+    // staff without dashboard-profit access skip the home page
+    const target = pathname === '/dashboard' && !hasPermission(p, 'view_dashboard_profits') ? firstAllowedRoute(p) : null;
+    if (target) { window.location.replace(target); return; }
+    setAccessDenied(denied);
+  }, [profile, role, isSuperAdmin, isAccountActive, pathname]);
 
   if (checkingOnboarding) return <div className="grid min-h-screen place-items-center bg-[#0B1120] text-slate-300" dir="rtl">جاري التحقق من إعداد مشروعك...</div>;
   if (!isAccountActive && !isSuperAdmin) return <div dir="rtl" className="grid min-h-screen place-items-center bg-[#0B1120] p-6 text-center"><div><h1 className="text-2xl font-bold text-slate-100">تم إيقاف حسابك</h1><p className="mt-2 text-slate-300">تم إيقاف حسابك من قبل إدارة المتجر. تواصل مع صاحب المتجر للمساعدة.</p><button type="button" onClick={() => void supabase.auth.signOut().then(() => { window.location.href = '/login'; })} className="mt-6 rounded-xl bg-orange-500 px-5 py-3 font-semibold text-white hover:bg-orange-600">تسجيل الخروج</button></div></div>;
