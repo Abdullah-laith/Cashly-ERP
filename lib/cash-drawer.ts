@@ -28,9 +28,10 @@ export async function loadDrawerReport(): Promise<{ report: DrawerReport; histor
   const creditSales = active.filter(invoice => invoice.payment_type === 'credit' || invoice.payment_type === 'آجل').reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
   const electronicSales = active.filter(invoice => (invoice.payment_type === 'cash' && !inDrawer(invoice)) || ['transfer', 'electronic', 'card', 'تحويل', 'بطاقة'].includes(String(invoice.payment_type))).reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
   const vouchers = vouchersResult.data || [];
-  const debtPayments = vouchers.filter(voucher => voucher.type === 'receipt' && voucher.payment_method !== 'بطاقة' && voucher.payment_method !== 'تحويل مصرفي').reduce((sum, voucher) => sum + Number(voucher.amount || 0), 0);
-  const voucherExpenses = vouchers.filter(voucher => voucher.type === 'expense').reduce((sum, voucher) => sum + Number(voucher.amount || 0), 0);
-  const cashVoucher = (voucher: { payment_method: string | null }) => !voucher.payment_method || ['نقداً', 'نقدي', 'cash'].includes(voucher.payment_method);
+  // Same rule as voucher_cash_sign in the DB: card / transfer vouchers never touch the cash box.
+  const cashVoucher = (voucher: { payment_method: string | null }) => !voucher.payment_method?.trim() || ['نقداً', 'نقدي', 'نقدا', 'cash'].includes(voucher.payment_method.trim());
+  const debtPayments = vouchers.filter(voucher => voucher.type === 'receipt' && cashVoucher(voucher)).reduce((sum, voucher) => sum + Number(voucher.amount || 0), 0);
+  const voucherExpenses = vouchers.filter(voucher => voucher.type === 'expense' && cashVoucher(voucher)).reduce((sum, voucher) => sum + Number(voucher.amount || 0), 0);
   const partialRefunds = vouchers.filter(voucher => voucher.type === 'refund' && cashVoucher(voucher)).reduce((sum, voucher) => sum + Number(voucher.amount || 0), 0);
   const supplierPayments = vouchers.filter(voucher => voucher.type === 'supplier_payment' && cashVoucher(voucher)).reduce((sum, voucher) => sum + Number(voucher.amount || 0), 0);
   const cashPurchases = (purchasesResult.data || []).reduce((sum, row) => sum + Number(row.total_cost || 0), 0);
