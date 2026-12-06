@@ -40,6 +40,8 @@ const dateRange = (startDate: string, endDate: string) => ({
   start: new Date(`${startDate}T00:00:00+03:00`).toISOString(),
   end: new Date(`${endDate}T23:59:59.999+03:00`).toISOString(),
 });
+export const paymentKey = (type: string) => type === 'credit' || type === 'آجل' ? 'credit' : type === 'transfer' || type === 'تحويل' ? 'transfer' : 'cash';
+const baghdadDay = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Baghdad' }).format(new Date(iso));
 const todayInBaghdad = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Baghdad' }).format(new Date());
 
 export function periodRange(period: ReportPeriodSelection) {
@@ -65,12 +67,13 @@ export async function getReportsData(
   const customerQuery = supabase.from('customers').select('id, name, phone, balance, last_invoice_date').is('deleted_at', null).gt('balance', 0).order('balance', { ascending: false });
   const supplierQuery = supabase.from('suppliers').select('balance').is('deleted_at', null);
   const expenseQuery = supabase.from('expenses').select('amount, created_at');
-  const voucherQuery = supabase.from('vouchers').select('amount, type, created_at').in('type', ['expense', 'receipt']);
+  const voucherQuery = supabase.from('vouchers').select('amount, type, created_at, transaction_date').in('type', ['expense', 'receipt']);
   const purchaseQuery = supabase.from('purchases').select('total_cost, created_at').is('deleted_at', null);
   if (range) {
     invoiceQuery.gte('created_at', range.start).lte('created_at', range.end);
     expenseQuery.gte('created_at', range.start).lte('created_at', range.end);
-    voucherQuery.gte('created_at', range.start).lte('created_at', range.end);
+    // Vouchers carry the user-chosen date; fall back to created_at only for rows without one.
+    voucherQuery.or(`and(transaction_date.gte.${baghdadDay(range.start)},transaction_date.lte.${baghdadDay(range.end)}),and(transaction_date.is.null,created_at.gte.${range.start},created_at.lte.${range.end})`);
     purchaseQuery.gte('created_at', range.start).lte('created_at', range.end);
   }
   const [{ data: invoices, error: invoiceError }, { data: products, error: productError }, { data: customers, error: customerError }, { data: suppliers, error: supplierError }, { data: expenses, error: expenseError }, { data: vouchers, error: voucherError }, { data: purchases, error: purchaseError }] = await Promise.all([invoiceQuery, productQuery, customerQuery, supplierQuery, expenseQuery, voucherQuery, purchaseQuery]);
@@ -111,7 +114,7 @@ export async function getReportsData(
     customerDebts: (customers || []).map(customer => ({ id: customer.id, name: customer.name, phone: customer.phone || '', balance: numberValue(customer.balance), lastInvoiceDate: customer.last_invoice_date || null })),
     supplierDebt: suppliers ? suppliers.reduce((sum, supplier) => sum + numberValue(supplier.balance), 0) : null,
     sales, netSales, ...(permissions.canViewCost ? { cogs } : {}), expenses: expensesTotal, ...(permissions.canViewProfit ? { profit: netSales - cogs - expensesTotal } : {}), receivables: invoiceRows.reduce((sum, row) => sum + row.remainingDebt, 0), invoiceCount: invoiceRows.length,
-    paymentTotals: invoiceRows.reduce<Record<string, number>>((totals, row) => { const key = row.paymentType === 'credit' || row.paymentType === 'آجل' ? 'credit' : row.paymentType === 'transfer' || row.paymentType === 'تحويل' ? 'transfer' : 'cash'; totals[key] = (totals[key] || 0) + row.total; return totals; }, {}),
-    topProducts: [...topByProduct.values()].sort((a, b) => b.profit - a.profit).slice(0, 5).map(product => permissions.canViewProfit ? product : { name: product.name, quantity: product.quantity, sales: product.sales }),
+    paymentTotals: invoiceRows.reduce<Record<string, number>>((totals, row) => { const key = paymentKey(row.paymentType); totals[key] = (totals[key] || 0) + row.total; return totals; }, {}),
+    topProducts: [...topByProduct.values()].sort((a, b) => b.sales - a.sales).slice(0, 5).map(product => permissions.canViewProfit ? product : { name: product.name, quantity: product.quantity, sales: product.sales }),
   };
 }
