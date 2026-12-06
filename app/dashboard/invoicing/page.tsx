@@ -217,7 +217,8 @@ export default function InvoicingPage() {
         notes,
         address: customer.address || null,
         warehouse_id: warehouseId,
-        treasury_id: treasuryId || null,
+        // Only cash enters the drawer; Qi Card / Zain Cash / balance must not move the cash box balance.
+        treasury_id: paymentMethod === 'cash' ? treasuryId || null : null,
         items: cart.map(line => ({ product_id: line.id, quantity: line.qty, price: line.price })),
       };
       payload.customer_type = customerType;
@@ -333,7 +334,7 @@ export default function InvoicingPage() {
             <div className="flex gap-2 overflow-x-auto pb-1">{categories.map(c => <button key={c} onClick={() => setCategory(c)} className={`px-3 py-1.5 rounded-full text-xs whitespace-nowrap border ${category === c ? 'bg-[#FF685B] border-[#FF685B]' : 'border-white/[0.07] text-slate-400'}`}>{c}</button>)}</div>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
-            {visibleProducts.map(product => { const qty = availableQuantity(product); const out = qty <= 0; const low = !out && qty <= 5; return <button key={product.id} disabled={out} onClick={() => addProduct(product)} className={`group relative text-right bg-[#141417] border rounded-xl p-4 transition ${out ? 'border-rose-500/40 opacity-60 cursor-not-allowed' : 'border-white/[0.07] hover:border-[#FF685B] hover:bg-[#18181B] hover:-translate-y-0.5 hover:shadow-lg hover:shadow-[#FF685B]/10'}`}>{!out && <span className="absolute left-3 top-3 flex h-6 w-6 items-center justify-center rounded-full bg-[#FF685B]/15 text-[#FF685B] opacity-60 transition group-hover:opacity-100 group-hover:bg-[#FF685B] group-hover:text-white"><Plus className="w-4" /></span>}<div className="font-bold text-slate-100 truncate pl-8">{product.name}</div><div className="text-[#FF685B] text-lg font-extrabold mt-2">{money(Number(priceMode === 'wholesale' ? product.wholesale_price || product.sell_price || 0 : product.sell_price || 0))}</div><span className={`mt-2 inline-block rounded-full px-2 py-0.5 text-xs font-bold ${out ? 'bg-rose-500/15 text-rose-300' : low ? 'bg-amber-500/15 text-amber-300' : 'bg-emerald-500/15 text-emerald-300'}`}>{out ? 'نافد' : `المتوفر: ${qty}`}</span></button>; })}
+            {visibleProducts.map(product => { const qty = availableQuantity(product); const out = qty <= 0; const low = !out && qty <= 5; return <button key={product.id} disabled={out} onClick={() => addProduct(product)} className={`group relative text-right bg-[#141417] border rounded-xl p-4 transition ${out ? 'border-rose-500/40 opacity-60 cursor-not-allowed' : 'border-white/[0.07] hover:border-[#FF685B] hover:bg-[#18181B] hover:-translate-y-0.5 hover:shadow-lg hover:shadow-[#FF685B]/10'}`}>{!out && <span className="absolute left-3 top-3 flex h-6 w-6 items-center justify-center rounded-full bg-[#FF685B]/15 text-[#FF685B] opacity-60 transition group-hover:opacity-100 group-hover:bg-[#FF685B] group-hover:text-white"><Plus className="w-4" /></span>}<div className="font-bold text-slate-100 truncate pl-8">{product.name}</div><div className="text-emerald-300 text-lg font-extrabold mt-2">{money(Number(priceMode === 'wholesale' ? product.wholesale_price || product.sell_price || 0 : product.sell_price || 0))}</div><span className={`mt-2 inline-block rounded-full px-2 py-0.5 text-xs font-bold ${out ? 'bg-rose-500/15 text-rose-300' : low ? 'bg-amber-500/15 text-amber-300' : 'bg-emerald-500/15 text-emerald-300'}`}>{out ? 'نافد' : `المتوفر: ${qty}`}</span></button>; })}
           </div>
         </section>
 

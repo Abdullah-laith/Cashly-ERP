@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { friendlyError } from '@/lib/friendly-error';
 import { FormEvent, useMemo, useState } from 'react';
 import { Eye, EyeOff, LockKeyhole, Mail, Phone, UserRound } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -36,12 +37,12 @@ export default function SignupPage() {
     if (Object.values(errors).some(Boolean)) { soundEngine.playError(); return; }
     setLoading(true); setMessage(null);
     const { data, error } = await supabase.auth.signUp({ email: form.email.trim(), password: form.password, options: { data: { first_name: form.firstName.trim(), last_name: form.lastName.trim(), full_name: `${form.firstName.trim()} ${form.lastName.trim()}`, phone: form.phone.trim(), business_name: 'Cashly' } } });
-    if (error || !data.user) { soundEngine.playError(); setMessage({ type: 'error', text: error?.message || 'تعذر إنشاء الحساب، حاول مرة أخرى' }); setLoading(false); return; }
+    if (error || !data.user) { soundEngine.playError(); setMessage({ type: 'error', text: /already registered|already exists/i.test(error?.message || '') ? 'هذا البريد الإلكتروني مسجّل مسبقاً، سجّل الدخول بدلاً من ذلك' : friendlyError(error, 'تعذر إنشاء الحساب، حاول مرة أخرى') }); setLoading(false); return; }
     if (!data.user.identities?.length) { soundEngine.playError(); setMessage({ type: 'error', text: 'هذا البريد مستخدم مسبقاً. سجّل الدخول أو استخدم نسيت كلمة المرور.' }); setLoading(false); return; }
     const trialStartsAt = new Date().toISOString();
     const { error: settingsError } = await supabase.from('organization_settings').insert({ user_id: data.user.id, default_currency: form.currency, onboarding_completed: false, trial_starts_at: trialStartsAt, trial_ends_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(), subscription_status: 'trial' });
     if (settingsError) { soundEngine.playError(); setMessage({ type: 'error', text: `تم إنشاء الحساب، لكن تعذر تجهيز المشروع: ${settingsError.message}` }); setLoading(false); return; }
-    if (!data.session) { soundEngine.playError(); setMessage({ type: 'error', text: 'تم إنشاء الحساب لكن لم تبدأ جلسة الدخول. عطّل تأكيد البريد من إعدادات Supabase ثم حاول مرة أخرى.' }); setLoading(false); return; }
+    if (!data.session) { soundEngine.playError(); setMessage({ type: 'error', text: 'تم إنشاء الحساب. افتح بريدك الإلكتروني لتأكيد الحساب ثم سجّل الدخول.' }); setLoading(false); return; }
     soundEngine.playSuccess(); setMessage({ type: 'success', text: 'تم إنشاء حسابك. نجهّز مساحة مشروعك الآن...' }); window.location.href = '/onboarding';
   }
   const fieldError = (field: keyof typeof errors) => touched[field] ? errors[field] : '';

@@ -50,10 +50,17 @@ export default function CustomersPage() {
   }, [organizationId]);
 
   const removeCustomer = async (id: string) => {
-    if (!window.confirm('هل تريد حذف هذا العميل؟')) return;
+    // Warn with the open debt so a debtor is never deleted by a casual click.
+    const { data: openInvoices } = await supabase.from('invoices').select('remaining_debt').eq('customer_id', id).is('deleted_at', null).neq('status', 'returned').gt('remaining_debt', 0);
+    const debt = (openInvoices || []).reduce((sum, row) => sum + Number(row.remaining_debt || 0), 0);
+    const message = debt > 0
+      ? `تنبيه: على هذا العميل دين مستحق بقيمة ${debt.toLocaleString('en-US')}.
+سيُنقل العميل إلى سلة المحذوفات ويبقى الدين مسجلاً. هل تريد المتابعة؟`
+      : 'سيُنقل العميل إلى سلة المحذوفات. هل تريد المتابعة؟';
+    if (!window.confirm(message)) return;
     const { error: deleteError } = await supabase.from('customers').update({ deleted_at: new Date().toISOString() }).eq('id', id).is('deleted_at', null);
     if (deleteError) {
-      setError(deleteError.message || 'تعذر حذف العميل');
+      setError(friendlyError(deleteError, 'تعذر حذف العميل'));
       return;
     }
     const customer = customers.find(item => item.id === id);
@@ -86,11 +93,11 @@ export default function CustomersPage() {
     let duplicateQuery = supabase.from('customers').select('id, name, phone').is('deleted_at', null).neq('id', editingCustomer.id);
     if (organizationId) duplicateQuery = duplicateQuery.eq('organization_id', organizationId);
     const { data: duplicates, error: duplicateError } = await duplicateQuery;
-    if (duplicateError) { setError(duplicateError.message || 'تعذر التحقق من رقم الهاتف'); setSavingEdit(false); return; }
+    if (duplicateError) { setError(friendlyError(duplicateError, 'تعذر التحقق من رقم الهاتف')); setSavingEdit(false); return; }
     const duplicate = (duplicates || []).find(item => phone && normalizeCustomerPhone(item.phone) === phone);
     if (duplicate) { setError(`يوجد عميل مسجّل مسبقاً بهذا الرقم: ${duplicate.name}`); setSavingEdit(false); return; }
     const { data, error: updateError } = await supabase.from('customers').update({ name, phone: phone || null, address: editForm.address.trim() || null, governorate: editForm.governorate.trim() || null, customer_type: editForm.customer_type }).eq('id', editingCustomer.id).select('id, name, phone, address, governorate, customer_type, customer_channel, balance, created_at').single();
-    if (updateError) { setError(updateError.message || 'تعذر تحديث بيانات العميل'); setSavingEdit(false); return; }
+    if (updateError) { setError(friendlyError(updateError, 'تعذر تحديث بيانات العميل')); setSavingEdit(false); return; }
     setCustomers(current => current.map(item => item.id === editingCustomer.id ? data as Customer : item));
     invalidateCache('customers');
     setEditingCustomer(null);

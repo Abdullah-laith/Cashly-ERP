@@ -1,1 +1,4 @@
-export default function Page() { return <div className="p-8">صفحة قيد التطوير</div> }
+import { redirect } from 'next/navigation';
+
+// No finance landing page: send users to the cash movement ledger.
+export default function FinancePage() { redirect('/dashboard/accounts'); }

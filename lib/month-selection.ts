@@ -9,4 +9,4 @@ export const monthKeyToDate = (value: string) => {
   return new Date(year, month - 1, 1);
 };
 
-export const monthKeyLabel = (value: string) => new Intl.DateTimeFormat('ar-IQ', { month: 'long', year: 'numeric' }).format(monthKeyToDate(value));
+export const monthKeyLabel = (value: string) => new Intl.DateTimeFormat('ar-IQ-u-nu-latn', { month: 'long', year: 'numeric' }).format(monthKeyToDate(value));
