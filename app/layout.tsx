@@ -10,7 +10,7 @@ const ibmPlexSansArabic = IBM_Plex_Sans_Arabic({
   variable: "--font-ibm-plex-sans-arabic",
 });
 
-export const viewport = { themeColor: "#F97316" };
+export const viewport = { themeColor: "#0F1013" };
 
 export const metadata: Metadata = {
   title: "Cashly | نظام المبيعات والمخزون السحابي للمتاجر والمحلات",
