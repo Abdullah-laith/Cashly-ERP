@@ -11,17 +11,15 @@ import { ClipboardCheck, Printer, RefreshCw, Wallet, TrendingDown, TrendingUp, L
 import { printReportPDF } from '@/lib/print-engine';
 import { friendlyError } from '@/lib/friendly-error';
 import { useToast } from '@/components/ui/toast-provider';
+import { loadDrawerReport, emptyDrawerReport, expectedDrawerCash, type ClosingReport, type DrawerReport } from '@/lib/cash-drawer';
 
-type ClosingReport = { id: string; created_at: string; employee_name: string; expected_balance: number; actual_balance: number; difference: number; notes?: string | null };
-type Report = { openingBalance: number; cashSales: number; creditSales: number; electronicSales: number; debtPayments: number; returns: number; expenses: number };
-const emptyReport: Report = { openingBalance: 0, cashSales: 0, creditSales: 0, electronicSales: 0, debtPayments: 0, returns: 0, expenses: 0 };
 const numberValue = (value: string) => Number(value.replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[٬،]/g, '')) || 0;
 
 export default function CashClosingPage() {
   useCurrencySubscription();
   const { organization, organizationId } = useOrganization();
   const { toast } = useToast();
-  const [report, setReport] = useState<Report>(emptyReport);
+  const [report, setReport] = useState<DrawerReport>(emptyDrawerReport);
   const [actual, setActual] = useState('');
   const [notes, setNotes] = useState('');
   const [history, setHistory] = useState<ClosingReport[]>([]);
@@ -29,7 +27,7 @@ export default function CashClosingPage() {
   const [saving, setSaving] = useState(false);
   const symbol = currencySymbol();
   const money = (value: number) => `${Math.round(value).toLocaleString('en-US')} ${symbol}`;
-  const expected = report.openingBalance + report.cashSales + report.debtPayments - report.returns - report.expenses;
+  const expected = expectedDrawerCash(report);
   const actualValue = numberValue(actual);
   const difference = actualValue - expected;
   const differenceLabel = actual === '' ? 'بانتظار الجرد' : difference === 0 ? 'مطابق 100%' : difference > 0 ? 'زيادة في الصندوق' : 'عجز في الصندوق';
@@ -37,32 +35,9 @@ export default function CashClosingPage() {
 
   const loadData = async () => {
     setLoading(true);
-    const start = new Date(); start.setHours(0, 0, 0, 0);
-    const iso = start.toISOString();
-    const [invoicesResult, returnsResult, vouchersResult, expensesResult, historyResult] = await Promise.all([
-      supabase.from('invoices').select('total_amount, payment_type, payment_method, status, treasury_id').is('deleted_at', null).gte('created_at', iso),
-      supabase.from('invoices').select('total_amount, payment_type, payment_method').is('deleted_at', null).eq('status', 'returned').gte('returned_at', iso),
-      supabase.from('vouchers').select('amount, type, payment_method, transaction_date').gte('created_at', iso),
-      supabase.from('expenses').select('amount').gte('created_at', iso),
-      supabase.from('cash_closings').select('id, created_at, employee_name, expected_balance, actual_balance, difference, notes').order('created_at', { ascending: false }).limit(20),
-    ]);
-    const invoices = invoicesResult.data || [];
-    const active = invoices.filter(invoice => invoice.status !== 'returned');
-    // Drawer cash only: Ki Card / Zain Cash / balance are paid with payment_type 'cash' but never enter the drawer.
-    const inDrawer = (invoice: { payment_type: string | null; payment_method?: string | null }) => invoice.payment_type === 'cash' && (!invoice.payment_method || invoice.payment_method === 'cash');
-    // Cash taken today counts even if refunded later; the refund is subtracted once, on the day it is returned.
-    const cashSales = invoices.filter(inDrawer).reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
-    const returned = (returnsResult.data || []).filter(inDrawer).reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
-    const creditSales = active.filter(invoice => invoice.payment_type === 'credit' || invoice.payment_type === 'آجل').reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
-    const electronicSales = active.filter(invoice => (invoice.payment_type === 'cash' && !inDrawer(invoice)) || ['transfer', 'electronic', 'card', 'تحويل', 'بطاقة'].includes(String(invoice.payment_type))).reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
-    const vouchers = vouchersResult.data || [];
-    const debtPayments = vouchers.filter(voucher => voucher.type === 'receipt' && voucher.payment_method !== 'بطاقة' && voucher.payment_method !== 'تحويل مصرفي').reduce((sum, voucher) => sum + Number(voucher.amount || 0), 0);
-    const voucherExpenses = vouchers.filter(voucher => voucher.type === 'expense').reduce((sum, voucher) => sum + Number(voucher.amount || 0), 0);
-    const expenses = (expensesResult.data || []).reduce((sum, expense) => sum + Number(expense.amount || 0), 0) + voucherExpenses;
-    // Opening = cash counted at the last closing before today; treasuries.balance already includes today's receipts.
-    const previousClosing = (historyResult.data || []).find(closing => new Date(closing.created_at) < start);
-    setReport({ openingBalance: Number(previousClosing?.actual_balance || 0), cashSales, creditSales, electronicSales, debtPayments, returns: returned, expenses });
-    setHistory((historyResult.data || []) as ClosingReport[]);
+    const { report: next, history: closings } = await loadDrawerReport();
+    setReport(next);
+    setHistory(closings);
     setLoading(false);
   };
   useEffect(() => { void loadData(); }, [organizationId]);
