@@ -217,7 +217,8 @@ export default function InvoicingPage() {
         notes,
         address: customer.address || null,
         warehouse_id: warehouseId,
-        treasury_id: treasuryId || null,
+        // Only cash enters the drawer; Qi Card / Zain Cash / balance must not move the cash box balance.
+        treasury_id: paymentMethod === 'cash' ? treasuryId || null : null,
         items: cart.map(line => ({ product_id: line.id, quantity: line.qty, price: line.price })),
       };
       payload.customer_type = customerType;
