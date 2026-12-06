@@ -54,7 +54,7 @@ export default function ProductsPage() {
     const [productsResult, warehousesResult, stocksResult, supplierResult] = await Promise.all([
       supabase.from('products_costed').select('*').is('deleted_at', null).order('created_at', { ascending: false }),
       supabase.from('warehouses').select('id, name, is_default').order('name'),
-      supabase.from('product_warehouse_stock').select('product_id, warehouse_id, quantity, avg_cost'),
+      supabase.from('product_warehouse_stock_costed').select('product_id, warehouse_id, quantity, avg_cost'),
       supabase.from('suppliers').select('id, name').is('deleted_at', null).order('name'),
     ]);
     const errors = [productsResult.error, warehousesResult.error, stocksResult.error, supplierResult.error].filter(Boolean);
@@ -102,7 +102,7 @@ export default function ProductsPage() {
         if (error) throw error;
         productId = data.id;
       }
-      const { error: stockError } = await supabase.from('product_warehouse_stock').upsert({ product_id: productId, warehouse_id: form.warehouseId, quantity, avg_cost: cost }, { onConflict: 'product_id,warehouse_id' });
+      const { error: stockError } = await supabase.from('product_warehouse_stock').upsert({ product_id: productId, warehouse_id: form.warehouseId, quantity }, { onConflict: 'product_id,warehouse_id' });
       if (stockError) throw stockError;
       const { error: syncError } = await supabase.rpc('sync_product_total', { product_id_param: productId });
       if (syncError) throw syncError;
@@ -119,7 +119,7 @@ export default function ProductsPage() {
     if (next === old) return;
     setQuantitySaving(product.id); setMessage(null);
     try {
-      const { error } = await supabase.from('product_warehouse_stock').upsert({ product_id: product.id, warehouse_id: quantityWarehouseId, quantity: next, avg_cost: Number(product.cost_price || 0) }, { onConflict: 'product_id,warehouse_id' });
+      const { error } = await supabase.from('product_warehouse_stock').upsert({ product_id: product.id, warehouse_id: quantityWarehouseId, quantity: next }, { onConflict: 'product_id,warehouse_id' });
       if (error) throw error;
       const { error: syncError } = await supabase.rpc('sync_product_total', { product_id_param: product.id });
       if (syncError) throw syncError;

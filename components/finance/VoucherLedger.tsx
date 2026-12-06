@@ -87,10 +87,17 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
       // Cash box view: drawer cash sales come in, cash refunds go out (same rule as the closing page).
       let sales: Voucher[] = [];
       if (!isExpenses) {
-        const { data: invoiceRows } = await supabase.from('invoices').select('id, invoice_number, total_amount, payment_type, payment_method, status, returned_at, created_at').is('deleted_at', null).eq('payment_type', 'cash');
+        const [{ data: invoiceRows }, { data: outflowRows }, { data: purchaseRows }] = await Promise.all([
+          supabase.from('invoices').select('id, invoice_number, total_amount, refunded_amount, payment_type, payment_method, status, returned_at, created_at').is('deleted_at', null).eq('payment_type', 'cash'),
+          supabase.from('vouchers').select('*').in('type', ['refund', 'supplier_payment']).order('created_at', { ascending: false }),
+          supabase.from('purchases').select('id, supplier_name, product_name, total_cost, created_at').eq('payment_type', 'cash').eq('money_applied', true).is('deleted_at', null),
+        ]);
         const drawer = (invoiceRows || []).filter(row => !row.payment_method || row.payment_method === 'cash');
-        sales = drawer.map((row): Voucher => ({ source: 'sale' as const, id: `sale-${row.id}`, type: 'receipt' as const, amount: row.total_amount, description: row.invoice_number, category: 'مبيعات نقدية', payment_method: 'نقداً', transaction_date: null, created_at: row.created_at }))
-          .concat(drawer.filter(row => row.status === 'returned' && row.returned_at).map((row): Voucher => ({ source: 'sale' as const, id: `refund-${row.id}`, type: 'expense' as const, amount: row.total_amount, description: row.invoice_number, category: 'مرتجع نقدي', payment_method: 'نقداً', transaction_date: null, created_at: row.returned_at as string })));
+        // Partial refunds and supplier payments are their own vouchers; show them as money out.
+        const outflows = (outflowRows || []).map((row): Voucher => ({ ...row, source: 'sale' as const, type: 'expense' as const, category: row.type === 'refund' ? 'مرتجع جزئي' : 'تسديد مورد' }));
+        const purchases = (purchaseRows || []).map((row): Voucher => ({ source: 'sale' as const, id: `purchase-${row.id}`, type: 'expense' as const, amount: row.total_cost, description: [row.product_name, row.supplier_name].filter(Boolean).join(' · '), category: 'مشتريات نقدية', payment_method: 'نقداً', transaction_date: null, created_at: row.created_at }));
+        sales = drawer.map((row): Voucher => ({ source: 'sale' as const, id: `sale-${row.id}`, type: 'receipt' as const, amount: Number(row.total_amount || 0) + Number(row.refunded_amount || 0), description: row.invoice_number, category: 'مبيعات نقدية', payment_method: 'نقداً', transaction_date: null, created_at: row.created_at }))
+          .concat(drawer.filter(row => row.status === 'returned' && row.returned_at).map((row): Voucher => ({ source: 'sale' as const, id: `refund-${row.id}`, type: 'expense' as const, amount: row.total_amount, description: row.invoice_number, category: 'مرتجع نقدي', payment_method: 'نقداً', transaction_date: null, created_at: row.returned_at as string }))).concat(outflows, purchases);
       }
       setVouchers([...expenseRows, ...receiptRows, ...legacy, ...sales] as Voucher[]);
       setTreasuries(treasuryRows.data || []); setTreasuryId(current => current || treasuryRows.data?.[0]?.id || '');
