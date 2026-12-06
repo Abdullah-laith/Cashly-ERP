@@ -8,6 +8,7 @@ export function friendlyError(error: unknown, fallback = 'حدث خطأ غير �
   const code = typeof e.code === 'string' ? e.code : '';
   if (/[؀-ۿ]/.test(message) && !RAW_DB.test(message)) return message;
   if (code === '23505') return 'هذا السجل موجود مسبقاً';
+  if (code === '23514') return 'قيمة غير مسموحة في أحد الحقول، راجع المبلغ والتصنيف';
   if (code === '23503') return 'لا يمكن تنفيذ العملية لأن السجل مرتبط ببيانات أخرى';
   if (code === '42501' || /permission denied|row-level security/i.test(message)) return 'ليس لديك صلاحية لهذه العملية';
   if (/jwt|PGRST30/i.test(message + code)) return 'انتهت الجلسة، سجّل الدخول مرة أخرى';
