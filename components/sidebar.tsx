@@ -31,10 +31,9 @@ const menuItems = [
   {
     name: 'المالية', icon: Wallet, children: [
       { name: 'المصاريف', path: '/dashboard/finance/expenses' },
-      { name: 'سندات القبض والصرف', path: '/dashboard/accounts' },
+      { name: 'حركة الصندوق', path: '/dashboard/accounts' },
       { name: 'الديون والتحصيل', path: '/dashboard/debts' },
-      { name: 'إغلاق الصندوق', path: '/dashboard/closing' },
-      { name: 'سند جديد', path: '/dashboard/finance/vouchers/new' }
+      { name: 'إغلاق الصندوق', path: '/dashboard/closing' }
     ]
   },
   { name: 'المستخدمون', icon: UserShield, path: '/dashboard/users' },
@@ -68,9 +67,12 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
   const pathname = usePathname();
   const { organization, trialDaysRemaining, subscriptionDaysRemaining, isSuperAdmin, returnedCount, trashCount } = useOrganization();
   const [openItems, setOpenItems] = useState<string[]>([]);
+  // Exact match for the dashboard home; prefix match elsewhere so nested pages (e.g. /customers/123) keep their section active. Query params never affect usePathname().
+  const isActivePath = (path?: string) => !!path && (path === '/dashboard' ? pathname === path : pathname === path || pathname.startsWith(path + '/'));
   useEffect(() => {
-    const activeGroup = menuItems.find(item => item.children?.some(child => pathname === child.path));
+    const activeGroup = menuItems.find(item => item.children?.some(child => isActivePath(child.path)));
     if (activeGroup) setOpenItems([activeGroup.name]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname]);
   const { role, can } = useUserRole();
   const menuPermission = (path: string): Permission | null => {
@@ -113,7 +115,7 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
               <div>
                 <button
                   onClick={() => toggleAccordion(item.name)}
-                  className={cn("sidebar-link flex w-full items-center justify-between gap-3 px-3 py-1.5")}
+                  className={cn("sidebar-link flex w-full items-center justify-between gap-3 px-3 py-1.5", item.children.some(child => isActivePath(child.path)) ? "is-active-group" : "")}
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-3">
                     <item.icon className="nav-glyph h-[18px] w-[18px] shrink-0" strokeWidth={1.6} style={toneStyle(item.name)} /> <span className="truncate">{item.name}</span>
@@ -123,7 +125,7 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
                 {openItems.includes(item.name) && (
                   <div className="pl-4 pr-8 py-1 space-y-1">
                     {item.children.map(child => (
-                      <Link key={child.path} href={child.path} prefetch={true} onClick={onNavigate} className={cn("sidebar-sub-link flex items-center justify-between gap-2 px-4 py-2 text-sm", pathname === child.path ? "is-active font-medium" : "")}>
+                      <Link key={child.path} href={child.path} prefetch={true} onClick={onNavigate} className={cn("sidebar-sub-link flex items-center justify-between gap-2 px-4 py-2 text-sm", isActivePath(child.path) ? "is-active" : "")}>
                         <span>{child.name}</span>
                         {child.path === '/dashboard/returns' && returnedCount > 0 && <span className="rounded-full border border-rose-500/35 bg-rose-500/20 px-2 py-0.5 text-xs font-semibold tabular-nums text-rose-300">{returnedCount}</span>}
                       </Link>
@@ -132,7 +134,7 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
                 )}
               </div>
             ) : (
-              <Link href={item.path!} prefetch={true} onClick={onNavigate} className={cn("sidebar-link flex items-center gap-3 px-3 py-1.5", pathname === item.path ? "is-active font-medium" : "")}>
+              <Link href={item.path!} prefetch={true} onClick={onNavigate} className={cn("sidebar-link flex items-center gap-3 px-3 py-1.5", isActivePath(item.path) ? "is-active" : "")}>
                 <item.icon className="nav-glyph h-[18px] w-[18px] shrink-0" strokeWidth={1.6} style={toneStyle(item.name)} /> <span className="truncate">{item.name}</span>
               </Link>
             )}

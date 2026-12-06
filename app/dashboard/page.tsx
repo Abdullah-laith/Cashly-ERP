@@ -296,7 +296,7 @@ export default function DashboardPage() {
   const topProduct = creditInvoices.length ? `${creditInvoices.length.toLocaleString('en-US')} فواتير آجلة` : 'لا توجد بيانات كافية';
   const quickActions = [
     { name: 'فاتورة بيع جديدة', href: '/dashboard/invoicing', icon: FileText, tone: 'emerald' as const },
-    { name: 'تحصيل دفعة', href: '/dashboard/finance/expenses?action=new-receipt', icon: Wallet, tone: 'emerald' as const },
+    { name: 'تحصيل دفعة', href: '/dashboard/accounts?action=new-receipt', icon: Wallet, tone: 'emerald' as const },
     { name: 'إضافة منتج', href: '/dashboard/inventory', icon: PackagePlus, tone: 'orange' as const },
     { name: 'تسجيل مصروف', href: '/dashboard/finance/expenses?action=new-expense', icon: ArrowDownLeft, tone: 'rose' as const },
   ];
