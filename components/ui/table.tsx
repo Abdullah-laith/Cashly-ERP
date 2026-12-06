@@ -22,7 +22,7 @@ function TableHeader({ className, ...props }: React.ComponentProps<"thead">) {
   return (
     <thead
       data-slot="table-header"
-      className={cn("bg-[#18263D]/90 text-slate-300 dark:bg-[#18263D] dark:text-[#CBD5E1] [&_tr]:border-b [&_tr]:border-[#263752] dark:[&_tr]:border-[#263752]", className)}
+      className={cn("bg-[#18181B]/90 text-slate-300 dark:bg-[#18181B] dark:text-[#CBD5E1] [&_tr]:border-b [&_tr]:border-white/[0.07] dark:[&_tr]:border-white/[0.07]", className)}
       {...props}
     />
   )
@@ -32,7 +32,7 @@ function TableBody({ className, ...props }: React.ComponentProps<"tbody">) {
   return (
     <tbody
       data-slot="table-body"
-      className={cn("divide-y divide-slate-100 bg-[#111C2E] dark:divide-[#263752] dark:bg-[#111C2E]", className)}
+      className={cn("divide-y divide-slate-100 bg-[#141417] dark:divide-white/[0.07] dark:bg-[#141417]", className)}
       {...props}
     />
   )
@@ -56,7 +56,7 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
     <tr
       data-slot="table-row"
       className={cn(
-        "border-b border-[#263752] bg-[#111C2E] text-slate-100 transition-colors hover:bg-[#1E2E4A] dark:border-[#263752] dark:bg-[#111C2E] dark:text-[#F8FAFC] dark:hover:bg-[#1E2E4A] has-aria-expanded:bg-[#1E2E4A] data-[state=selected]:bg-[#1E2E4A]",
+        "border-b border-white/[0.07] bg-[#141417] text-slate-100 transition-colors hover:bg-[#1C1C20] dark:border-white/[0.07] dark:bg-[#141417] dark:text-[#F8FAFC] dark:hover:bg-[#1C1C20] has-aria-expanded:bg-[#1C1C20] data-[state=selected]:bg-[#1C1C20]",
         className
       )}
       {...props}
@@ -69,7 +69,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
     <th
       data-slot="table-head"
       className={cn(
-        "h-11 bg-[#18263D]/90 px-2 text-left align-middle text-xs font-bold whitespace-nowrap text-slate-300 dark:bg-[#18263D] dark:text-[#CBD5E1] [&:has([role=checkbox])]:pr-0",
+        "h-11 bg-[#18181B]/90 px-2 text-left align-middle text-xs font-bold whitespace-nowrap text-slate-300 dark:bg-[#18181B] dark:text-[#CBD5E1] [&:has([role=checkbox])]:pr-0",
         className
       )}
       {...props}

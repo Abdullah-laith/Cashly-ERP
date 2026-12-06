@@ -32,7 +32,7 @@ export default function AddVoucherPage({ type }: { type: 'expense' | 'receipt' }
   };
 
   return (
-    <form onSubmit={handleSubmit} className="p-6 space-y-4 max-w-2xl bg-[#111C2E] rounded-xl border border-[#263752]">
+    <form onSubmit={handleSubmit} className="p-6 space-y-4 max-w-2xl bg-[#141417] rounded-xl border border-white/[0.07]">
       <h2 className="text-xl font-bold mb-4">{type === 'expense' ? 'سند صرف جديد' : 'سند قبض جديد'}</h2>
       <CurrencyInput placeholder="المبلغ" value={amount} onValueChange={setAmount} required />
       <Input placeholder="البيان / الوصف" />

@@ -3,17 +3,17 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-xl border border-[#263752] bg-[#111C2E] bg-clip-padding text-sm font-semibold text-slate-100 whitespace-nowrap transition-all duration-200 outline-none select-none focus-visible:border-orange-500 focus-visible:ring-2 focus-visible:ring-orange-500/20 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-rose-600 aria-invalid:ring-2 aria-invalid:ring-rose-600/20 dark:border-[#263752] dark:bg-[#18263D] dark:text-[#F8FAFC] dark:hover:bg-orange-500/15 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-xl border border-white/[0.07] bg-[#141417] bg-clip-padding text-sm font-semibold text-slate-100 whitespace-nowrap transition-all duration-200 outline-none select-none focus-visible:border-orange-500 focus-visible:ring-2 focus-visible:ring-orange-500/20 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-rose-600 aria-invalid:ring-2 aria-invalid:ring-rose-600/20 dark:border-white/[0.07] dark:bg-[#18181B] dark:text-[#F8FAFC] dark:hover:bg-orange-500/15 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
         default: "border-orange-500 bg-[#F97316] text-white shadow-[0_8px_24px_rgba(249,115,22,0.2)] hover:bg-orange-500",
         outline:
-          "border-[#52698D] bg-[#18263D] text-slate-100 hover:border-orange-400 hover:bg-[#1E2E4A] hover:text-white aria-expanded:bg-[#1E2E4A]",
+          "border-white/[0.10] bg-white/[0.04] text-zinc-200 hover:bg-white/[0.08] hover:text-white aria-expanded:bg-white/[0.08]",
         secondary:
-          "border-[#52698D] bg-[#1E2E4A] text-slate-100 hover:border-orange-400 hover:bg-[#263B5D] hover:text-white aria-expanded:bg-[#263B5D]",
+          "border-white/[0.10] bg-white/[0.04] text-zinc-200 hover:bg-white/[0.08] hover:text-white aria-expanded:bg-white/[0.08]",
         ghost:
-          "text-slate-200 hover:bg-[#1E2E4A] hover:text-white aria-expanded:bg-[#1E2E4A]",
+          "text-slate-200 hover:bg-[#1C1C20] hover:text-white aria-expanded:bg-[#1C1C20]",
         destructive:
           "bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40",
         link: "text-primary underline-offset-4 hover:underline",

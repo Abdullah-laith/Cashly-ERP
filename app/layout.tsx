@@ -23,7 +23,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="ar" dir="rtl" className={`${ibmPlexSansArabic.variable} h-full dark`}>
       <head><meta name="color-scheme" content="dark" /></head>
-      <body className="min-h-full bg-[#0B1120] font-sans text-slate-100 antialiased">
+      <body className="min-h-full bg-[#09090B] font-sans text-slate-100 antialiased">
         <ToastProvider>
           <ServiceWorkerRegistration />
           {children}

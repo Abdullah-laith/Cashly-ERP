@@ -100,13 +100,13 @@ export default function POSPage() {
     <div className="p-6 grid grid-cols-12 gap-6 h-full text-slate-100">
       {/* Product List */}
       <div className="col-span-8 space-y-4">
-        <Input placeholder="بحث بالاسم أو الباركود..." className="bg-[#111C2E] border-[#263752]" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
+        <Input placeholder="بحث بالاسم أو الباركود..." className="bg-[#141417] border-white/[0.07]" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
         <div className="grid grid-cols-4 gap-4">
           {products.filter(p => p.name.includes(searchTerm)).map(p => {
             const available = availableQuantity(p);
             const out = available <= 0;
             return (
-              <Card key={p.id} className={`bg-[#111C2E] border-[#263752] ${out ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:border-[#FF685B]'}`} onClick={() => addToCart(p)}>
+              <Card key={p.id} className={`bg-[#141417] border-white/[0.07] ${out ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:border-[#FF685B]'}`} onClick={() => addToCart(p)}>
                 <CardContent className="p-4">
                   <p className="font-bold">{p.name}</p>
                   <p className="text-sm">{p.sell_price} {currencySymbol()}</p>
@@ -119,11 +119,11 @@ export default function POSPage() {
       </div>
 
       {/* Cart & Summary */}
-      <div className="col-span-4 bg-[#111C2E] border border-[#263752] rounded-2xl p-6 space-y-4">
+      <div className="col-span-4 bg-[#141417] border border-white/[0.07] rounded-2xl p-6 space-y-4">
         <h2 className="text-xl font-bold">الفاتورة</h2>
         <div className="space-y-2 h-64 overflow-y-auto">
           {cart.map((item, i) => (
-            <div key={i} className="flex justify-between items-center bg-[#18263D] p-2 rounded">
+            <div key={i} className="flex justify-between items-center bg-[#18181B] p-2 rounded">
               <span>{item.name} x {item.qty}</span>
               <div className="flex gap-2">
                 <Button variant="ghost" size="icon" onClick={() => setCart(prev => prev.map(x => x.id === item.id ? {...x, qty: x.qty - 1} : x).filter(x => x.qty > 0))}><Minus className="w-4"/></Button>
@@ -134,11 +134,11 @@ export default function POSPage() {
             </div>
           ))}
         </div>
-        <div className="border-t border-[#263752] pt-4 space-y-2">
+        <div className="border-t border-white/[0.07] pt-4 space-y-2">
           <div className="flex justify-between"><span>المجموع:</span> <span>{subtotal}</span></div>
           <div className="flex gap-2">
             <Button type="button" variant="outline" onClick={() => setDiscountMode(mode => mode === 'amount' ? 'percent' : 'amount')}>{discountMode === 'amount' ? currencySymbol() : '%'}</Button>
-            <Input type="number" min="0" max={discountMode === 'percent' ? 100 : undefined} placeholder="خصم" value={discount} onChange={(e) => setDiscount(Math.max(0, Number(e.target.value)))} className="bg-[#18263D] border-[#263752]" />
+            <Input type="number" min="0" max={discountMode === 'percent' ? 100 : undefined} placeholder="خصم" value={discount} onChange={(e) => setDiscount(Math.max(0, Number(e.target.value)))} className="bg-[#18181B] border-white/[0.07]" />
           </div>
           <div className="font-bold text-xl flex justify-between"><span>الإجمالي:</span> <span>{total}</span></div>
         </div>

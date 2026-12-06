@@ -9,7 +9,6 @@ import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { useEffect, useState } from 'react';
 import { useOrganization } from '@/components/organization-provider';
-import { Icon3D } from '@/components/ui/Icon3D';
 import { useUserRole, type Permission } from '@/lib/permissions';
 
 const menuItems = [
@@ -47,6 +46,23 @@ const menuItems = [
   },
 ];
 
+// Icon tones use only the dashboard's own palette: copper, emerald, amber, rose and warm grey.
+const navTone: Record<string, string> = {
+  'لوحة التحكم': '#E08A52',
+  'المبيعات': '#34D399',
+  'العملاء': '#E8B04B',
+  'المخزون والمنتجات': '#E08A52',
+  'المشتريات': '#F06B7E',
+  'المالية': '#34D399',
+  'المستخدمون': '#E8B04B',
+  'التقارير': '#E08A52',
+  'الإعدادات': '#B9B3AC',
+  'إدارة الاشتراكات': '#E08A52',
+  'سجل الحركات': '#B9B3AC',
+  'سلة المحذوفات': '#F06B7E',
+};
+const toneStyle = (name: string) => ({ '--nav-tone': navTone[name] } as React.CSSProperties);
+
 export default function Sidebar({ settings, onNavigate }: { settings?: any; onNavigate?: () => void } = {}) {
   const pathname = usePathname();
   const { organization, trialDaysRemaining, subscriptionDaysRemaining, isSuperAdmin, returnedCount, trashCount } = useOrganization();
@@ -82,23 +98,24 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
   };
 
   return (
-    <nav className="sidebar-glass flex w-64 flex-col p-4">
-      <div className="brand-lockup mb-5 gap-2.5 px-4">
+    <nav className="sidebar-glass flex h-full w-64 flex-col overflow-hidden p-3">
+      <div className="brand-lockup mb-3 shrink-0 gap-2.5 px-3">
         {organization.logo_url ? <img src={organization.logo_url} alt="شعار المشروع" className="h-9 w-9 rounded-xl object-cover" /> : <span className="brand-mark flex h-9 w-9 items-center justify-center rounded-xl border border-orange-500/40 bg-orange-500/15 font-bold text-orange-300 shadow-sm">C</span>}
         <span className="min-w-0 text-xl font-bold text-slate-100"><span className="block truncate">{organization.business_name || 'Cashly'}</span><em className="block text-xs">ERP</em></span>
         {onNavigate && <button type="button" aria-label="إغلاق القائمة" onClick={onNavigate} className="icon-button mobile-sidebar-close mr-auto"><X className="h-4 w-4" /></button>}
       </div>
-      <div className="sidebar-nav-list flex flex-col gap-1.5">
+      <div className="sidebar-scroll min-h-0 flex-1 overflow-y-auto">
+      <div className="sidebar-nav-list flex flex-col gap-0.5">
         {visibleMenuItems.map((item) => (
           <div key={item.name}>
             {item.children ? (
               <div>
                 <button
                   onClick={() => toggleAccordion(item.name)}
-                  className={cn("sidebar-link flex w-full items-center justify-between gap-3 px-3.5 py-3")}
+                  className={cn("sidebar-link flex w-full items-center justify-between gap-3 px-3 py-1.5")}
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-3">
-                    <Icon3D icon={item.icon} tone="orange" size="sm" /> <span className="truncate">{item.name}</span>
+                    <item.icon className="nav-glyph h-[18px] w-[18px] shrink-0" strokeWidth={1.6} style={toneStyle(item.name)} /> <span className="truncate">{item.name}</span>
                   </div>
                   <ChevronDown className={cn("w-4 h-4 transition-transform", openItems.includes(item.name) ? "rotate-180" : "")} />
                 </button>
@@ -107,30 +124,31 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
                     {item.children.map(child => (
                       <Link key={child.path} href={child.path} prefetch={true} onClick={onNavigate} className={cn("sidebar-sub-link flex items-center justify-between gap-2 px-4 py-2 text-sm", pathname === child.path ? "is-active font-medium" : "")}>
                         <span>{child.name}</span>
-                        {child.path === '/dashboard/returns' && returnedCount > 0 && <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold leading-none text-rose-300">{returnedCount}</span>}
+                        {child.path === '/dashboard/returns' && returnedCount > 0 && <span className="rounded-full border border-rose-500/35 bg-rose-500/20 px-2 py-0.5 text-xs font-semibold tabular-nums text-rose-300">{returnedCount}</span>}
                       </Link>
                     ))}
                   </div>
                 )}
               </div>
             ) : (
-              <Link href={item.path!} prefetch={true} onClick={onNavigate} className={cn("sidebar-link flex items-center gap-3 px-3.5 py-3", pathname === item.path ? "is-active font-medium" : "")}>
-                <Icon3D icon={item.icon} tone="orange" size="sm" /> <span className="truncate">{item.name}</span>
+              <Link href={item.path!} prefetch={true} onClick={onNavigate} className={cn("sidebar-link flex items-center gap-3 px-3 py-1.5", pathname === item.path ? "is-active font-medium" : "")}>
+                <item.icon className="nav-glyph h-[18px] w-[18px] shrink-0" strokeWidth={1.6} style={toneStyle(item.name)} /> <span className="truncate">{item.name}</span>
               </Link>
             )}
           </div>
         ))}
       </div>
-      {isSuperAdmin && <Link href="/dashboard/admin" prefetch={true} onClick={onNavigate} className={cn("sidebar-link mt-3 flex items-center gap-3 px-3.5 py-3", pathname === '/dashboard/admin' ? 'is-active font-medium' : '')}><Icon3D icon={Shield} tone="orange" size="sm" /><span>إدارة الاشتراكات</span></Link>}
-      {can('view_audit_logs') && <Link href="/dashboard/audit-log" prefetch={true} onClick={onNavigate} className={cn("sidebar-link mt-3 flex items-center gap-3 px-3.5 py-3", pathname === '/dashboard/audit-log' ? 'is-active font-medium' : '')}><Icon3D icon={ActivityIcon} tone="orange" size="sm" /><span>سجل الحركات</span></Link>}
-      {can('delete_records') && <Link href="/dashboard/trash" prefetch={true} onClick={onNavigate} className={cn("sidebar-link flex items-center justify-between gap-3 px-3.5 py-3", pathname === '/dashboard/trash' ? 'is-active font-medium' : '')}><span className="flex items-center gap-3"><Icon3D icon={Trash2} tone="orange" size="sm" /><span>سلة المحذوفات</span></span>{trashCount > 0 && <span className="rounded-full bg-orange-500/15 px-2 py-0.5 text-xs font-bold text-orange-300">{trashCount}</span>}</Link>}
-      <div className="mt-auto space-y-3 pt-5">
+      {isSuperAdmin && <Link href="/dashboard/admin" prefetch={true} onClick={onNavigate} className={cn("sidebar-link mt-1 flex items-center gap-3 px-3 py-1.5", pathname === '/dashboard/admin' ? 'is-active font-medium' : '')}><Shield className="nav-glyph h-[18px] w-[18px] shrink-0" strokeWidth={1.6} style={toneStyle('إدارة الاشتراكات')} /><span>إدارة الاشتراكات</span></Link>}
+      {can('view_audit_logs') && <Link href="/dashboard/audit-log" prefetch={true} onClick={onNavigate} className={cn("sidebar-link mt-1 flex items-center gap-3 px-3 py-1.5", pathname === '/dashboard/audit-log' ? 'is-active font-medium' : '')}><ActivityIcon className="nav-glyph h-[18px] w-[18px] shrink-0" strokeWidth={1.6} style={toneStyle('سجل الحركات')} /><span>سجل الحركات</span></Link>}
+      {can('delete_records') && <Link href="/dashboard/trash" prefetch={true} onClick={onNavigate} className={cn("sidebar-link flex items-center justify-between gap-3 px-3 py-1.5", pathname === '/dashboard/trash' ? 'is-active font-medium' : '')}><span className="flex items-center gap-3"><Trash2 className="nav-glyph h-[18px] w-[18px] shrink-0" strokeWidth={1.6} style={toneStyle('سلة المحذوفات')} /><span>سلة المحذوفات</span></span>{trashCount > 0 && <span className="rounded-full bg-orange-500/15 px-2 py-0.5 text-xs font-bold text-orange-300">{trashCount}</span>}</Link>}
+      </div>
+      <div className="sidebar-footer mt-auto shrink-0 space-y-2 pt-3">
       {isSuperAdmin ? <div className="block rounded-xl border border-orange-500/40 bg-orange-500/15 px-3 py-2 shadow-sm" aria-label="مدير النظام، وصول كامل">
           <div className="flex items-center gap-2"><Shield className="h-3.5 w-3.5 shrink-0 text-orange-300" /><div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-2"><p className="truncate text-xs font-semibold text-orange-200">مدير النظام</p><p className="shrink-0 text-xs text-orange-300">وصول كامل</p></div><div className="mt-1 h-1 overflow-hidden rounded-full bg-orange-500/30"><span className="block h-full w-full rounded-full bg-orange-500" /></div></div></div>
         </div> : organization.subscription_status === 'lifetime' ? <div className="block rounded-xl border border-orange-500/40 bg-orange-500/15 px-3 py-2 shadow-sm" aria-label="اشتراك دائمي، مدى الحياة"><div className="flex items-center gap-2"><Crown className="h-3.5 w-3.5 shrink-0 text-orange-300" /><p className="text-xs font-bold text-orange-200">اشتراك دائمي • مدى الحياة</p></div></div> : subscriptionDaysRemaining !== null && <Link href="/dashboard/settings" prefetch={true} className={`block rounded-xl border px-3 py-2 shadow-sm transition-transform duration-200 hover:-translate-y-0.5 ${organization.subscription_status === 'active' ? 'border-emerald-500/40 bg-emerald-500/15' : trialDaysRemaining !== null && trialDaysRemaining <= 2 ? 'border-rose-500/40 bg-rose-500/15' : 'border-orange-500/40 bg-orange-500/15'}`} aria-label={`${organization.subscription_status === 'active' ? 'اشتراك فعّال' : 'الباقة التجريبية'}، متبقي ${subscriptionDaysRemaining} أيام`}>
           <div className="flex items-center gap-2"><Crown className="h-3.5 w-3.5 shrink-0 text-orange-500" /><div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-2"><p className={`truncate text-xs font-semibold ${organization.subscription_status === 'active' ? 'text-emerald-200' : trialDaysRemaining !== null && trialDaysRemaining <= 2 ? 'text-rose-200' : 'text-orange-300'}`}>{organization.subscription_status === 'active' ? 'اشتراك فعّال' : 'الباقة التجريبية'}</p><p className={`shrink-0 text-xs ${organization.subscription_status === 'active' ? 'text-emerald-300' : trialDaysRemaining !== null && trialDaysRemaining <= 2 ? 'text-rose-300' : 'text-orange-300'}`}>متبقي {subscriptionDaysRemaining} {organization.subscription_status === 'active' ? 'يوم' : 'أيام'}</p></div><div className="mt-1 h-1 overflow-hidden rounded-full bg-orange-200/70"><span className="block h-full rounded-full bg-orange-500 transition-all duration-300" style={{ width: `${Math.min(100, Math.max(0, (subscriptionDaysRemaining || 0) / (organization.subscription_status === 'active' ? 365 : 7) * 100))}%` }} /></div></div></div>
         </Link>}
-        <button onClick={handleLogout} className="sidebar-link sidebar-logout flex w-full items-center gap-3 px-3.5 py-3 text-slate-400">
+        <button onClick={handleLogout} className="sidebar-link sidebar-logout flex w-full items-center gap-3 px-3 py-1.5 text-slate-400">
           <LogOut className="w-5 h-5" /> تسجيل الخروج
         </button>
       </div>

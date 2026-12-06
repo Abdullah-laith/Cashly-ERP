@@ -11,7 +11,7 @@ function Card({
       data-slot="card"
       data-size={size}
       className={cn(
-        "glass-card group/card flex flex-col gap-(--card-spacing) overflow-hidden rounded-2xl border border-[#263752] bg-[#111C2E] py-(--card-spacing) text-sm text-slate-100 shadow-[0_2px_12px_-3px_rgba(0,0,0,0.3)] [--card-spacing:--spacing(4)] has-data-[slot=card-footer]:pb-0 has-[>img:first-child]:pt-0 data-[size=sm]:[--card-spacing:--spacing(3)] data-[size=sm]:has-data-[slot=card-footer]:pb-0 *:[img:first-child]:rounded-t-xl *:[img:last-child]:rounded-b-xl",
+        "glass-card group/card flex flex-col gap-(--card-spacing) overflow-hidden rounded-2xl border border-white/[0.07] bg-[#141417] py-(--card-spacing) text-sm text-slate-100 shadow-[0_2px_12px_-3px_rgba(0,0,0,0.3)] [--card-spacing:--spacing(4)] has-data-[slot=card-footer]:pb-0 has-[>img:first-child]:pt-0 data-[size=sm]:[--card-spacing:--spacing(3)] data-[size=sm]:has-data-[slot=card-footer]:pb-0 *:[img:first-child]:rounded-t-xl *:[img:last-child]:rounded-b-xl",
         className
       )}
       {...props}
