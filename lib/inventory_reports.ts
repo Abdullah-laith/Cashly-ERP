@@ -1,7 +1,7 @@
 import { supabase } from '@/lib/supabase';
 
 export async function getInventoryValuation() {
-  const { data, error } = await supabase.from('product_warehouse_stock')
+  const { data, error } = await supabase.from('product_warehouse_stock_costed')
     .select('products(name, code), quantity, avg_cost');
   if (error) throw error;
 

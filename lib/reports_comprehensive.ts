@@ -11,7 +11,7 @@ export async function getProfitReport(startDate: string, endDate: string) {
 }
 
 export async function getInventorySummary() {
-  const { data, error } = await supabase.from('product_warehouse_stock')
+  const { data, error } = await supabase.from('product_warehouse_stock_costed')
     .select('products(name), quantity, avg_cost');
   if (error) throw error;
   return data;

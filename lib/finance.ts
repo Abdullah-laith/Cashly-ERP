@@ -1,7 +1,7 @@
 import { supabase } from '@/lib/supabase';
 
 export async function getTreasuries() {
-  const { data, error } = await supabase.from('treasuries').select('*');
+  const { data, error } = await supabase.from('treasuries').select('id, name, currency, is_default');
   if (error) throw error;
   return data;
 }

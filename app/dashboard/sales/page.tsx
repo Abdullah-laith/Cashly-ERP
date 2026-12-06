@@ -81,6 +81,7 @@ export default function SalesHistoryPage() {
   const [returnReason, setReturnReason] = useState('الزبون لم يرد / مغلق');
   const [returnNote, setReturnNote] = useState('');
   const [restoreStock, setRestoreStock] = useState(true);
+  const [returnItems, setReturnItems] = useState<Array<{ id: string; name: string; quantity: number; price: number; returnQty: number }>>([]);
   const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
   const [editItems, setEditItems] = useState<Product[]>([]);
   const [editForm, setEditForm] = useState({ customer_name: '', customer_phone: '', customer_type: 'in_store', notes: '', subtotal_amount: '0', discount_amount: '0', discount_mode: 'amount', shipping_amount: '0', payment_type: 'cash' });
@@ -161,14 +162,32 @@ export default function SalesHistoryPage() {
     void fetchInvoices();
   }, [fetchInvoices]);
 
+  const loadReturnItems = async (id: string) => {
+    setReturnItems([]);
+    const { data } = await supabase.from('invoice_items').select('id, quantity, price, products(name)').eq('invoice_id', id);
+    setReturnItems(((data || []) as unknown as Array<{ id: string; quantity: number; price: number; products: { name?: string | null } | null }>).map(row => ({ id: row.id, name: row.products?.name || 'منتج', quantity: Number(row.quantity || 0), price: Number(row.price || 0), returnQty: Number(row.quantity || 0) })));
+  };
+  const partialReturn = returnItems.length > 0 && returnItems.some(item => item.returnQty < item.quantity);
+
   const returnInvoice = async (id: string) => {
     if (returning) return;
+    const reason = `${returnReason}${returnNote ? ` — ${returnNote}` : ''}`;
+    const chosen = returnItems.filter(item => item.returnQty > 0);
+    if (partialReturn && chosen.length === 0) { toast.error('اختر كمية واحدة على الأقل للإرجاع'); return; }
     setReturning(true);
-    const { error } = await supabase.rpc('return_invoice_atomic', {
-      p_invoice_id: id,
-      p_reason: `${returnReason}${returnNote ? ` — ${returnNote}` : ''}`,
-      p_restore_stock: restoreStock,
-    });
+    // Some quantities only: the database refunds them (debt first, then cash) and keeps the invoice open.
+    const { error } = partialReturn
+      ? await supabase.rpc('return_invoice_items_atomic', { p_invoice_id: id, p_items: chosen.map(item => ({ item_id: item.id, quantity: item.returnQty })), p_reason: reason, p_restore_stock: restoreStock })
+      : await supabase.rpc('return_invoice_atomic', { p_invoice_id: id, p_reason: reason, p_restore_stock: restoreStock });
+    if (!error && partialReturn) {
+      void logAuditEvent({ action: 'return_invoice', entityType: 'invoice', entityId: id, details: { partial: true, items: chosen.map(item => ({ name: item.name, quantity: item.returnQty })), reason: returnReason, restore_stock: restoreStock } });
+      showToast('تم الإرجاع الجزئي وتعديل الفاتورة');
+      soundEngine.playDelete();
+      invalidateCache('sales'); invalidateCache('products'); invalidateCache('dashboard');
+      setConfirmReturn(null); setReturnNote(''); setRestoreStock(true); setReturning(false);
+      await fetchInvoices();
+      return;
+    }
     if (error) {
       soundEngine.playError();
       toast.error(`فشل إرجاع الفاتورة: ${friendlyError(error)}`);
@@ -363,7 +382,7 @@ export default function SalesHistoryPage() {
                         <DropdownMenuContent align="end" className="w-52 border border-white/[0.07] bg-[#141417] text-slate-200" dir="rtl">
                           <DropdownMenuItem onClick={async () => { const lines = await loadInvoiceLines(inv); shareInvoiceViaWhatsApp({ invoiceNumber: inv.invoice_number || inv.id.slice(0, 8), createdAt: inv.created_at, customerName: inv.customer_name || 'عميل نقدي', customerPhone: inv.customer_phone || undefined, customerType: inv.customer_type || 'in_store', paymentType: inv.payment_type === 'آجل' ? 'credit' : 'cash', lines: lines.length ? lines : (inv.items || []).map(item => ({ name: item.name, qty: Number(item.quantity || 0), price: Number(item.price || 0) })), subtotal: Number(inv.subtotal_amount ?? inv.total_amount ?? 0), discount: Number(inv.discount_amount || 0), discountMode: inv.discount_mode || 'amount', shipping: Number(inv.shipping_amount || 0), total: Number(inv.total_amount || 0), currency: 'IQD' }, organization); }}><MessageCircle className="h-4 w-4" /> إرسال واتساب</DropdownMenuItem>
                           {canDelete && inv.status !== 'returned' && <DropdownMenuItem onClick={() => void openEdit(inv)}><Pencil className="h-4 w-4" /> تعديل الفاتورة</DropdownMenuItem>}
-                          {canReturn && inv.status !== 'returned' && <DropdownMenuItem onClick={() => { setConfirmReturn(inv.id); setReturnReason('الزبون لم يرد / مغلق'); setRestoreStock(true); }}><RotateCcw className="h-4 w-4" /> إرجاع الفاتورة</DropdownMenuItem>}
+                          {canReturn && inv.status !== 'returned' && <DropdownMenuItem onClick={() => { setConfirmReturn(inv.id); setReturnReason('الزبون لم يرد / مغلق'); setRestoreStock(true); void loadReturnItems(inv.id); }}><RotateCcw className="h-4 w-4" /> إرجاع الفاتورة</DropdownMenuItem>}
                           {canDelete && <><DropdownMenuSeparator /><DropdownMenuItem variant="destructive" onClick={() => setConfirmDelete(inv.id)} className="text-rose-300"><Trash2 className="h-4 w-4" /> حذف الفاتورة</DropdownMenuItem></>}
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -386,6 +405,7 @@ export default function SalesHistoryPage() {
           <Card className="w-full max-w-lg border-rose-100 bg-[#141417] p-6 shadow-2xl" dir="rtl">
             <div className="mb-5 flex items-start justify-between gap-3"><div><h3 className="text-lg font-bold text-slate-100">تأشير الطلب كـ راجع</h3><p className="mt-1 text-sm text-slate-400">اختر السبب وحدد طريقة التعامل مع الكميات.</p></div><RotateCcw className="h-6 w-6 text-rose-500" /></div>
             <div className="grid gap-2 sm:grid-cols-2">{['الزبون لم يرد / مغلق', 'رفض الاستلام', 'تغيير رأي', 'عنوان غير واضح', 'تلف / خطأ بالمنتج'].map(reason => <button key={reason} type="button" onClick={() => { setReturnReason(reason); if (reason === 'تلف / خطأ بالمنتج') setRestoreStock(false); }} className={`rounded-xl border px-3 py-2 text-right text-sm transition ${returnReason === reason ? 'border-rose-400 bg-rose-500/15 font-bold text-rose-300' : 'border-white/[0.07] text-slate-300 hover:border-rose-500/40'}`}>{reason}</button>)}</div>
+            {returnItems.length > 0 && <div className="mt-4 space-y-2"><p className="text-sm font-semibold text-slate-300">الكميات المرتجعة {partialReturn && <span className="text-xs font-normal text-orange-300">(إرجاع جزئي)</span>}</p>{returnItems.map((item, index) => <div key={item.id} className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-[#18181B] px-3 py-2"><span className="min-w-0 truncate text-sm text-slate-200">{item.name} <span className="text-xs text-slate-400">· {item.quantity} × {item.price.toLocaleString('en-US')}</span></span><span className="flex items-center gap-2"><button type="button" aria-label={`إنقاص ${item.name}`} disabled={item.returnQty <= 0} onClick={() => setReturnItems(list => list.map((row, i) => i === index ? { ...row, returnQty: row.returnQty - 1 } : row))} className="h-7 w-7 rounded-lg border border-white/10 text-slate-200 disabled:opacity-40">−</button><span className="w-6 text-center text-sm font-bold tabular-nums">{item.returnQty}</span><button type="button" aria-label={`زيادة ${item.name}`} disabled={item.returnQty >= item.quantity} onClick={() => setReturnItems(list => list.map((row, i) => i === index ? { ...row, returnQty: row.returnQty + 1 } : row))} className="h-7 w-7 rounded-lg border border-white/10 text-slate-200 disabled:opacity-40">+</button></span></div>)}</div>}
             <label className="mt-4 block text-sm font-semibold text-slate-300">ملاحظة اختيارية<textarea value={returnNote} onChange={event => setReturnNote(event.target.value)} rows={3} className="mt-1 w-full rounded-xl border border-white/[0.07] p-3 text-sm outline-none focus:border-rose-400" placeholder="أضف تفاصيل تساعدك لاحقاً..." /></label>
             <label className="mt-4 flex cursor-pointer items-center justify-between rounded-xl border border-white/[0.07] bg-[#18181B] px-3 py-3"><span className="flex items-center gap-2 text-sm font-semibold text-slate-300"><PackageCheck className="h-4 w-4 text-emerald-500" /> إعادة الكميات للمخزن تلقائياً</span><input type="checkbox" checked={restoreStock} onChange={event => setRestoreStock(event.target.checked)} className="h-5 w-5 accent-rose-500" /></label>
             <div className="mt-6 flex justify-end gap-3"><Button variant="ghost" onClick={() => setConfirmReturn(null)}>إلغاء</Button><Button disabled={returning} className="bg-rose-600 text-white hover:bg-rose-700" onClick={() => void returnInvoice(confirmReturn)}>{returning ? 'جارٍ الحفظ...' : 'تأكيد الإرجاع'}</Button></div>
