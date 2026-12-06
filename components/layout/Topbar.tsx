@@ -7,6 +7,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import SoundToggle from '@/components/sound-toggle';
+import InstallButton from '@/components/pwa/InstallButton';
 import { useDashboard } from '@/src/context/DashboardContext';
 import { ROLE_LABELS } from '@/lib/permissions';
 import { getWhatsAppUrl } from '@/lib/support';
@@ -84,7 +85,7 @@ export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
         <div className="order-1 flex items-center gap-3">
           {pathname !== '/dashboard' && <button type="button" onClick={() => { if (window.history.length > 1 && document.referrer.startsWith(window.location.origin)) router.back(); else router.push('/dashboard'); }} className="print:hidden inline-flex items-center gap-2 rounded-xl border border-white/[0.07] bg-[#18181B] px-3 py-1.5 text-sm font-semibold text-slate-200 transition hover:border-orange-500/50 hover:text-white" aria-label="رجوع"><ArrowRight className="h-4 w-4" />رجوع</button>}
           {onMenuClick && <button type="button" aria-label="فتح القائمة" title="القائمة" onClick={onMenuClick} className="icon-button mobile-menu-button"><Menu className="h-5 w-5" /></button>}
-          <SoundToggle />
+          <InstallButton /><SoundToggle />
           <div className="relative" ref={noticeBox}>
             <button type="button" aria-label="الإشعارات" aria-expanded={noticeOpen} onClick={() => { if (!noticeOpen) void loadNotices(); setNoticeOpen((value) => !value); }} className="icon-button relative"><Bell className="h-5 w-5" />{notices.length > 0 && <span className="absolute right-1 top-1 min-w-4 rounded-full bg-rose-500 px-1 text-center text-[10px] leading-4 text-white">{notices.length}</span>}</button>
             {noticeOpen && <div className="glass-popover absolute left-0 z-50 mt-2 max-h-96 w-80 overflow-y-auto rounded-2xl"><div className="border-b border-white/[0.07] px-4 py-3 text-sm font-bold">الإشعارات</div>{notices.length === 0 && <div className="px-4 py-6 text-center text-sm text-slate-400">لا توجد إشعارات</div>}{notices.map((n) => <Link key={n.id} href={n.href} onClick={() => setNoticeOpen(false)} className="flex w-full items-start gap-3 border-b border-white/[0.07] px-4 py-3 text-right text-sm text-slate-100 last:border-0 hover:bg-orange-500/15">{n.kind === 'stock' ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" /> : <CreditCard className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />}<span>{n.text}</span></Link>)}</div>}
