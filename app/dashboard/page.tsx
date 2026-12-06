@@ -5,13 +5,12 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import Link from 'next/link';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Icon3D } from '@/components/ui/Icon3D';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { useOrganization } from '@/components/organization-provider';
 import { printInvoicePDF, type InvoiceData } from '@/lib/print-engine';
 import {
-  Activity, ArrowDownLeft, ArrowUpLeft, CalendarDays, FileText, PackagePlus,
+  Activity, ArrowDownLeft, ArrowUpLeft, FileText,
   Printer, Receipt, RefreshCw, TrendingDown, TrendingUp, Wallet, Clock, Banknote, ArrowLeftRight,
 } from 'lucide-react';
 import { PeriodNavigator, createPeriodSelection, periodRange, type PeriodSelection } from '@/components/ui/PeriodNavigator';
@@ -20,7 +19,8 @@ import { soundEngine } from '@/lib/sound-engine';
 import { EmptyState, CardSkeleton } from '@/components/ui/EmptyState';
 import { getCached, setCached, invalidateCache } from '@/src/lib/fast-cache';
 import { isMonthKey, MONTH_SELECTION_STORAGE_KEY } from '@/lib/month-selection';
-import { getReceivables } from '@/src/lib/debts';
+import { getReceivables, type ReceivableCustomer } from '@/src/lib/debts';
+import { loadDrawerReport, expectedDrawerCash } from '@/lib/cash-drawer';
 
 type Period = 'today' | 'month' | 'year' | 'all';
 type Invoice = {
@@ -39,6 +39,7 @@ type Invoice = {
   created_at: string;
 };
 type InvoiceItem = { invoice_id: string; product_id: string | null; quantity: number | string; price: number | string; cost_price?: number | string | null; products?: { name?: string | null; cost_price?: number | string | null; buy_price?: number | string | null } | null };
+type LowStockProduct = { id: string; name: string; quantity: number | string | null; min_quantity: number | string | null };
 type Point = { key: string; label: string; amount: number; profit: number; invoices: number; fullDate: string };
 
 const BAGHDAD_TIME_ZONE = 'Asia/Baghdad';
@@ -63,6 +64,14 @@ const baghdadHour = (value: string | Date) => {
   return hour === 24 ? 0 : hour;
 };
 const dateKey = (date: Date) => baghdadDateKey(date);
+// Same-length period just before the selected one (custom / all have no comparison).
+const previousSelection = (selection: PeriodSelection): PeriodSelection | null => {
+  if (selection.mode === 'daily') { const day = new Date(`${selection.date}T12:00:00+03:00`); day.setUTCDate(day.getUTCDate() - 1); const key = day.toISOString().slice(0, 10); return { ...selection, date: key, startDate: key, endDate: key }; }
+  if (selection.mode === 'monthly') { const [year, month] = selection.month.split('-').map(Number); const first = new Date(Date.UTC(year, month - 2, 1)); return { ...selection, month: `${first.getUTCFullYear()}-${String(first.getUTCMonth() + 1).padStart(2, '0')}` }; }
+  if (selection.mode === 'yearly') return { ...selection, year: selection.year - 1 };
+  return null;
+};
+const previousLabel: Partial<Record<PeriodSelection['mode'], string>> = { daily: 'أمس', monthly: 'الشهر السابق', yearly: 'السنة السابقة' };
 const periodLabel: Record<Period, string> = { today: 'اليوم', month: 'هذا الشهر', year: 'هذا العام', all: 'كل الفترات' };
 
 function Sparkline({ values, positive = false }: { values: number[]; positive?: boolean }) {
@@ -104,13 +113,14 @@ export default function DashboardPage() {
   const { organization, organizationId, can } = useOrganization();
   const [periodSelection, setPeriodSelection] = useState<PeriodSelection>(() => createPeriodSelection(new Date(), 'monthly'));
   const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [hoveredSegment, setHoveredSegment] = useState<string | null>(null);
-  const [stats, setStats] = useState({ purchases: 0, expenses: 0, receivables: 0, cogs: 0, netSales: 0, cashIn: 0 });
+  const [stats, setStats] = useState({ purchases: 0, expenses: 0, receivables: 0, cogs: 0, netSales: 0, cashIn: 0, previousSales: null as number | null, drawerCash: 0, debtorCount: 0 });
+  const [lowStock, setLowStock] = useState<LowStockProduct[]>([]);
+  const [debtors, setDebtors] = useState<ReceivableCustomer[]>([]);
   const [invoiceItems, setInvoiceItems] = useState<InvoiceItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [activePoint, setActivePoint] = useState<number | null>(null);
-  const [chartMode, setChartMode] = useState<'bars' | 'area'>('area');
+  const [chartMode, setChartMode] = useState<'bars' | 'area'>('bars');
   const [chartMetric, setChartMetric] = useState<'sales' | 'profit'>('sales');
   const [now, setNow] = useState<Date | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -139,8 +149,8 @@ export default function DashboardPage() {
   const fetchDashboard = useCallback(async () => {
     const range = periodRange(periodSelection);
     const cacheKey = `dashboard:${organizationId || 'default'}:${range?.start.toISOString() || 'all'}:${range?.end.toISOString() || 'all'}`;
-    const cached = getCached<{ invoices: Invoice[]; invoiceItems: InvoiceItem[]; stats: typeof stats }>(cacheKey);
-    if (cached) { setInvoices(cached.invoices); setInvoiceItems(cached.invoiceItems); setStats(cached.stats); setLoading(false); }
+    const cached = getCached<{ invoices: Invoice[]; invoiceItems: InvoiceItem[]; stats: typeof stats; lowStock: LowStockProduct[]; debtors: ReceivableCustomer[] }>(cacheKey);
+    if (cached) { setInvoices(cached.invoices); setInvoiceItems(cached.invoiceItems); setStats(cached.stats); setLowStock(cached.lowStock); setDebtors(cached.debtors); setLoading(false); }
     else setLoading(true);
     setIsRefreshing(true);
     setLoadError('');
@@ -150,13 +160,17 @@ export default function DashboardPage() {
     const expenseVouchersQuery = supabase.from('vouchers').select('amount,created_at').eq('type', 'expense');
     const receiptsQuery = supabase.from('vouchers').select('amount,created_at').eq('type', 'receipt');
     const receivablesPromise = getReceivables(organizationId);
-    const [invoiceResult, purchasesResult, expensesResult, expenseVouchersResult, receivablesResult, receiptsResult] = await Promise.all([
+    const previousRange = (() => { const previous = previousSelection(periodSelection); return previous ? periodRange(previous) : null; })();
+    const [invoiceResult, purchasesResult, expensesResult, expenseVouchersResult, receivablesResult, receiptsResult, productsResult, previousResult, drawer] = await Promise.all([
       range ? invoiceQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : invoiceQuery,
       range ? purchasesQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : purchasesQuery,
       range ? expensesQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : expensesQuery,
       range ? expenseVouchersQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : expenseVouchersQuery,
       receivablesPromise,
       range ? receiptsQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : receiptsQuery,
+      supabase.from('products').select('id,name,quantity,min_quantity').is('deleted_at', null),
+      previousRange ? supabase.from('invoices').select('total_amount').is('deleted_at', null).neq('status', 'returned').gte('created_at', previousRange.start.toISOString()).lte('created_at', previousRange.end.toISOString()) : Promise.resolve(null),
+      loadDrawerReport().catch(() => null),
     ]);
     const invoiceIds = (invoiceResult.data || []).map(invoice => invoice.id).filter(Boolean);
     const itemsResult = invoiceIds.length ? await supabase.from('invoice_items_costed').select('invoice_id, product_id, quantity, price, cost_price, products(name)').in('invoice_id', invoiceIds) : { data: [], error: null };
@@ -184,8 +198,13 @@ export default function DashboardPage() {
     const cashSales = activeInvoices.filter(invoice => invoice.payment_type === 'cash' || invoice.payment_type === 'نقدي').reduce((total, invoice) => total + Number(invoice.total_amount || 0), 0);
     setInvoices(activeInvoices);
     setInvoiceItems(rows);
-    const nextStats = { purchases: sum((purchasesResult.data || []).map(row => row.total_cost)), expenses: sum((expensesResult.data || []).map(row => row.amount)) + sum((expenseVouchersResult.data || []).map(row => row.amount)), receivables: receivablesResult.totalReceivables, cogs, netSales, cashIn: cashSales + sum((receiptsResult.data || []).map(row => row.amount)) };
-    setCached(cacheKey, { invoices: activeInvoices, invoiceItems: rows, stats: nextStats });
+    const nextStats = { purchases: sum((purchasesResult.data || []).map(row => row.total_cost)), expenses: sum((expensesResult.data || []).map(row => row.amount)) + sum((expenseVouchersResult.data || []).map(row => row.amount)), receivables: receivablesResult.totalReceivables, cogs, netSales, cashIn: cashSales + sum((receiptsResult.data || []).map(row => row.amount)), previousSales: previousResult && !previousResult.error ? sum((previousResult.data || []).map(row => row.total_amount)) : null, drawerCash: drawer ? expectedDrawerCash(drawer.report) : 0, debtorCount: receivablesResult.customers.filter(customer => customer.balance > 0).length };
+    // Same rule as the Topbar alert: min_quantity defaults to 5 when unset.
+    const nextLowStock = ((productsResult.data || []) as LowStockProduct[]).filter(product => Number(product.quantity || 0) <= Number(product.min_quantity ?? 5)).sort((a, b) => Number(a.quantity || 0) - Number(b.quantity || 0));
+    const nextDebtors = receivablesResult.customers.filter(customer => customer.balance > 0).sort((a, b) => b.balance - a.balance).slice(0, 3);
+    setLowStock(nextLowStock);
+    setDebtors(nextDebtors);
+    setCached(cacheKey, { invoices: activeInvoices, invoiceItems: rows, stats: nextStats, lowStock: nextLowStock, debtors: nextDebtors });
     setStats(nextStats);
     setLastUpdated(new Date());
     setLoading(false);
@@ -261,16 +280,11 @@ export default function DashboardPage() {
   const linePath = coordinates.length ? coordinates.map((point, index) => { if (!index) return `M ${point.x} ${point.y}`; const previous = coordinates[index - 1]; const midpoint = (previous.x + point.x) / 2; return `C ${midpoint} ${previous.y}, ${midpoint} ${point.y}, ${point.x} ${point.y}`; }).join(' ') : '';
   const areaPath = linePath ? `${linePath} L ${padding.left + plotWidth} ${padding.top + plotHeight} L ${padding.left} ${padding.top + plotHeight} Z` : '';
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map(ratio => Math.round(chartMax * ratio / chartStep) * chartStep);
-  const todayInvoices = now ? invoices.filter(invoice => invoice.status !== 'returned' && baghdadDateKey(invoice.created_at) === periodSelection.date).slice(0, 6) : [];
-  const paymentMix = [
-    { label: 'نقدي', value: invoices.filter(i => i.payment_type === 'cash' || i.payment_type === 'نقدي').reduce((s, i) => s + Number(i.total_amount || 0), 0), count: invoices.filter(i => i.payment_type === 'cash' || i.payment_type === 'نقدي').length, color: '#1e9e70' },
-    { label: 'آجل / دين', value: invoices.filter(i => i.payment_type === 'credit' || i.payment_type === 'آجل').reduce((s, i) => s + Number(i.total_amount || 0), 0), count: invoices.filter(i => i.payment_type === 'credit' || i.payment_type === 'آجل').length, color: '#d97736' },
-    { label: 'تحويل', value: invoices.filter(i => i.payment_type === 'transfer' || i.payment_type === 'bank_transfer' || i.payment_type === 'تحويل').reduce((s, i) => s + Number(i.total_amount || 0), 0), count: invoices.filter(i => i.payment_type === 'transfer' || i.payment_type === 'bank_transfer' || i.payment_type === 'تحويل').length, color: '#7c8594' },
-  ];
-  const paymentTotal = paymentMix.reduce((sum, item) => sum + item.value, 0) || 1;
-  const donut = paymentMix.reduce((acc, item) => { const start = acc.offset; const sweep = item.value / paymentTotal * 360; return { offset: start + sweep, paths: [...acc.paths, { ...item, start, sweep }] }; }, { offset: -90, paths: [] as Array<{ label: string; value: number; color: string; start: number; sweep: number }> });
-  const polar = (angle: number, radius: number) => [100 + radius * Math.cos(angle * Math.PI / 180), 100 + radius * Math.sin(angle * Math.PI / 180)];
-  const arc = (start: number, sweep: number) => { const safeSweep = Math.min(sweep, 359.99); const [sx, sy] = polar(start, 66); const [ex, ey] = polar(start + safeSweep, 66); return `M ${sx} ${sy} A 66 66 0 ${safeSweep > 180 ? 1 : 0} 1 ${ex} ${ey}`; };
+  const todayInvoices = now ? invoices.filter(invoice => invoice.status !== 'returned' && baghdadDateKey(invoice.created_at) === periodSelection.date).slice(0, 5) : [];
+  const isCash = (invoice: Invoice) => invoice.payment_type === 'cash' || invoice.payment_type === 'نقدي';
+  const cashTotal = invoices.filter(isCash).reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
+  const salesChange = stats.previousSales ? (sales - stats.previousSales) / stats.previousSales * 100 : null;
+  const comparisonNote = salesChange === null ? '' : ` · ${salesChange >= 0 ? '▲' : '▼'} ${Math.abs(salesChange).toFixed(0)}% عن ${previousLabel[periodSelection.mode]}`;
 
   const printDashboardInvoice = async (invoice: Invoice) => {
     const invoiceForPrint: InvoiceData = { invoiceNumber: invoice.invoice_number || invoice.id?.slice(0, 8) || '—', createdAt: invoice.created_at, customerName: invoice.customer_name || 'عميل نقدي', customerPhone: undefined, customerType: 'in_store', paymentType: invoice.payment_type === 'credit' || invoice.payment_type === 'آجل' ? 'credit' : 'cash', lines: [], subtotal: Number(invoice.total_amount || 0), discount: 0, discountMode: 'amount', shipping: 0, total: Number(invoice.total_amount || 0), currency: 'IQD' };
@@ -286,35 +300,77 @@ export default function DashboardPage() {
     return 'period=all';
   })();
   const periodScope = `خلال ${selectedPeriodLabel}`;
+  const canFinance = can('manage_finance');
   const kpiCards = [
-    { title: `إجمالي المبيعات ${periodScope}`, value: sales, href: `/dashboard/sales?${periodQuery}`, icon: TrendingUp, tone: 'emerald' as const, spark: points.map(point => point.amount), note: `${invoices.length.toLocaleString('en-US')} فاتورة مكتملة` },
-    { title: `صافي الربح ${periodScope}`, value: profit, href: `/dashboard/reports?${periodQuery}`, icon: profit >= 0 ? Activity : TrendingDown, tone: profit >= 0 ? 'emerald' as const : 'rose' as const, spark: points.map(point => point.profit), note: `هامش ${profitMargin.toFixed(1)}% · تكلفة: ${money(stats.cogs)} · مصاريف: ${money(stats.expenses)}` },
-    { title: 'الديون المستحقة', value: stats.receivables, href: '/dashboard/debts', icon: Wallet, tone: 'copper' as const, note: 'تابع التحصيل قبل أن يتراكم' },
-    { title: `المصاريف والمشتريات ${periodScope}`, value: stats.expenses + stats.purchases, href: `/dashboard/finance/expenses?${periodQuery}`, icon: Receipt, tone: 'neutral' as const, note: `تشغيل: ${money(stats.expenses)} · مخزون: ${money(stats.purchases)}` },
-  ].filter(card => card.href.startsWith('/dashboard/sales') || can('view_dashboard_profits') || can('manage_finance'));
-  const creditInvoices = invoices.filter(invoice => invoice.payment_type === 'credit' || invoice.payment_type === 'آجل');
-  const unpaidCreditCount = creditInvoices.filter(invoice => Number(invoice.remaining_debt || 0) > 0 && !['paid', 'cancelled'].includes(invoice.payment_status || '')).length;
-  const averageInvoice = invoices.length ? sales / invoices.length : 0;
-  const topProduct = (() => {
-    const quantities = new Map<string, number>();
-    for (const item of invoiceItems) { const name = item.products?.name; if (name) quantities.set(name, (quantities.get(name) || 0) + Number(item.quantity || 0)); }
-    return [...quantities].sort((a, b) => b[1] - a[1])[0]?.[0] || 'لا توجد بيانات كافية';
+    { title: `المبيعات ${periodScope}`, value: sales, href: `/dashboard/sales?${periodQuery}`, icon: TrendingUp, tone: 'emerald' as const, spark: points.map(point => point.amount), note: `نقدي ${money(cashTotal)} · آجل ${money(sales - cashTotal)}${comparisonNote}`, show: true },
+    { title: `صافي الربح ${periodScope}`, value: profit, href: `/dashboard/reports?${periodQuery}`, icon: profit >= 0 ? Activity : TrendingDown, tone: profit >= 0 ? 'emerald' as const : 'rose' as const, spark: points.map(point => point.profit), note: `هامش ${profitMargin.toFixed(1)}% · تكلفة ${money(stats.cogs)} · مصاريف ${money(stats.expenses)}`, show: can('view_dashboard_profits') || canFinance },
+    // shortcut: expected drawer cash from the closing formula (sales/expenses don't move treasuries.balance yet, C-6); switch to the treasury balance once they do.
+    { title: 'النقد المتوقع في الصندوق', value: stats.drawerCash, href: '/dashboard/closing', icon: Banknote, tone: 'neutral' as const, note: 'اليوم · حسب آخر تقفيل وحركة النقد', show: canFinance },
+    { title: 'الديون المستحقة', value: stats.receivables, href: '/dashboard/debts', icon: Wallet, tone: 'copper' as const, note: stats.debtorCount ? `${stats.debtorCount} عميل مدين` : 'لا توجد ديون', show: canFinance },
+  ].filter(card => card.show);
+  const topProducts = (() => {
+    const totals = new Map<string, { name: string; quantity: number; sales: number }>();
+    for (const item of invoiceItems) {
+      const name = item.products?.name; if (!name) continue;
+      const row = totals.get(name) || { name, quantity: 0, sales: 0 };
+      row.quantity += Number(item.quantity || 0); row.sales += Number(item.quantity || 0) * Number(item.price || 0);
+      totals.set(name, row);
+    }
+    return [...totals.values()].sort((a, b) => b.sales - a.sales).slice(0, 5);
   })();
   const quickActions = [
-    { name: 'فاتورة بيع جديدة', href: '/dashboard/invoicing', icon: FileText, tone: 'emerald' as const },
-    { name: 'تحصيل دفعة', href: '/dashboard/accounts?action=new-receipt', icon: Wallet, tone: 'emerald' as const },
-    { name: 'إضافة منتج', href: '/dashboard/inventory', icon: PackagePlus, tone: 'orange' as const },
-    { name: 'تسجيل مصروف', href: '/dashboard/finance/expenses?action=new-expense', icon: ArrowDownLeft, tone: 'rose' as const },
+    { name: 'فاتورة', href: '/dashboard/invoicing', icon: FileText, primary: true },
+    { name: 'تحصيل', href: '/dashboard/accounts?action=new-receipt', icon: Wallet },
+    { name: 'مصروف', href: '/dashboard/finance/expenses?action=new-expense', icon: ArrowDownLeft },
   ];
 
+  const quickActionLinks = quickActions.map(({ name, href, icon: Icon, primary }) => <Link key={href} href={href} className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold transition-colors ${primary ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25' : 'border-[#3F3F46] bg-[#18181B] text-slate-200 hover:border-orange-400 hover:text-orange-200'}`}><Icon className="h-4 w-4" />{primary ? `+ ${name}` : name}</Link>);
   return <div className="dashboard-content space-y-6 bg-[#09090b] text-[#F1F5F9]">
     {loadError && <div role="alert" className="dashboard-error flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/15 p-3 text-sm text-rose-200"><span>{loadError}</span><button type="button" onClick={() => void fetchDashboard()} className="rounded-lg border border-rose-300/50 px-3 py-1.5 font-bold text-rose-100 transition-colors hover:bg-rose-500/20" disabled={isRefreshing}>{isRefreshing ? 'جارٍ التحديث...' : 'إعادة المحاولة'}</button></div>}
-    <section className="dashboard-heading flex flex-wrap items-end justify-between gap-4"><div><p className="mb-1 flex items-center gap-2 text-sm text-slate-400"><CalendarDays className="h-4 w-4 text-sky-300" /> {now ? now.toLocaleDateString('ar-IQ', { numberingSystem: 'latn', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : 'ملخص اليوم'}</p><h1 className="text-2xl font-semibold">ملخص النشاط التجاري</h1></div><div className="flex flex-wrap items-center gap-3"><span className="dashboard-last-updated text-xs text-slate-400" aria-live="polite">{lastUpdated ? `آخر تحديث ${lastUpdated.toLocaleTimeString('ar-IQ', { hour: '2-digit', minute: '2-digit' })}` : 'لم يتم التحديث بعد'}</span><button type="button" onClick={() => void fetchDashboard()} className="dashboard-refresh-button inline-flex items-center gap-2 rounded-lg border border-[#3F3F46] bg-[#18181B] px-3 py-2 text-xs font-bold text-slate-100 transition-colors hover:border-orange-400 hover:text-orange-200 disabled:cursor-wait disabled:opacity-60" disabled={isRefreshing} aria-label="تحديث بيانات لوحة التحكم"> <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />{isRefreshing ? 'جارٍ التحديث...' : 'تحديث البيانات'}</button><PeriodNavigator value={periodSelection} onChange={updatePeriodSelection} /></div></section>
-    <section className="quick-actions-bar rounded-2xl border border-white/[0.07] bg-[#141417] p-4 shadow-sm" aria-label="الإجراءات اليومية السريعة" dir="rtl"><span className="quick-actions-label text-slate-100 font-semibold">إنجاز سريع</span><div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">{quickActions.map(({ name, href, icon: Icon, tone }, index) => <Link key={href} href={href} className={`card-3d quick-action-inline group flex cursor-pointer items-center gap-3 rounded-xl border px-4 py-2.5 text-sm font-medium text-right transition-all duration-300 hover:-translate-y-1 hover:border-[#3F3F46] hover:shadow-md active:translate-y-0 active:scale-[0.985] qa-${tone}`} style={{ animationDelay: `${index * 70}ms` }}><Icon3D icon={Icon} tone={tone} size="sm" /><span className="flex-1 text-slate-100 font-semibold">{name}</span><ArrowUpLeft className="h-3.5 w-3.5 text-slate-400 transition-all duration-200 group-hover:-translate-x-1 group-hover:text-slate-300" /></Link>)}</div></section>
-    {!loading && can('manage_finance') && (unpaidCreditCount > 0 || stats.receivables > 0) && <section className="dashboard-attention" aria-label="يحتاج انتباهك"><div className="dashboard-attention-heading"><div><p className="dashboard-attention-kicker">يحتاج انتباهك</p><h2>أمور سريعة للمتابعة</h2></div><span>حتى تبقى حساباتك مرتبة</span></div><div className="dashboard-attention-grid">{unpaidCreditCount > 0 && <Link href={`/dashboard/debts?${periodQuery}`} className="dashboard-attention-item debt"><span className="dashboard-attention-value">{unpaidCreditCount}</span><span><strong>فواتير آجلة</strong><small>راجع التحصيل المستحق</small></span><ArrowUpLeft /></Link>}{stats.receivables > 0 && <Link href={`/dashboard/debts?${periodQuery}`} className="dashboard-attention-item receivable"><span className="dashboard-attention-value">{money(stats.receivables)}</span><span><strong>مبالغ مستحقة</strong><small>افتح صفحة الديون للتحصيل</small></span><ArrowUpLeft /></Link>}</div></section>}
-    {loading ? <CardSkeleton /> : <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="مؤشرات الأداء">{kpiCards.map(({ title, value, href, icon: Icon, tone, note, spark }, index) => <Link key={title} href={href} className="group block cursor-pointer rounded-2xl" aria-label={`${title}: ${money(value)}`} style={{ animationDelay: `${index * 70}ms` }}><Card className={`card-3d kpi-card tone-${tone} h-full border border-white/[0.07] bg-[#141417] shadow-lg rounded-2xl transition-all duration-300 group-hover:-translate-y-1 group-hover:border-[#3F3F46] group-hover:shadow-md group-active:scale-[0.985]`}><CardContent className="kpi-row flex items-center gap-3 p-4"><div className="min-w-0 flex-1"><p className="truncate text-[13px] text-slate-400">{title}</p><p className={`mt-1 truncate text-xl font-semibold tabular-nums text-slate-100 ${value < 0 ? 'text-rose-500' : ''}`}><AnimatedNumber value={value} /></p><p className="mt-0.5 truncate text-[11px] text-slate-400">{note}</p></div><div className="flex shrink-0 items-start gap-2">{spark && spark.length > 1 && <div className="kpi-spark w-24"><Sparkline values={spark} positive={tone === 'emerald'} /></div>}<span className={`kpi-icon ${tone === 'copper' ? 'is-copper' : tone === 'emerald' ? 'is-emerald' : ''}`}><Icon className="h-[18px] w-[18px]" strokeWidth={1.5} /></span></div></CardContent></Card></Link>)}</section>}
+    <section className="dashboard-heading flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center gap-2">
+        <h1 className="text-xl font-semibold">ملخص النشاط</h1>
+        <button type="button" onClick={() => void fetchDashboard()} className="dashboard-refresh-button inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#3F3F46] bg-[#18181B] text-slate-300 transition-colors hover:border-orange-400 hover:text-orange-200 disabled:cursor-wait disabled:opacity-60" disabled={isRefreshing} aria-label="تحديث بيانات لوحة التحكم" title={lastUpdated ? `آخر تحديث ${lastUpdated.toLocaleTimeString('ar-IQ', { hour: '2-digit', minute: '2-digit' })}` : 'تحديث'}><RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} /></button>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <PeriodNavigator value={periodSelection} onChange={updatePeriodSelection} />
+        <div className="hidden items-center gap-2 sm:flex">{quickActionLinks}</div>
+      </div>
+    </section>
+    {loading ? <CardSkeleton /> : <section className="grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label="مؤشرات الأداء">{kpiCards.map(({ title, value, href, icon: Icon, tone, note, spark }, index) => <Link key={title} href={href} className="group block min-w-0 cursor-pointer rounded-2xl" aria-label={`${title}: ${money(value)}`} style={{ animationDelay: `${index * 70}ms` }}>
+      <Card className={`card-3d kpi-card tone-${tone} h-full border border-white/[0.07] bg-[#141417] shadow-lg rounded-2xl transition-all duration-300 group-hover:-translate-y-1 group-hover:border-[#3F3F46] group-hover:shadow-md group-active:scale-[0.985]`}>
+        <CardContent className="kpi-row flex items-start gap-3 p-3 sm:p-4">
+          <div className="min-w-0 flex-1">
+            <p className="text-[12px] leading-snug text-slate-400 sm:text-[13px]">{title}</p>
+            <p className={`mt-1 break-words text-lg font-semibold leading-tight tabular-nums text-slate-100 sm:text-xl ${value < 0 ? 'text-rose-500' : ''}`}><AnimatedNumber value={value} /></p>
+            <p className="mt-1 text-[11px] leading-snug text-slate-400">{note}</p>
+          </div>
+          <div className="hidden shrink-0 items-start gap-2 sm:flex">{spark && spark.length > 1 && <div className="kpi-spark w-20"><Sparkline values={spark} positive={tone === 'emerald'} /></div>}<span className={`kpi-icon ${tone === 'copper' ? 'is-copper' : tone === 'emerald' ? 'is-emerald' : ''}`}><Icon className="h-[18px] w-[18px]" strokeWidth={1.5} /></span></div>
+        </CardContent>
+      </Card>
+    </Link>)}</section>}
+    {!loading && (lowStock.length > 0 || (canFinance && debtors.length > 0)) && <section className="dashboard-attention" aria-label="يحتاج انتباهك">
+      <p className="dashboard-attention-kicker">⚠ يحتاج انتباهك</p>
+      <div className="dashboard-attention-grid">
+        {lowStock.slice(0, 3).map(product => <Link key={product.id} href="/dashboard/inventory" className="dashboard-attention-item"><span className="dashboard-attention-value">{IQD.format(Number(product.quantity || 0))}</span><span><strong>{product.name}</strong><small>مخزون منخفض</small></span><ArrowUpLeft /></Link>)}
+        {lowStock.length > 3 && <Link href="/dashboard/inventory" className="dashboard-attention-item"><span className="dashboard-attention-value">+{lowStock.length - 3}</span><span><strong>منتجات أخرى منخفضة</strong><small>افتح المخزون</small></span><ArrowUpLeft /></Link>}
+        {canFinance && debtors.map(debtor => <Link key={debtor.id} href={debtor.customerId ? `/dashboard/customers/${debtor.customerId}` : '/dashboard/debts'} className="dashboard-attention-item receivable"><span className="dashboard-attention-value">{money(debtor.balance)}</span><span><strong>{debtor.name}</strong><small>تحصيل</small></span><ArrowUpLeft /></Link>)}
+      </div>
+    </section>}
+    <div className="grid grid-cols-3 gap-2 sm:hidden">{quickActionLinks}</div>
     <section className="grid grid-cols-1 gap-5 lg:grid-cols-3">      <Card className="sales-chart-card lg:col-span-2 overflow-hidden rounded-2xl border border-white/[0.07] bg-[#141417] shadow-lg"><CardContent className="p-4 sm:p-5"><div className="mb-4 flex flex-wrap items-start justify-between gap-3"><div><p className="text-sm text-slate-400">اتجاه {chartMetric === 'profit' ? 'صافي الربح' : 'المبيعات'}</p><div className="mt-1 flex items-baseline gap-2"><h2 className="text-2xl font-semibold">{money(chartMetric === 'profit' ? profit : sales)}</h2><span className="text-xs text-slate-400">{selectedPeriodLabel}</span></div></div><div className="flex flex-wrap items-center gap-2"><div className="chart-metric-switch" role="group" aria-label="مؤشر المخطط"><button type="button" className={chartMetric === 'sales' ? 'is-selected' : ''} onClick={() => setChartMetric('sales')}>المبيعات</button><button type="button" className={chartMetric === 'profit' ? 'is-selected' : ''} onClick={() => setChartMetric('profit')}>صافي الربح</button></div><div className="chart-mode-switch" role="group" aria-label="نوع مخطط المبيعات"><button type="button" className={chartMode === 'bars' ? 'is-selected' : ''} onClick={() => setChartMode('bars')}>أعمدة</button><button type="button" className={chartMode === 'area' ? 'is-selected' : ''} onClick={() => setChartMode('area')}>منحنى</button></div></div></div><figure className="sales-chart-figure" aria-label={`${chartMetric === 'profit' ? 'صافي الربح' : 'المبيعات'} خلال ${selectedPeriodLabel}`}><div className="sales-chart-plot w-full overflow-hidden" dir="ltr"><svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} role="img" aria-label={`مخطط ${chartMetric === 'profit' ? 'صافي الربح' : 'المبيعات'} اليومي`} preserveAspectRatio="none"><defs><linearGradient id="sales-area" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#10B981" stopOpacity=".25" /><stop offset="100%" stopColor="#10B981" stopOpacity="0" /></linearGradient><linearGradient id="sales-bars" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#34D399" stopOpacity=".95" /><stop offset="100%" stopColor="#10B981" stopOpacity=".35" /></linearGradient></defs>{yTicks.map((tick, index) => { const y = padding.top + plotHeight - index / 4 * plotHeight; return <g key={`${tick}-${index}`}><line x1={padding.left} x2={padding.left + plotWidth} y1={y} y2={y} className="chart-gridline" /><text x={padding.left - 10} y={y + 4} textAnchor="end" className="chart-axis-label">{compactAxisMoney(tick)}</text></g>; })}{Array.from({ length: 13 }, (_, i) => { const x = padding.left + i / 12 * plotWidth; return <line key={`vgrid-${i}`} x1={x} x2={x} y1={padding.top} y2={padding.top + plotHeight} className="chart-gridline" />; })}{chartMode === 'area' && <><path d={areaPath} fill="url(#sales-area)" /><path d={linePath} fill="none" className="chart-sales-line" /></>}{chartMode === 'bars' && coordinates.map((point, index) => barVisible ? <rect key={`bar-${point.key}`} x={point.x - barWidth / 2} y={point.y} width={barWidth} height={padding.top + plotHeight - point.y} rx="5" className={`chart-sales-bar ${activePoint === index ? 'is-active' : ''}`} onMouseEnter={() => setActivePoint(index)} onMouseLeave={() => setActivePoint(null)} /> : <circle key={`bar-dot-${point.key}`} cx={point.x} cy={point.y} r="3" className="chart-sales-bar-dot" onMouseEnter={() => setActivePoint(index)} onMouseLeave={() => setActivePoint(null)} />)}{coordinates.map((point, index) => <g key={point.key} onMouseEnter={() => setActivePoint(index)} onMouseLeave={() => setActivePoint(null)} onFocus={() => setActivePoint(index)} onBlur={() => setActivePoint(null)} onClick={() => setActivePoint(activePoint === index ? null : index)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setActivePoint(activePoint === index ? null : index); } }} tabIndex={0} role="button" aria-pressed={activePoint === index} aria-label={`${point.fullDate}: ${money(point.amount)}, ${point.invoices} فواتير`} className="chart-point-hit"><rect x={point.x - Math.max(barWidth, 16) / 2} y={padding.top} width={Math.max(barWidth, 16)} height={plotHeight} fill="transparent" />{activePoint === index && <><line x1={point.x} x2={point.x} y1={padding.top} y2={padding.top + plotHeight} className="chart-crosshair" />{chartMode === 'area' && <circle cx={point.x} cy={point.y} r="5" className="chart-active-dot" />}<g className="chart-tooltip"><rect x={tooltipPosition(point).x} y={tooltipPosition(point).y} width="202" height="70" rx="10" /><text x={tooltipPosition(point).x + 101} y={tooltipPosition(point).y + 22} textAnchor="middle">{point.fullDate}</text><text x={tooltipPosition(point).x + 101} y={tooltipPosition(point).y + 41} textAnchor="middle">{money(point.amount)}</text><text x={tooltipPosition(point).x + 101} y={tooltipPosition(point).y + 59} textAnchor="middle" className="chart-tooltip-date">{point.invoices} فواتير</text></g></>}</g>)}{coordinates.map((point, index) => point.label ? <text key={`label-${point.key}`} x={point.x} y={chartHeight - 16} textAnchor={index === 0 ? 'start' : index === coordinates.length - 1 ? 'end' : 'middle'} className="chart-axis-label chart-date-label">{point.label}</text> : null)}</svg></div><figcaption className="chart-summary"><span>متوسط {chartMetric === 'profit' ? 'الربح' : 'المبيعات'} <strong>{money(chartAverage)}</strong></span><span className="chart-summary-divider" aria-hidden="true">|</span><span>أعلى يوم <strong>{peak?.fullDate ? `${peak.fullDate} — ${money(peak.amount)}` : '—'}</strong></span></figcaption></figure></CardContent></Card>
-      <Card className="donut-card performance-summary-card rounded-2xl border border-white/[0.07] bg-[#141417] shadow-lg"><CardContent className="p-4 sm:p-5"><div className="flex items-start justify-between gap-3"><div><p className="text-sm text-slate-400">ملخص الأداء وطرق الدفع</p><h2 className="mt-1 text-xl font-semibold">{money(paymentTotal === 1 && !sales ? 0 : paymentTotal)}</h2></div><span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2 py-1 text-[11px] font-bold text-emerald-300">{invoices.length.toLocaleString('en-US')} فاتورة</span></div><div className="payment-split mt-4 grid grid-cols-1 items-center gap-4 sm:grid-cols-2"><div className="payment-legend space-y-2 text-sm">{paymentMix.filter(item => item.value > 0 || item.label !== 'تحويل').map(item => <button type="button" key={item.label} onMouseEnter={() => setHoveredSegment(item.label)} onMouseLeave={() => setHoveredSegment(null)} onClick={() => { soundEngine.playTap(); setHoveredSegment(item.label); }} title={`${money(item.value)} · ${item.count.toLocaleString('en-US')} فواتير`} className={`payment-legend-row flex w-full cursor-pointer items-center gap-2 rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-2 text-right transition-colors hover:border-white/[0.14] ${hoveredSegment && hoveredSegment !== item.label ? 'opacity-40' : ''}`}>{(() => { const MethodIcon = item.label === 'نقدي' ? Banknote : item.label === 'تحويل' ? ArrowLeftRight : Clock; return <MethodIcon className="h-4 w-4 shrink-0 text-slate-400" strokeWidth={1.6} />; })()}<span className="flex-1 truncate text-slate-200">{item.label}</span><span className="legend-dot" style={{ background: item.color }} /><strong className="tabular-nums">{Math.round(item.value / paymentTotal * 100)}%</strong></button>)}</div><div className="donut-wrap"><div className="relative"><svg viewBox="0 0 200 200" className="mx-auto h-48 w-48" aria-label="توزيع المبيعات حسب طريقة الدفع"><circle cx="100" cy="100" r="66" className="donut-track" strokeWidth="24" fill="none" stroke="rgba(255,255,255,0.05)" />{paymentTotal > 1 && donut.paths.map(item => { const isHovered = hoveredSegment === item.label; const muted = hoveredSegment && !isHovered; return <path key={item.label} d={arc(item.start, item.sweep)} stroke={item.color} strokeWidth={isHovered ? 28 : 24} opacity={muted ? 0.4 : 1} fill="none" strokeLinecap="butt" className="donut-segment transition-all" onMouseEnter={() => setHoveredSegment(item.label)} onMouseLeave={() => setHoveredSegment(null)} onClick={() => { soundEngine.playTap(); setHoveredSegment(item.label); }} />; })}{paymentTotal > 1 && paymentMix.some(item => item.value > 0) && paymentMix.filter(item => item.value > 0).length === 1 && <circle cx="100" cy="100" r="66" stroke={paymentMix.find(item => item.value > 0)?.color} strokeWidth="24" fill="none" />}{(() => { const selected = paymentMix.find(item => item.label === hoveredSegment); return selected ? <><text x="100" y="82" textAnchor="middle" className="donut-center-label">{selected.label}</text><text x="100" y="101" textAnchor="middle" className="donut-center-value" style={{ fontSize: 16 }}>{money(selected.value)}</text><text x="100" y="119" textAnchor="middle" className="donut-center-label">{Math.round(selected.value / paymentTotal * 100)}% · {invoices.filter(invoice => (selected.label === 'نقدي' ? invoice.payment_type === 'cash' || invoice.payment_type === 'نقدي' : invoice.payment_type === 'credit' || invoice.payment_type === 'آجل')).length} فواتير</text></> : <><text x="100" y="97" textAnchor="middle" className="donut-center-value text-slate-100">{invoices.length}</text><text x="100" y="116" textAnchor="middle" className="donut-center-label">فاتورة</text></>; })()}</svg>{hoveredSegment && <div className="pointer-events-none absolute left-1/2 top-0 z-10 w-max -translate-x-1/2 -translate-y-1 rounded-xl border border-white/[0.07] bg-[#141417]/95 px-3 py-2 text-xs text-slate-300 shadow-lg">{(() => { const selected = paymentMix.find(item => item.label === hoveredSegment)!; const count = invoices.filter(invoice => hoveredSegment === 'نقدي' ? invoice.payment_type === 'cash' || invoice.payment_type === 'نقدي' : invoice.payment_type === 'credit' || invoice.payment_type === 'آجل').length; return <><strong className="block text-slate-100">{selected.label}</strong><span>{money(selected.value)} · {Math.round(selected.value / paymentTotal * 100)}% · {count} فواتير</span></>; })()}</div>}</div></div></div><div className="performance-mini-grid mt-4 grid grid-cols-3 gap-2 border-t border-white/[0.07] pt-4"><div><span>متوسط الفاتورة</span><strong>{money(averageInvoice)}</strong></div><div><span>هامش الربح</span><strong className={profitMargin >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{profitMargin.toFixed(1)}%</strong></div><div><span>الأكثر مبيعاً</span><strong>{topProduct}</strong></div></div></CardContent></Card></section>
+      <Card className="top-products-card rounded-2xl border border-white/[0.07] bg-[#141417] shadow-lg"><CardContent className="p-4 sm:p-5">
+        <div className="mb-4 flex items-center justify-between gap-2"><h2 className="text-lg font-semibold">الأكثر مبيعاً</h2><span className="text-xs text-slate-400">{selectedPeriodLabel}</span></div>
+        {topProducts.length ? <ol className="space-y-3">{topProducts.map((product, index) => <li key={product.name} className="flex items-center gap-3">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-xs font-semibold text-slate-300">{index + 1}</span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-baseline justify-between gap-2"><span className="truncate text-sm text-slate-100" title={product.name}>{product.name}</span><strong className="shrink-0 text-sm tabular-nums">{money(product.sales)}</strong></div>
+            <div className="mt-1.5 h-1.5 rounded-full bg-white/[0.05]"><div className="h-full rounded-full bg-emerald-500/70" style={{ width: `${product.sales / Math.max(topProducts[0].sales, 1) * 100}%` }} /></div>
+            <span className="mt-1 block text-[11px] text-slate-400">{IQD.format(product.quantity)} قطعة</span>
+          </div>
+        </li>)}</ol> : <p className="py-8 text-center text-sm text-slate-400">لا توجد مبيعات في هذه الفترة</p>}
+      </CardContent></Card>
+    </section>
     <Card className="activity-card rounded-2xl border border-white/[0.07] bg-[#141417] shadow-lg"><CardContent className="p-4 sm:p-5"><div className="activity-header mb-5 flex flex-wrap items-center justify-between gap-3"><div><p className="activity-kicker">آخر عمليات البيع</p><h2 className="mt-1 text-lg font-semibold">حركة اليوم</h2></div><div className="flex items-center gap-2"><span className="activity-count">{todayInvoices.length} عمليات</span><Button variant="ghost" size="sm" onClick={() => router.push('/dashboard/sales')}>عرض الكل <ArrowUpLeft className="mr-1 h-4 w-4" /></Button></div></div>{todayInvoices.length ? <div className="activity-table"><div className="activity-columns" aria-hidden="true"><span>الفاتورة</span><span>العميل</span><span>الوقت</span><span>طريقة الدفع</span><span>المبلغ</span><span /></div>{todayInvoices.map(invoice => <div key={invoice.id || invoice.created_at} className="activity-row"><span className="activity-invoice"><span className="activity-invoice-icon"><Receipt className="h-4 w-4" /></span>{invoice.invoice_number || 'فاتورة بيع'}</span><span className="activity-customer">{invoice.customer_name || 'عميل نقدي'}</span><span className="activity-time"><span className="block">{formatBaghdadDateTime(invoice.created_at).date}</span><span className="mt-0.5 flex items-center gap-1 text-xs text-slate-400"><Clock className="h-3 w-3" />{formatBaghdadDateTime(invoice.created_at).time}</span></span><span className={`activity-payment ${invoice.payment_type === 'credit' || invoice.payment_type === 'آجل' ? 'is-credit' : ''}`}>{invoice.payment_type === 'credit' || invoice.payment_type === 'آجل' ? 'آجل' : 'نقدي'}</span><strong className="activity-amount">{money(Number(invoice.total_amount || 0))}</strong><button type="button" onClick={() => void printDashboardInvoice(invoice)} aria-label="طباعة الفاتورة"><Printer className="h-4 w-4" /></button></div>)}</div> : <EmptyState title="لا توجد فواتير اليوم بعد" description="أنشئ أول فاتورة اليوم لتظهر حركة البيع هنا." actionLabel="إنشاء أول فاتورة" onAction={() => router.push('/dashboard/invoicing')} />}</CardContent></Card>
   </div>;
 }
