@@ -101,15 +101,15 @@
 .sidebar-footer { border-top: 1px solid var(--border); }
 .sidebar-link { min-height: 2.875rem; font-size: 1rem; border: 1px solid transparent; border-radius: .75rem; color: var(--text-secondary); font-weight: 500; }
 .sidebar-link:hover { color: var(--foreground); background: var(--surface-raised); }
-.sidebar-link.is-active { color: #FCD34D; font-weight: 600; border-color: rgba(245, 158, 11, .35); border-inline-start: 2px solid #F59E0B; background: rgba(245, 158, 11, .15); box-shadow: var(--raised-edge); }
-.sidebar-link.is-active-group { color: #FCD34D; }
+.sidebar-link.is-active { color: var(--accent-ink); font-weight: 600; border-color: var(--accent-line); border-inline-start: 2px solid var(--accent); background: linear-gradient(90deg, rgba(217, 119, 54, .08), rgba(217, 119, 54, .2)); box-shadow: var(--raised-edge); }
+.sidebar-link.is-active-group { color: var(--accent-ink); }
 .sidebar-sub-link { border-radius: .5rem; padding-block: .55rem; color: var(--text-secondary); }
 .sidebar-sub-link:hover { color: var(--foreground); background: var(--surface-raised); }
 .sidebar-sub-link { border: 1px solid transparent; }
-.sidebar-sub-link.is-active { color: #FCD34D; font-weight: 600; border-color: rgba(245, 158, 11, .35); border-inline-start: 2px solid #F59E0B; background: rgba(245, 158, 11, .15); box-shadow: var(--raised-edge); }
+.sidebar-sub-link.is-active { color: var(--accent-ink); font-weight: 600; border-color: var(--accent-line); border-inline-start: 2px solid var(--accent); background: linear-gradient(90deg, rgba(217, 119, 54, .08), rgba(217, 119, 54, .2)); box-shadow: var(--raised-edge); }
 .nav-glyph { width: 20px; height: 20px; color: var(--nav-tone, #B9B3AC); opacity: .9; transition: opacity 160ms var(--ease); }
 .sidebar-link:hover .nav-glyph, .sidebar-link.is-active .nav-glyph { opacity: 1; }
-.sidebar-link.is-active .nav-glyph, .sidebar-link.is-active-group .nav-glyph { color: #FCD34D; }
+.sidebar-link.is-active .nav-glyph, .sidebar-link.is-active-group .nav-glyph { color: var(--accent-ink) !important; }
 .sidebar-nav-list { gap: .375rem; }
 .nav-icon { display: inline-grid; width: 2rem; height: 2rem; place-items: center; border-radius: .6rem; color: inherit; background: transparent; }
 .nav-icon svg { color: inherit; }
