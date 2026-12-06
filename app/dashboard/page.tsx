@@ -316,7 +316,7 @@ export default function DashboardPage() {
       row.quantity += Number(item.quantity || 0); row.sales += Number(item.quantity || 0) * Number(item.price || 0);
       totals.set(name, row);
     }
-    return [...totals.values()].sort((a, b) => b.sales - a.sales).slice(0, 5);
+    return [...totals.values()].sort((a, b) => b.quantity - a.quantity || b.sales - a.sales).slice(0, 5);
   })();
   const quickActions = [
     { name: 'فاتورة', href: '/dashboard/invoicing', icon: FileText, primary: true },
@@ -365,7 +365,7 @@ export default function DashboardPage() {
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-xs font-semibold text-slate-300">{index + 1}</span>
           <div className="min-w-0 flex-1">
             <div className="flex items-baseline justify-between gap-2"><span className="truncate text-sm text-slate-100" title={product.name}>{product.name}</span><strong className="shrink-0 text-sm tabular-nums">{money(product.sales)}</strong></div>
-            <div className="mt-1.5 h-1.5 rounded-full bg-white/[0.05]"><div className="h-full rounded-full bg-emerald-500/70" style={{ width: `${product.sales / Math.max(topProducts[0].sales, 1) * 100}%` }} /></div>
+            <div className="mt-1.5 h-1.5 rounded-full bg-white/[0.05]"><div className="h-full rounded-full bg-emerald-500/70" style={{ width: `${product.quantity / Math.max(topProducts[0].quantity, 1) * 100}%` }} /></div>
             <span className="mt-1 block text-[11px] text-slate-400">{IQD.format(product.quantity)} قطعة</span>
           </div>
         </li>)}</ol> : <p className="py-8 text-center text-sm text-slate-400">لا توجد مبيعات في هذه الفترة</p>}
