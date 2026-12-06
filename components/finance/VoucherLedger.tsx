@@ -17,16 +17,16 @@ import { invalidateCache } from '@/src/lib/fast-cache';
 import { useOrganization } from '@/components/organization-provider';
 
 const PROMO_CATEGORY = 'ترويج وإعلانات';
-const categories = ['إيجار', 'رواتب', 'كهرباء ومولدة', 'نقل وتوصيل', 'صيانة', PROMO_CATEGORY, 'مصاريف نثرية', 'مشتريات', 'أخرى'];
-const paymentMethods = ['نقداً', 'بطاقة', 'تحويل مصرفي', 'آجل'];
+const categories = ['إيجار', 'رواتب', 'كهرباء ومولدة', 'نقل وتوصيل', 'صيانة', PROMO_CATEGORY, 'مصاريف نثرية', 'أخرى'];
+const paymentMethods = ['نقداً', 'بطاقة', 'تحويل مصرفي'];
 const BAGHDAD_TIME_ZONE = 'Asia/Baghdad';
 const amountFormatter = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
-const monthFormatter = new Intl.DateTimeFormat('ar-IQ', { month: 'long', year: 'numeric', timeZone: BAGHDAD_TIME_ZONE });
+const monthFormatter = new Intl.DateTimeFormat('ar-IQ-u-nu-latn', { month: 'long', year: 'numeric', timeZone: BAGHDAD_TIME_ZONE });
 const arabicNumber = (value: string) => value.replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[٬،]/g, '').replace(/٫/g, '.');
 const parseAmount = (value: string) => Number(arabicNumber(value)) || 0;
 
 type VoucherForm = { type: 'expense' | 'receipt'; category: string; amount: string; date: string; paymentMethod: string; description: string };
-type Voucher = { source?: 'legacy'; id: string; type: 'expense' | 'receipt'; amount: number | string; description?: string | null; category?: string | null; payment_method?: string | null; transaction_date?: string | null; created_at: string; account_id?: string | null; treasury_id?: string | null };
+type Voucher = { source?: 'legacy' | 'sale'; id: string; type: 'expense' | 'receipt'; amount: number | string; description?: string | null; category?: string | null; payment_method?: string | null; transaction_date?: string | null; created_at: string; account_id?: string | null; treasury_id?: string | null };
 type PeriodMode = 'today' | 'month' | 'last_month' | 'custom' | 'all';
 type ViewFilter = 'all' | 'expense' | 'receipt' | 'debt';
 
@@ -84,11 +84,19 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
       ]);
       // Older operating expenses live in the legacy `expenses` table; the dashboard already counts them, so list them too.
       const legacy: Voucher[] = (legacyRows.data || []).map(row => ({ source: 'legacy' as const, id: row.id, type: 'expense' as const, amount: row.amount, description: row.title, category: 'مصروف تشغيلي', payment_method: 'نقدي', transaction_date: null, created_at: row.created_at }));
-      setVouchers([...expenseRows, ...receiptRows, ...legacy] as Voucher[]);
+      // Cash box view: drawer cash sales come in, cash refunds go out (same rule as the closing page).
+      let sales: Voucher[] = [];
+      if (!isExpenses) {
+        const { data: invoiceRows } = await supabase.from('invoices').select('id, invoice_number, total_amount, payment_type, payment_method, status, returned_at, created_at').is('deleted_at', null).eq('payment_type', 'cash');
+        const drawer = (invoiceRows || []).filter(row => !row.payment_method || row.payment_method === 'cash');
+        sales = drawer.map((row): Voucher => ({ source: 'sale' as const, id: `sale-${row.id}`, type: 'receipt' as const, amount: row.total_amount, description: row.invoice_number, category: 'مبيعات نقدية', payment_method: 'نقداً', transaction_date: null, created_at: row.created_at }))
+          .concat(drawer.filter(row => row.status === 'returned' && row.returned_at).map((row): Voucher => ({ source: 'sale' as const, id: `refund-${row.id}`, type: 'expense' as const, amount: row.total_amount, description: row.invoice_number, category: 'مرتجع نقدي', payment_method: 'نقداً', transaction_date: null, created_at: row.returned_at as string })));
+      }
+      setVouchers([...expenseRows, ...receiptRows, ...legacy, ...sales] as Voucher[]);
       setTreasuries(treasuryRows.data || []); setTreasuryId(current => current || treasuryRows.data?.[0]?.id || '');
       setParties((customerRows.data || []).map(item => ({ ...item, partyType: 'customer' })).concat((supplierRows.data || []).map(item => ({ ...item, partyType: 'supplier' }))));
-    } catch (loadError) { setError(loadError instanceof Error ? loadError.message : 'تعذر تحميل السندات'); soundEngine.playError(); }
-  }, []);
+    } catch (loadError) { setError(friendlyError(loadError, 'تعذر تحميل السندات')); soundEngine.playError(); }
+  }, [isExpenses]);
 
   useEffect(() => {
     void loadVouchers();
@@ -189,12 +197,12 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
   const deleteVoucher = async (voucher: Voucher) => {
     if (!window.confirm('هل أنت متأكد من حذف هذا السند؟')) return;
     const { error: deleteError } = await supabase.from(voucher.source === 'legacy' ? 'expenses' : 'vouchers').delete().eq('id', voucher.id);
-    if (deleteError) { setError(`تعذر حذف السند: ${deleteError.message}`); soundEngine.playError(); return; }
+    if (deleteError) { setError(friendlyError(deleteError, 'تعذر حذف السند')); soundEngine.playError(); return; }
     setVouchers(current => current.filter(item => item.id !== voucher.id)); invalidateCache('expenses'); invalidateCache('finance'); invalidateCache('dashboard');
   };
 
   return <div dir="rtl" className="space-y-5 text-slate-100">
-    <header className="flex flex-wrap items-end justify-between gap-4"><div><p className="mb-1 text-sm font-bold text-orange-400">المالية والحسابات</p><h1 className="text-3xl font-bold">{isExpenses ? 'المصاريف' : 'حركة الصندوق'}</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">{isExpenses ? 'سجّل وتابع مصاريف المحل والترويج والإعلانات حسب الفترة' : 'متابعة كل المبالغ الداخلة والخارجة من الصندوق بدون فاتورة'}</p></div><div className="flex flex-wrap gap-2">{!isExpenses && <Button type="button" onClick={() => { setError(''); setForm(initialForm('receipt', 'إيداع')); setShowForm(true); }} className="bg-emerald-600 text-white hover:bg-emerald-500"><Plus className="ml-2 h-4 w-4" /> قبض مبلغ (داخل)</Button>}<Button type="button" onClick={() => { setError(''); setForm(initialForm('expense')); setShowForm(true); }} className="bg-orange-500 text-white hover:bg-orange-400"><Plus className="ml-2 h-4 w-4" /> {isExpenses ? 'تسجيل مصروف' : 'صرف مبلغ (خارج)'}</Button></div></header>
+    <header className="flex flex-wrap items-end justify-between gap-4"><div><p className="mb-1 text-sm font-bold text-orange-400">المالية والحسابات</p><h1 className="text-3xl font-bold">{isExpenses ? 'المصاريف' : 'حركة الصندوق'}</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">{isExpenses ? 'سجّل وتابع مصاريف المحل والترويج والإعلانات حسب الفترة' : 'كل النقد الداخل والخارج من الصندوق: المبيعات النقدية، التحصيل، المصاريف والمرتجعات'}</p></div><div className="flex flex-wrap gap-2">{!isExpenses && <Button type="button" onClick={() => { setError(''); setForm(initialForm('receipt', 'إيداع')); setShowForm(true); }} className="bg-emerald-600 text-white hover:bg-emerald-500"><Plus className="ml-2 h-4 w-4" /> قبض مبلغ (داخل)</Button>}<Button type="button" onClick={() => { setError(''); setForm(initialForm('expense')); setShowForm(true); }} className="bg-orange-500 text-white hover:bg-orange-400"><Plus className="ml-2 h-4 w-4" /> {isExpenses ? 'تسجيل مصروف' : 'صرف مبلغ (خارج)'}</Button></div></header>
     {error && !showForm && <p role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/15 p-3 text-sm text-rose-300">{error}</p>}
     <section className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-white/[0.07] bg-[#141417] p-1.5" aria-label="فلترة حسب الفترة">
       {([['today', 'اليوم'], ['month', 'هذا الشهر'], ['last_month', 'الشهر السابق'], ['custom', 'فترة مخصصة'], ['all', 'الكل']] as const).map(([mode, label]) => <button key={mode} type="button" onClick={() => selectPeriod(mode)} className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors ${periodMode === mode ? 'bg-orange-500 text-[#1A1209]' : 'text-slate-300 hover:bg-white/[0.06]'}`}>{label}</button>)}
@@ -221,7 +229,7 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
           <td className="whitespace-nowrap px-4 py-3.5"><span className="block text-slate-200">{voucher.payment_method || 'نقدي'}</span>{treasury && <span className="mt-0.5 block text-xs text-slate-400">{treasury}</span>}</td>
           <td className="whitespace-nowrap px-4 py-3.5"><span className="block tabular-nums text-slate-100">{dateLabel(voucher.transaction_date || voucher.created_at)}</span><span className="mt-0.5 block font-mono text-[11px] text-slate-500">{shortVoucherId(voucher.id)}</span></td>
           <td className={`whitespace-nowrap px-4 py-3.5 text-base font-semibold tabular-nums ${voucher.type === 'receipt' ? 'text-emerald-400' : 'text-rose-400'}`}>{voucher.type === 'receipt' ? '+' : '-'}{numberLabel(Number(voucher.amount || 0))} <span className="text-xs font-normal text-slate-400">{currencySymbol()}</span></td>
-          <td className="px-4 py-3.5"><div className="flex gap-1.5"><Button type="button" variant="ghost" size="icon" aria-label="طباعة السند" title="طباعة" onClick={() => printVoucher(voucher)}><Printer className="h-4 w-4" /></Button><Button type="button" variant="ghost" size="icon" aria-label="حذف السند" title="حذف" onClick={() => void deleteVoucher(voucher)}><Trash2 className="h-4 w-4" /></Button></div></td>
+          <td className="px-4 py-3.5"><div className="flex gap-1.5"><Button type="button" variant="ghost" size="icon" aria-label="طباعة السند" title="طباعة" onClick={() => printVoucher(voucher)}><Printer className="h-4 w-4" /></Button>{voucher.source !== 'sale' && <Button type="button" variant="ghost" size="icon" aria-label="حذف السند" title="حذف" onClick={() => void deleteVoucher(voucher)}><Trash2 className="h-4 w-4" /></Button>}</div></td>
         </tr>; })}</tbody>
         <tfoot><tr className="bg-[#18181B] font-semibold text-slate-100"><td colSpan={isExpenses ? 4 : 5} className="px-4 py-3">إجمالي السجلات الظاهرة</td><td colSpan={2} className="px-4 py-3 tabular-nums">{!isExpenses && <><span className="text-emerald-400">+{numberLabel(receiptTotal)}</span> <span className="text-slate-500">/</span> </>}<span className="text-rose-400">-{numberLabel(expenseTotal)}</span> <span className="text-xs font-normal text-slate-400">{currencySymbol()}</span></td></tr></tfoot>
       </table></div>}

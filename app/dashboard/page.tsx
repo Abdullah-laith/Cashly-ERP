@@ -144,7 +144,7 @@ export default function DashboardPage() {
   }, [searchParams]);
   const period = periodSelection.mode === 'daily' ? 'today' : periodSelection.mode === 'monthly' ? 'month' : periodSelection.mode === 'yearly' ? 'year' : 'all';
   const selectedPeriodLabel = period === 'month' && periodSelection.month !== baghdadDateKey(now || new Date()).slice(0, 7)
-    ? new Intl.DateTimeFormat('ar-IQ', { month: 'long', year: 'numeric' }).format(new Date(`${periodSelection.month}-01T00:00:00+03:00`))
+    ? new Intl.DateTimeFormat('ar-IQ-u-nu-latn', { month: 'long', year: 'numeric' }).format(new Date(`${periodSelection.month}-01T00:00:00+03:00`))
     : periodLabel[period];
   const fetchDashboard = useCallback(async () => {
     const range = periodRange(periodSelection);
@@ -252,8 +252,8 @@ export default function DashboardPage() {
       const pointNetSales = matching.reduce((sum, invoice) => { const subtotal = Number(invoice.subtotal_amount || 0) || Number(invoice.total_amount || 0) - Number(invoice.shipping_amount || 0); const discount = invoice.discount_mode === 'percent' ? subtotal * Number(invoice.discount_amount || 0) / 100 : Number(invoice.discount_amount || 0); return sum + Math.max(0, subtotal - discount); }, 0);
       const labelStep = period === 'today' ? 3 : period === 'year' || period === 'all' ? 1 : Math.max(1, Math.ceil(count / 7));
       const shouldShowLabel = period === 'year' || period === 'all' || index === 0 || index === count - 1 || index % labelStep === 0;
-      const label = period === 'today' ? `${String(index).padStart(2, '0')}:00` : period === 'year' || period === 'all' ? date.toLocaleDateString('ar-IQ', { month: 'short' }) : `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}`;
-      const arabicDate = period === 'today' ? `${periodSelection.date} · ${label}` : date.toLocaleDateString('ar-IQ', { year: 'numeric', month: 'long', day: 'numeric' });
+      const label = period === 'today' ? `${String(index).padStart(2, '0')}:00` : period === 'year' || period === 'all' ? date.toLocaleDateString('ar-IQ-u-nu-latn', { month: 'short' }) : `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}`;
+      const arabicDate = period === 'today' ? `${periodSelection.date} · ${label}` : date.toLocaleDateString('ar-IQ-u-nu-latn', { year: 'numeric', month: 'long', day: 'numeric' });
       return { key: `${date.toISOString()}-${index}`, label: shouldShowLabel ? label : '', amount, profit: pointNetSales - pointCogs, invoices: matching.length, fullDate: arabicDate };
     });
   }, [invoices, invoiceItems, period, periodSelection.date, periodSelection.month, periodSelection.year, now]);
@@ -330,7 +330,7 @@ export default function DashboardPage() {
     <section className="dashboard-heading flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-2">
         <h1 className="text-xl font-semibold">ملخص النشاط</h1>
-        <button type="button" onClick={() => void fetchDashboard()} className="dashboard-refresh-button inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#3F3F46] bg-[#18181B] text-slate-300 transition-colors hover:border-orange-400 hover:text-orange-200 disabled:cursor-wait disabled:opacity-60" disabled={isRefreshing} aria-label="تحديث بيانات لوحة التحكم" title={lastUpdated ? `آخر تحديث ${lastUpdated.toLocaleTimeString('ar-IQ', { hour: '2-digit', minute: '2-digit' })}` : 'تحديث'}><RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} /></button>
+        <button type="button" onClick={() => void fetchDashboard()} className="dashboard-refresh-button inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#3F3F46] bg-[#18181B] text-slate-300 transition-colors hover:border-orange-400 hover:text-orange-200 disabled:cursor-wait disabled:opacity-60" disabled={isRefreshing} aria-label="تحديث بيانات لوحة التحكم" title={lastUpdated ? `آخر تحديث ${lastUpdated.toLocaleTimeString('ar-IQ-u-nu-latn', { hour: '2-digit', minute: '2-digit' })}` : 'تحديث'}><RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} /></button>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <PeriodNavigator value={periodSelection} onChange={updatePeriodSelection} />

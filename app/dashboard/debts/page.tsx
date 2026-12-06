@@ -1,6 +1,7 @@
 'use client';
 
 import { friendlyError } from '@/lib/friendly-error';
+import { logAuditEvent } from '@/lib/audit';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDownUp, CheckCircle2, FileText, MessageCircle, Pencil, Plus, Printer, Search, Trash2, Wallet, X } from 'lucide-react';
@@ -70,7 +71,7 @@ export default function DebtsPage() {
     if (organizationId) { supplierQuery = supplierQuery.eq('organization_id', organizationId); receiptsQuery = receiptsQuery.eq('organization_id', organizationId); }
     const [receivablesResult, supplierResult, receiptsResult] = await Promise.all([receivablesPromise, supplierQuery, receiptsQuery]);
     const queryError = supplierResult.error || receiptsResult.error;
-    if (queryError) { setError(`تعذر تحميل مركز التحصيل: ${queryError.message}`); setLoading(false); return; }
+    if (queryError) { setError(friendlyError(queryError, 'تعذر تحميل مركز التحصيل')); setLoading(false); return; }
     setCustomers(receivablesResult.customers.map(customer => ({ ...customer, lastActivity: customer.lastInvoiceDate })));
     setSuppliers(((supplierResult.data || []) as Array<{ id: string; name: string; phone: string | null; balance: number | string | null; created_at: string }>).map(supplier => ({ ...supplier, balance: Number(supplier.balance || 0) })));
     setReceipts((receiptsResult.data || []) as Receipt[]);
@@ -94,7 +95,7 @@ export default function DebtsPage() {
   const printDebts = () => { const printWindow = window.open('', '_blank', 'width=1000,height=800'); if (!printWindow) { toast.error('اسمح بالنوافذ المنبثقة لطباعة القائمة'); return; } const rows = filteredCustomers.map(customer => `<tr><td>${escapeHtml(customer.name)}</td><td>${escapeHtml(customer.phone || '—')}</td><td>${customer.invoiceCount}</td><td>${dateLabel(customer.lastActivity)}</td><td>${money(customer.balance)}</td></tr>`).join(''); printWindow.document.write(`<html dir="rtl"><head><title>قائمة الديون</title><style>body{font-family:Arial;padding:24px;color:#0f172a}h1{color:#0f766e}table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd5e1;padding:10px;text-align:right}th{background:#e2e8f0}@media print{button{display:none}}</style></head><body><h1>قائمة الديون الآجلة</h1><p>عدد الزبائن: ${filteredCustomers.length} — الإجمالي: ${money(filteredCustomerTotal)}</p><table><thead><tr><th>الزبون</th><th>الهاتف</th><th>الفواتير</th><th>آخر حركة</th><th>المتبقي</th></tr></thead><tbody>${rows}</tbody></table><button onclick="window.print()">طباعة</button></body></html>`); printWindow.document.close(); };
 
   const openPayment = (customer: CustomerDebt) => {
-    setPaymentCustomer(customer); setPaymentAmount(String(customer.balance)); setPaymentMethod('نقداً'); setPaymentNote(''); setPaymentErrorMessage(''); setLastSettlement(null);
+    setPaymentCustomer(customer); setPaymentAmount(''); setPaymentMethod('نقداً'); setPaymentNote(''); setPaymentErrorMessage(''); setLastSettlement(null);
   };
 
   const savePayment = async () => {
@@ -117,6 +118,7 @@ export default function DebtsPage() {
       if (!result?.voucher_id || updatedRows <= 0 || !Number.isFinite(remainingBefore) || !Number.isFinite(remainingAfter) || remainingAfter > remainingBefore + 0.01 || Math.abs((remainingBefore - remainingAfter) - amount) > 0.01) {
         throw new Error('لم تؤكد قاعدة البيانات تحديث أي فاتورة أو نقص الرصيد فعلياً. لم يتم عرض نجاح العملية.');
       }
+      void logAuditEvent({ action: 'debt_payment', entityType: 'customer', entityId: result.customer_id || null, details: { customer: paymentCustomer.name, amount, payment_method: paymentMethod, voucher_id: result.voucher_id } });
       const settlement: Settlement = { voucherId: result.voucher_id, customerId: result.customer_id || paymentCustomer.customerId, customerName: paymentCustomer.name, customerPhone: paymentCustomer.phone, amount, remainingAfter };
       setLastSettlement(settlement); invalidateCache('customers'); invalidateCache('finance'); invalidateCache('dashboard');
       await loadDebts();

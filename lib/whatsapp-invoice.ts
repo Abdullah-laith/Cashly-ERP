@@ -14,7 +14,7 @@ const normalizeIraqiPhone = (phone?: string) => {
 const money = (value: number) => `${Number(value || 0).toLocaleString('en-US')} ${currencySymbol()}`;
 
 export function formatInvoiceWhatsApp(invoice: InvoiceData, organization?: InvoiceOrganization) {
-  const date = new Date(invoice.createdAt).toLocaleString('ar-IQ', { dateStyle: 'medium', timeStyle: 'short' });
+  const date = new Date(invoice.createdAt).toLocaleString('ar-IQ-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' });
   const lines = invoice.lines.map((line, index) => `${index + 1}. ${line.name} × ${line.qty} — ${money(line.total ?? line.price * line.qty)}`).join('\n');
   const discount = invoice.discountMode === 'percent' ? `${invoice.discount}% (${money(invoice.subtotal * invoice.discount / 100)})` : money(invoice.discount);
   return [

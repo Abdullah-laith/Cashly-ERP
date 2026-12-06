@@ -8,6 +8,8 @@ import { Trash2, RotateCcw, ShieldAlert } from 'lucide-react';
 import { useUserRole, isAdminRole } from '@/lib/permissions';
 import { soundEngine } from '@/lib/sound-engine';
 import { logAuditEvent } from '@/lib/audit';
+import { toast } from 'sonner';
+import { friendlyError } from '@/lib/friendly-error';
 
 type Tab = 'invoices' | 'products' | 'customers' | 'purchases' | 'suppliers';
 type TrashRow = { id: string; label: string; deleted_at: string; [key: string]: unknown };
@@ -33,6 +35,15 @@ export default function TrashPage() {
     setLoading(false);
   }, [active.table, active.select]);
   useEffect(() => { void load(); }, [load]);
+  // Open on the first tab that has deleted records instead of always on invoices.
+  useEffect(() => {
+    void (async () => {
+      for (const item of tabs) {
+        const { count } = await supabase.from(item.table).select('id', { count: 'exact', head: true }).not('deleted_at', 'is', null);
+        if (count) { setTab(item.id); return; }
+      }
+    })();
+  }, []);
   if (roleLoading) return <div dir="rtl" className="p-8 text-slate-400">جارٍ التحقق من الصلاحية...</div>;
   if (!isAdminRole(role)) return <div dir="rtl" className="p-8"><Card><CardContent className="flex items-center gap-3 p-8 text-rose-300"><ShieldAlert /> هذه الصفحة متاحة للمدير فقط.</CardContent></Card></div>;
 
@@ -40,14 +51,14 @@ export default function TrashPage() {
     const result = active.id === 'invoices'
       ? await supabase.rpc('restore_invoice_atomic', { p_invoice_id: row.id })
       : await supabase.from(active.table).update({ deleted_at: null, deleted_by: null }).eq('id', row.id);
-    if (result.error) { soundEngine.playError(); return; }
+    if (result.error) { soundEngine.playError(); toast.error(friendlyError(result.error, 'تعذر استعادة السجل')); return; }
     await logAuditEvent({ action: 'restore_deleted', entityType: active.id.slice(0, -1), entityId: row.id, details: { tab: active.id } });
     soundEngine.playSave(); await load();
   };
   const permanentlyDelete = async (row: TrashRow) => {
     if (!window.confirm('سيتم حذف السجل نهائياً ولا يمكن التراجع. هل تريد المتابعة؟')) return;
     const { error } = await supabase.from(active.table).delete().eq('id', row.id);
-    if (error) { soundEngine.playError(); return; }
+    if (error) { soundEngine.playError(); toast.error(friendlyError(error, 'تعذر حذف السجل')); return; }
     await logAuditEvent({ action: 'permanent_delete', entityType: active.id.slice(0, -1), entityId: row.id, details: { tab: active.id } });
     soundEngine.playDelete(); await load();
   };

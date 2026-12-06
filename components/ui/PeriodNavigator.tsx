@@ -59,7 +59,7 @@ export function periodRange(selection: PeriodSelection) {
   return { start: new Date(`${selection.year}-01-01T00:00:00+03:00`), end: new Date(`${selection.year}-12-31T23:59:59.999+03:00`) };
 }
 
-const dayFormatter = new Intl.DateTimeFormat('ar-IQ', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: BAGHDAD_TIME_ZONE });
+const dayFormatter = new Intl.DateTimeFormat('ar-IQ-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: BAGHDAD_TIME_ZONE });
 const modes: Array<[PeriodMode, string]> = [['daily', 'يومي'], ['monthly', 'شهري'], ['yearly', 'سنوي'], ['custom', 'فترة مخصصة'], ['all', 'الكل']];
 
 export function PeriodNavigator({ value, onChange, className }: { value: PeriodSelection; onChange: (value: PeriodSelection) => void; className?: string }) {
@@ -69,7 +69,7 @@ export function PeriodNavigator({ value, onChange, className }: { value: PeriodS
   const selectedDate = useMemo(() => new Date(`${value.date}T00:00:00+03:00`), [value.date]);
   const [selectedYear, selectedMonth] = value.month.split('-').map(Number);
   const monthDate = new Date(`${selectedYear || currentDate.getFullYear()}-${String(selectedMonth || baghdadParts(currentDate).month).padStart(2, '0')}-01T00:00:00+03:00`);
-  const monthNames = useMemo(() => Array.from({ length: 12 }, (_, index) => new Intl.DateTimeFormat('ar-IQ', { month: 'long' }).format(new Date(2020, index, 1))), []);
+  const monthNames = useMemo(() => Array.from({ length: 12 }, (_, index) => new Intl.DateTimeFormat('ar-IQ-u-nu-latn', { month: 'long' }).format(new Date(2020, index, 1))), []);
   const update = (patch: Partial<PeriodSelection>) => onChange({ ...value, ...patch });
   const shiftDate = (amount: number) => {
     const next = new Date(selectedDate);

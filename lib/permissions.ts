@@ -51,7 +51,6 @@ export function firstAllowedRoute(profile: StaffProfile) { return LANDING_ROUTES
 
 export function isAdminRole(role?: string | null) { return role === 'owner' || role === 'admin' || role === 'manager'; }
 export function isCashierRole(role?: string | null) { return role === 'cashier' || role === 'staff'; }
-export function canDeleteSales(role?: string | null) { return role === 'owner' || role === 'admin' || role === 'manager'; }
 export function canManageProducts(role?: string | null) { return role === 'owner' || role === 'admin' || role === 'manager' || role === 'inventory'; }
 export function canAddCustomers(role?: string | null) { return role !== null && role !== undefined; }
 

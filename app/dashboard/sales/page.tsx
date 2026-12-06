@@ -23,7 +23,7 @@ import { soundEngine } from '@/lib/sound-engine';
 import { exportToExcel } from '@/lib/export-excel';
 import { CurrencyInput } from '@/components/ui/CurrencyInput';
 import { logAuditEvent } from '@/lib/audit';
-import { useUserRole, canDeleteSales } from '@/lib/permissions';
+import { useUserRole } from '@/lib/permissions';
 import { useUndoToast } from '@/components/ui/UndoToastProvider';
 import { getCached, setCached, invalidateCache } from '@/src/lib/fast-cache';
 import { isMonthKey, monthKeyToDate } from '@/lib/month-selection';
@@ -86,8 +86,10 @@ export default function SalesHistoryPage() {
   const [editForm, setEditForm] = useState({ customer_name: '', customer_phone: '', customer_type: 'in_store', notes: '', subtotal_amount: '0', discount_amount: '0', discount_mode: 'amount', shipping_amount: '0', payment_type: 'cash' });
   const [savingEdit, setSavingEdit] = useState(false);
   const [periodSelection, setPeriodSelection] = useState<PeriodSelection>(() => createPeriodSelection());
-  const { role, can } = useUserRole();
-  const canDelete = canDeleteSales(role);
+  const { can } = useUserRole();
+  // Same permissions the database checks (edit/delete: delete_records, return: manage_returns).
+  const canDelete = can('delete_records');
+  const canReturn = can('manage_returns');
   const canViewCosts = can('view_cost_prices');
   const canViewProfits = can('view_dashboard_profits');
   const { showUndo } = useUndoToast();
@@ -240,7 +242,7 @@ export default function SalesHistoryPage() {
   const exportSales = () => {
     soundEngine.playPrint();
     const sum = (pick: (inv: Invoice) => number) => activeInvoices.reduce((total, inv) => total + pick(inv), 0);
-    const columns = [{ header: 'رقم الفاتورة', key: 'invoice' }, { header: 'التاريخ والوقت', key: 'date' }, { header: 'العميل', key: 'customer' }, { header: 'رقم الهاتف', key: 'phone' }, { header: 'نوع الدفع', key: 'type' }, { header: 'طريقة الدفع', key: 'method' }, { header: 'الحالة', key: 'status' }, ...(canViewCosts ? [{ header: 'التكلفة', key: 'cost', numeric: true }] : []), ...(canViewProfits ? [{ header: 'صافي الربح', key: 'profit', numeric: true }] : []), { header: 'الإجمالي', key: 'total', numeric: true }];
+    const columns = [{ header: 'رقم الفاتورة', key: 'invoice' }, { header: 'التاريخ والوقت', key: 'date' }, { header: 'العميل', key: 'customer' }, { header: 'رقم الهاتف', key: 'phone' }, { header: 'نوع الدفع', key: 'type' }, { header: 'طريقة الدفع', key: 'method' }, { header: 'الحالة', key: 'status' }, ...(canViewCosts ? [{ header: 'التكلفة', key: 'cost', numeric: true }] : []), ...(canViewProfits ? [{ header: 'ربح الفاتورة', key: 'profit', numeric: true }] : []), { header: 'الإجمالي', key: 'total', numeric: true }];
     const rows = filteredInvoices.map(inv => ({ invoice: inv.invoice_number || inv.id, date: new Date(inv.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' }), customer: inv.customer_name || 'عميل نقدي', phone: inv.customer_phone || '', type: inv.payment_type === 'آجل' ? 'آجل' : 'نقدي', method: paymentMethodLabel(inv.payment_method), status: inv.status === 'returned' ? 'مرتجعة' : inv.payment_type === 'آجل' ? 'آجل' : 'مدفوعة', cost: Number(inv.cost_total || 0), profit: Number(inv.profit_total || 0), total: Number(inv.total_amount || 0) }));
     void exportToExcel({ fileName: 'sales_report.xlsx', sheetName: 'سجل المبيعات', title: 'تقرير سجل المبيعات', storeName: organization.business_name, columns, rows, summaryRow: { invoice: 'الإجمالي', cost: sum(inv => Number(inv.cost_total || 0)), profit: sum(inv => Number(inv.profit_total || 0)), total: sum(inv => Number(inv.total_amount || 0)) } });
   };
@@ -337,7 +339,7 @@ export default function SalesHistoryPage() {
                   <TableHead className="text-right px-4 py-4 text-slate-400">المخزن</TableHead>
                   <TableHead className="text-right px-4 py-4 text-slate-400">الدفع / الحالة</TableHead>
                   {canViewCosts && <TableHead className="text-right px-4 py-4 text-slate-400">التكلفة</TableHead>}
-                  {canViewProfits && <TableHead className="text-right px-4 py-4 text-slate-400">صافي الربح</TableHead>}
+                  {canViewProfits && <TableHead className="text-right px-4 py-4 text-slate-400">ربح الفاتورة</TableHead>}
                   <TableHead className="text-right px-4 py-4 text-slate-400">الإجمالي</TableHead>
                   <TableHead className="text-right px-4 py-4 text-slate-400">إجراءات</TableHead>
                 </TableRow>
@@ -361,7 +363,7 @@ export default function SalesHistoryPage() {
                         <DropdownMenuContent align="end" className="w-52 border border-white/[0.07] bg-[#141417] text-slate-200" dir="rtl">
                           <DropdownMenuItem onClick={async () => { const lines = await loadInvoiceLines(inv); shareInvoiceViaWhatsApp({ invoiceNumber: inv.invoice_number || inv.id.slice(0, 8), createdAt: inv.created_at, customerName: inv.customer_name || 'عميل نقدي', customerPhone: inv.customer_phone || undefined, customerType: inv.customer_type || 'in_store', paymentType: inv.payment_type === 'آجل' ? 'credit' : 'cash', lines: lines.length ? lines : (inv.items || []).map(item => ({ name: item.name, qty: Number(item.quantity || 0), price: Number(item.price || 0) })), subtotal: Number(inv.subtotal_amount ?? inv.total_amount ?? 0), discount: Number(inv.discount_amount || 0), discountMode: inv.discount_mode || 'amount', shipping: Number(inv.shipping_amount || 0), total: Number(inv.total_amount || 0), currency: 'IQD' }, organization); }}><MessageCircle className="h-4 w-4" /> إرسال واتساب</DropdownMenuItem>
                           {canDelete && inv.status !== 'returned' && <DropdownMenuItem onClick={() => void openEdit(inv)}><Pencil className="h-4 w-4" /> تعديل الفاتورة</DropdownMenuItem>}
-                          {canDelete && inv.status !== 'returned' && <DropdownMenuItem onClick={() => { setConfirmReturn(inv.id); setReturnReason('الزبون لم يرد / مغلق'); setRestoreStock(true); }}><RotateCcw className="h-4 w-4" /> تغيير لراجع / إرجاع الفاتورة</DropdownMenuItem>}
+                          {canReturn && inv.status !== 'returned' && <DropdownMenuItem onClick={() => { setConfirmReturn(inv.id); setReturnReason('الزبون لم يرد / مغلق'); setRestoreStock(true); }}><RotateCcw className="h-4 w-4" /> إرجاع الفاتورة</DropdownMenuItem>}
                           {canDelete && <><DropdownMenuSeparator /><DropdownMenuItem variant="destructive" onClick={() => setConfirmDelete(inv.id)} className="text-rose-300"><Trash2 className="h-4 w-4" /> حذف الفاتورة</DropdownMenuItem></>}
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -392,13 +394,13 @@ export default function SalesHistoryPage() {
       )}
 
       {confirmDelete && (
-        <div className="fixed inset-0 bg-[#18181B]0/20 flex items-center justify-center z-50">
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50">
           <Card className="bg-[#141417] border-white/[0.07] p-6 w-96 shadow-2xl">
             <h3 className="font-bold text-lg mb-2">تأكيد الحذف</h3>
-            <p className="text-slate-400 mb-6">هل أنت متأكد من حذف هذه الفاتورة؟</p>
+            <p className="text-slate-400 mb-6">ستُنقل الفاتورة إلى سلة المحذوفات ويمكنك استعادتها لاحقاً.</p>
             <div className="flex gap-3 justify-end">
               <Button variant="ghost" onClick={() => setConfirmDelete(null)}>إلغاء</Button>
-              <Button className="bg-red-600 hover:bg-red-700" onClick={() => deleteInvoice(confirmDelete)}>حذف نهائي</Button>
+              <Button className="bg-red-600 hover:bg-red-700" onClick={() => deleteInvoice(confirmDelete)}>نقل إلى المحذوفات</Button>
             </div>
           </Card>
         </div>
