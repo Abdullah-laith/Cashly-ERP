@@ -99,7 +99,9 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
         sales = drawer.map((row): Voucher => ({ source: 'sale' as const, id: `sale-${row.id}`, type: 'receipt' as const, amount: Number(row.total_amount || 0) + Number(row.refunded_amount || 0), description: row.invoice_number, category: 'مبيعات نقدية', payment_method: 'نقداً', transaction_date: null, created_at: row.created_at }))
           .concat(drawer.filter(row => row.status === 'returned' && row.returned_at).map((row): Voucher => ({ source: 'sale' as const, id: `refund-${row.id}`, type: 'expense' as const, amount: row.total_amount, description: row.invoice_number, category: 'مرتجع نقدي', payment_method: 'نقداً', transaction_date: null, created_at: row.returned_at as string }))).concat(outflows, purchases);
       }
-      setVouchers([...expenseRows, ...receiptRows, ...legacy, ...sales] as Voucher[]);
+      // Cash box view lists only money that really moves the box (same rule as voucher_cash_sign in the DB); the expenses page keeps every method.
+      const inBox = (v: { payment_method?: string | null }) => isExpenses || !v.payment_method?.trim() || ['نقداً', 'نقدي', 'نقدا', 'cash'].includes(v.payment_method.trim());
+      setVouchers([...expenseRows, ...receiptRows, ...legacy, ...sales].filter(inBox) as Voucher[]);
       setTreasuries(treasuryRows.data || []); setTreasuryId(current => current || treasuryRows.data?.[0]?.id || '');
       setParties((customerRows.data || []).map(item => ({ ...item, partyType: 'customer' })).concat((supplierRows.data || []).map(item => ({ ...item, partyType: 'supplier' }))));
     } catch (loadError) { setError(friendlyError(loadError, 'تعذر تحميل السندات')); soundEngine.playError(); }
