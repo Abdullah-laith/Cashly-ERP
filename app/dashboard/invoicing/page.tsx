@@ -242,6 +242,9 @@ export default function InvoicingPage() {
       }
       // RPC does not store the method; non-fatal if the column migration is not applied yet.
       await supabase.from('invoices').update({ payment_method: paymentMethod }).eq('id', (invoice as { id: string }).id);
+      // Refresh "المتوفر" on the product cards; the initial load runs only once per page visit.
+      const { data: freshStock } = await supabase.from('product_warehouse_stock').select('product_id, warehouse_id, quantity');
+      if (freshStock) setWarehouseStocks(freshStock.map(stock => ({ ...stock, quantity: Number(stock.quantity || 0) })));
       const invoiceForPrint: InvoiceData = {
         paymentMethod, paid: payload.received_amount, remaining: payload.remaining_debt, notes: notes || undefined,
         invoiceNumber: String((invoice as { invoice_number?: string }).invoice_number || invoiceNumber),

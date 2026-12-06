@@ -38,7 +38,7 @@ type Invoice = {
   payment_status?: string | null;
   created_at: string;
 };
-type InvoiceItem = { invoice_id: string; product_id: string | null; quantity: number | string; price: number | string; cost_price?: number | string | null; products?: { cost_price?: number | string | null; buy_price?: number | string | null } | null };
+type InvoiceItem = { invoice_id: string; product_id: string | null; quantity: number | string; price: number | string; cost_price?: number | string | null; products?: { name?: string | null; cost_price?: number | string | null; buy_price?: number | string | null } | null };
 type Point = { key: string; label: string; amount: number; profit: number; invoices: number; fullDate: string };
 
 const BAGHDAD_TIME_ZONE = 'Asia/Baghdad';
@@ -159,7 +159,7 @@ export default function DashboardPage() {
       range ? receiptsQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : receiptsQuery,
     ]);
     const invoiceIds = (invoiceResult.data || []).map(invoice => invoice.id).filter(Boolean);
-    const itemsResult = invoiceIds.length ? await supabase.from('invoice_items_costed').select('invoice_id, product_id, quantity, price, cost_price').in('invoice_id', invoiceIds) : { data: [], error: null };
+    const itemsResult = invoiceIds.length ? await supabase.from('invoice_items_costed').select('invoice_id, product_id, quantity, price, cost_price, products(name)').in('invoice_id', invoiceIds) : { data: [], error: null };
     for (const [label, result] of [['invoices', invoiceResult], ['purchases', purchasesResult], ['expenses', expensesResult], ['expense vouchers', expenseVouchersResult], ['receipts', receiptsResult]] as const) {
       if (result.error) console.error(`Failed to load dashboard ${label}:`, result.error.message);
     }
@@ -171,7 +171,9 @@ export default function DashboardPage() {
       return;
     }
     const activeInvoices = (invoiceResult.data || []).filter(invoice => invoice.status !== 'returned');
-    const rows = (itemsResult.data || []) as InvoiceItem[];
+    // Returned invoices are excluded from sales, so their lines must not count toward cost either.
+    const activeIds = new Set(activeInvoices.map(invoice => invoice.id));
+    const rows = ((itemsResult.data || []) as unknown as InvoiceItem[]).filter(item => activeIds.has(item.invoice_id));
     const sum = (values: Array<unknown>): number => values.reduce<number>((total, value) => total + Number(value || 0), 0);
     const cogs = rows.reduce((total, item) => total + Number(item.quantity || 0) * (Number(item.cost_price || 0) || Number(item.products?.cost_price || item.products?.buy_price || 0)), 0);
     const netSales = activeInvoices.reduce((total, invoice) => {
@@ -293,7 +295,11 @@ export default function DashboardPage() {
   const creditInvoices = invoices.filter(invoice => invoice.payment_type === 'credit' || invoice.payment_type === 'آجل');
   const unpaidCreditCount = creditInvoices.filter(invoice => Number(invoice.remaining_debt || 0) > 0 && !['paid', 'cancelled'].includes(invoice.payment_status || '')).length;
   const averageInvoice = invoices.length ? sales / invoices.length : 0;
-  const topProduct = creditInvoices.length ? `${creditInvoices.length.toLocaleString('en-US')} فواتير آجلة` : 'لا توجد بيانات كافية';
+  const topProduct = (() => {
+    const quantities = new Map<string, number>();
+    for (const item of invoiceItems) { const name = item.products?.name; if (name) quantities.set(name, (quantities.get(name) || 0) + Number(item.quantity || 0)); }
+    return [...quantities].sort((a, b) => b[1] - a[1])[0]?.[0] || 'لا توجد بيانات كافية';
+  })();
   const quickActions = [
     { name: 'فاتورة بيع جديدة', href: '/dashboard/invoicing', icon: FileText, tone: 'emerald' as const },
     { name: 'تحصيل دفعة', href: '/dashboard/accounts?action=new-receipt', icon: Wallet, tone: 'emerald' as const },

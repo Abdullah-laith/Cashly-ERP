@@ -9,6 +9,8 @@ import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ClipboardCheck, Printer, RefreshCw, Wallet, TrendingDown, TrendingUp, Landmark } from 'lucide-react';
 import { printReportPDF } from '@/lib/print-engine';
+import { friendlyError } from '@/lib/friendly-error';
+import { useToast } from '@/components/ui/toast-provider';
 
 type ClosingReport = { id: string; created_at: string; employee_name: string; expected_balance: number; actual_balance: number; difference: number; notes?: string | null };
 type Report = { openingBalance: number; cashSales: number; creditSales: number; electronicSales: number; debtPayments: number; returns: number; expenses: number };
@@ -18,6 +20,7 @@ const numberValue = (value: string) => Number(value.replace(/[٠-٩]/g, digit =>
 export default function CashClosingPage() {
   useCurrencySubscription();
   const { organization, organizationId } = useOrganization();
+  const { toast } = useToast();
   const [report, setReport] = useState<Report>(emptyReport);
   const [actual, setActual] = useState('');
   const [notes, setNotes] = useState('');
@@ -36,24 +39,29 @@ export default function CashClosingPage() {
     setLoading(true);
     const start = new Date(); start.setHours(0, 0, 0, 0);
     const iso = start.toISOString();
-    const [invoicesResult, vouchersResult, expensesResult, treasuryResult, historyResult] = await Promise.all([
-      supabase.from('invoices').select('total_amount, payment_type, status, treasury_id').is('deleted_at', null).gte('created_at', iso),
+    const [invoicesResult, returnsResult, vouchersResult, expensesResult, historyResult] = await Promise.all([
+      supabase.from('invoices').select('total_amount, payment_type, payment_method, status, treasury_id').is('deleted_at', null).gte('created_at', iso),
+      supabase.from('invoices').select('total_amount, payment_type, payment_method').is('deleted_at', null).eq('status', 'returned').gte('returned_at', iso),
       supabase.from('vouchers').select('amount, type, payment_method, transaction_date').gte('created_at', iso),
       supabase.from('expenses').select('amount').gte('created_at', iso),
-      supabase.from('treasuries').select('balance').order('name').limit(1).maybeSingle(),
       supabase.from('cash_closings').select('id, created_at, employee_name, expected_balance, actual_balance, difference, notes').order('created_at', { ascending: false }).limit(20),
     ]);
     const invoices = invoicesResult.data || [];
     const active = invoices.filter(invoice => invoice.status !== 'returned');
-    const returned = invoices.filter(invoice => invoice.status === 'returned' && invoice.payment_type === 'cash').reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
-    const cashSales = active.filter(invoice => invoice.payment_type === 'cash').reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
+    // Drawer cash only: Ki Card / Zain Cash / balance are paid with payment_type 'cash' but never enter the drawer.
+    const inDrawer = (invoice: { payment_type: string | null; payment_method?: string | null }) => invoice.payment_type === 'cash' && (!invoice.payment_method || invoice.payment_method === 'cash');
+    // Cash taken today counts even if refunded later; the refund is subtracted once, on the day it is returned.
+    const cashSales = invoices.filter(inDrawer).reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
+    const returned = (returnsResult.data || []).filter(inDrawer).reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
     const creditSales = active.filter(invoice => invoice.payment_type === 'credit' || invoice.payment_type === 'آجل').reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
-    const electronicSales = active.filter(invoice => ['transfer', 'electronic', 'card', 'تحويل', 'بطاقة'].includes(String(invoice.payment_type))).reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
+    const electronicSales = active.filter(invoice => (invoice.payment_type === 'cash' && !inDrawer(invoice)) || ['transfer', 'electronic', 'card', 'تحويل', 'بطاقة'].includes(String(invoice.payment_type))).reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
     const vouchers = vouchersResult.data || [];
     const debtPayments = vouchers.filter(voucher => voucher.type === 'receipt' && voucher.payment_method !== 'بطاقة' && voucher.payment_method !== 'تحويل مصرفي').reduce((sum, voucher) => sum + Number(voucher.amount || 0), 0);
     const voucherExpenses = vouchers.filter(voucher => voucher.type === 'expense').reduce((sum, voucher) => sum + Number(voucher.amount || 0), 0);
     const expenses = (expensesResult.data || []).reduce((sum, expense) => sum + Number(expense.amount || 0), 0) + voucherExpenses;
-    setReport({ openingBalance: Number(treasuryResult.data?.balance || 0), cashSales, creditSales, electronicSales, debtPayments, returns: returned, expenses });
+    // Opening = cash counted at the last closing before today; treasuries.balance already includes today's receipts.
+    const previousClosing = (historyResult.data || []).find(closing => new Date(closing.created_at) < start);
+    setReport({ openingBalance: Number(previousClosing?.actual_balance || 0), cashSales, creditSales, electronicSales, debtPayments, returns: returned, expenses });
     setHistory((historyResult.data || []) as ClosingReport[]);
     setLoading(false);
   };
@@ -71,7 +79,8 @@ export default function CashClosingPage() {
     setSaving(true);
     const employeeName = organization.business_name ? `${organization.business_name} / الكاشير` : 'الكاشير';
     const { data, error } = await supabase.from('cash_closings').insert({ organization_id: organizationId, employee_name: employeeName, expected_balance: expected, actual_balance: actualValue, difference, notes: notes.trim() || null }).select().single();
-    if (!error && data) setHistory(current => [data as ClosingReport, ...current]);
+    if (error) toast.error(`تعذر حفظ التقفيل: ${friendlyError(error)}`);
+    else if (data) setHistory(current => [data as ClosingReport, ...current]);
     setSaving(false);
     if (!error) { setActual(''); setNotes(''); }
   };
