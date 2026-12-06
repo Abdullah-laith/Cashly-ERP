@@ -68,7 +68,7 @@ interface Invoice {
 
 export default function SalesHistoryPage() {
   useCurrencySubscription();
-  const { showToast } = useToast();
+  const { showToast, toast } = useToast();
   const { organization } = useOrganization();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
@@ -127,7 +127,8 @@ export default function SalesHistoryPage() {
         console.error('Failed to fetch sales invoices:', error.message);
         showToast(`تعذر تحميل سجل المبيعات: ${friendlyError(error)}`);
       } else if (data) {
-        const rows = data as Invoice[];
+        // create_sale_atomic stores 'cash' / 'credit'; this page compares against the Arabic labels.
+        const rows = (data as Array<Omit<Invoice, 'payment_type'> & { payment_type: string }>).map(row => ({ ...row, payment_type: row.payment_type === 'credit' || row.payment_type === 'آجل' ? 'آجل' : 'نقدي' })) as Invoice[];
         const warehouseIds = Array.from(new Set(rows.map(row => row.warehouse_id).filter(Boolean)));
         const { data: warehouses } = warehouseIds.length ? await supabase.from('warehouses').select('id, name').in('id', warehouseIds) : { data: [] };
         const warehouseNames = new Map((warehouses || []).map((warehouse: { id: string; name: string }) => [warehouse.id, warehouse.name]));
@@ -168,7 +169,7 @@ export default function SalesHistoryPage() {
     });
     if (error) {
       soundEngine.playError();
-      showToast(`فشل إرجاع الفاتورة: ${friendlyError(error)}`);
+      toast.error(`فشل إرجاع الفاتورة: ${friendlyError(error)}`);
     }
     else {
       void logAuditEvent({ action: 'return_invoice', entityType: 'invoice', entityId: id, details: { reason: returnReason, restore_stock: restoreStock } });
@@ -191,9 +192,9 @@ export default function SalesHistoryPage() {
       const response = await supabase.rpc('soft_delete_invoice_atomic', { p_invoice_id: id });
 
       if (response.error) {
-        showToast(`فشل الحذف: ${friendlyError(response.error)}`);
+        toast.error(`فشل الحذف: ${friendlyError(response.error)}`);
       } else if (!response.data) {
-        showToast('لم يتم الحذف: لا توجد صلاحية أو الفاتورة محذوفة مسبقاً');
+        toast.error('لم يتم الحذف: لا توجد صلاحية أو الفاتورة محذوفة مسبقاً');
       } else {
         void logAuditEvent({ action: 'delete_invoice', entityType: 'invoice', entityId: id, details: { result: 'deleted' } });
         const deleted = invoices.find(invoice => invoice.id === id);
@@ -207,10 +208,11 @@ export default function SalesHistoryPage() {
           await logAuditEvent({ action: 'restore_deleted', entityType: 'invoice', entityId: id });
           await fetchInvoices();
         });
-        setConfirmDelete(null);
       }
     } catch (err: any) {
-      showToast('خطأ في الاتصال');
+      toast.error('خطأ في الاتصال');
+    } finally {
+      setConfirmDelete(null);
     }
   };
 
@@ -233,9 +235,11 @@ export default function SalesHistoryPage() {
   const paginatedInvoices = filteredInvoices.slice((page - 1) * pageSize, page * pageSize);
   useEffect(() => { setPage(1); }, [searchTerm, methodFilter, startDateIso, endDateIso]);
 
+  // Returned invoices stay listed (badge «مرتجعة») but are not sales, matching the dashboard and reports.
+  const activeInvoices = filteredInvoices.filter(inv => inv.status !== 'returned');
   const exportSales = () => {
     soundEngine.playPrint();
-    const sum = (pick: (inv: Invoice) => number) => filteredInvoices.reduce((total, inv) => total + pick(inv), 0);
+    const sum = (pick: (inv: Invoice) => number) => activeInvoices.reduce((total, inv) => total + pick(inv), 0);
     const columns = [{ header: 'رقم الفاتورة', key: 'invoice' }, { header: 'التاريخ والوقت', key: 'date' }, { header: 'العميل', key: 'customer' }, { header: 'رقم الهاتف', key: 'phone' }, { header: 'نوع الدفع', key: 'type' }, { header: 'طريقة الدفع', key: 'method' }, { header: 'الحالة', key: 'status' }, ...(canViewCosts ? [{ header: 'التكلفة', key: 'cost', numeric: true }] : []), ...(canViewProfits ? [{ header: 'صافي الربح', key: 'profit', numeric: true }] : []), { header: 'الإجمالي', key: 'total', numeric: true }];
     const rows = filteredInvoices.map(inv => ({ invoice: inv.invoice_number || inv.id, date: new Date(inv.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' }), customer: inv.customer_name || 'عميل نقدي', phone: inv.customer_phone || '', type: inv.payment_type === 'آجل' ? 'آجل' : 'نقدي', method: paymentMethodLabel(inv.payment_method), status: inv.status === 'returned' ? 'مرتجعة' : inv.payment_type === 'آجل' ? 'آجل' : 'مدفوعة', cost: Number(inv.cost_total || 0), profit: Number(inv.profit_total || 0), total: Number(inv.total_amount || 0) }));
     void exportToExcel({ fileName: 'sales_report.xlsx', sheetName: 'سجل المبيعات', title: 'تقرير سجل المبيعات', storeName: organization.business_name, columns, rows, summaryRow: { invoice: 'الإجمالي', cost: sum(inv => Number(inv.cost_total || 0)), profit: sum(inv => Number(inv.profit_total || 0)), total: sum(inv => Number(inv.total_amount || 0)) } });
@@ -314,7 +318,7 @@ export default function SalesHistoryPage() {
           />
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4"><Card><CardContent className="p-4"><p className="text-xs text-slate-400">إجمالي المبيعات</p><p className="mt-1 tabular-nums text-lg font-bold text-orange-300">{filteredInvoices.reduce((sum, inv) => sum + Number(inv.total_amount || 0), 0).toLocaleString('en-US')} {currencySymbol()}</p></CardContent></Card>{canViewProfits && <Card><CardContent className="p-4"><p className="text-xs text-slate-400">إجمالي الأرباح</p><p className="mt-1 tabular-nums text-lg font-bold text-emerald-300">{filteredInvoices.reduce((sum, inv) => sum + Number(inv.profit_total || 0), 0).toLocaleString('en-US')} {currencySymbol()}</p></CardContent></Card>}<Card><CardContent className="p-4"><p className="text-xs text-slate-400">عدد الفواتير</p><p className="mt-1 tabular-nums text-lg font-bold">{filteredInvoices.length.toLocaleString('en-US')}</p></CardContent></Card><Card><CardContent className="p-4"><p className="text-xs text-slate-400">الفواتير الآجلة</p><p className="mt-1 tabular-nums text-lg font-bold text-amber-300">{filteredInvoices.filter(inv => inv.payment_type === 'آجل').length.toLocaleString('en-US')}</p></CardContent></Card></div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4"><Card><CardContent className="p-4"><p className="text-xs text-slate-400">إجمالي المبيعات</p><p className="mt-1 tabular-nums text-lg font-bold text-orange-300">{activeInvoices.reduce((sum, inv) => sum + Number(inv.total_amount || 0), 0).toLocaleString('en-US')} {currencySymbol()}</p></CardContent></Card>{canViewProfits && <Card><CardContent className="p-4"><p className="text-xs text-slate-400">إجمالي الأرباح</p><p className="mt-1 tabular-nums text-lg font-bold text-emerald-300">{activeInvoices.reduce((sum, inv) => sum + Number(inv.profit_total || 0), 0).toLocaleString('en-US')} {currencySymbol()}</p></CardContent></Card>}<Card><CardContent className="p-4"><p className="text-xs text-slate-400">عدد الفواتير</p><p className="mt-1 tabular-nums text-lg font-bold">{filteredInvoices.length.toLocaleString('en-US')}</p></CardContent></Card><Card><CardContent className="p-4"><p className="text-xs text-slate-400">الفواتير الآجلة</p><p className="mt-1 tabular-nums text-lg font-bold text-amber-300">{filteredInvoices.filter(inv => inv.payment_type === 'آجل').length.toLocaleString('en-US')}</p></CardContent></Card></div>
       <PeriodNavigator value={periodSelection} onChange={setPeriodSelection} />
 
       <Card className="bg-[#141417] border border-white/[0.07] rounded-2xl overflow-hidden shadow-xl">
