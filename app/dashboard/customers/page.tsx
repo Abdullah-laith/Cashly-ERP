@@ -1,12 +1,16 @@
 'use client';
 import { friendlyError } from '@/lib/friendly-error';
-import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
-import { useState, useEffect } from 'react';
+import { formatMoney, useCurrencySubscription } from '@/lib/currency';
+import { useState, useEffect, useMemo } from 'react';
 import { toast } from 'sonner';
 import { getCustomers, type Customer } from '@/lib/customers';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { MapPin, MessageCircle, Pencil, Plus, Trash2, UsersRound, X } from 'lucide-react';
+import { MessageCircle, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { Card, CardContent } from '@/components/ui/card';
+import { formatBaghdadDateTime } from '@/lib/date-format';
+import { periodRange } from '@/lib/month-selection';
+import { useSharedPeriod } from '@/lib/use-shared-period';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
@@ -19,11 +23,21 @@ import { logAuditEvent } from '@/lib/audit';
 import { staleWhileRevalidate, invalidateCache } from '@/src/lib/fast-cache';
 import { normalizeCustomerPhone, normalizeCustomerText } from '@/lib/customer-normalization';
 
+type CustomerStats = { invoice_count: number; total_purchases: number; remaining_debt: number; last_invoice_at: string | null };
+type CustomerFilter = 'all' | 'debt' | 'in_store' | 'online';
+const filters: Array<[CustomerFilter, string]> = [['all', 'الكل'], ['debt', 'عليهم دين'], ['in_store', 'داخل المحل'], ['online', 'أونلاين']];
+const noStats: CustomerStats = { invoice_count: 0, total_purchases: 0, remaining_debt: 0, last_invoice_at: null };
+const lastDate = (value: string | null) => value ? formatBaghdadDateTime(value).date : '';
+
 export default function CustomersPage() {
   useCurrencySubscription();
   const router = useRouter();
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [q, setQ] = useState('');
+  const [stats, setStats] = useState<Map<string, CustomerStats>>(new Map());
+  const [filter, setFilter] = useState<CustomerFilter>('all');
+  const [governorate, setGovernorate] = useState('');
+  const [period] = useSharedPeriod();
   const [error, setError] = useState('');
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [editForm, setEditForm] = useState({ name: '', phone: '', address: '', governorate: '', customer_type: 'in_store' as 'online' | 'in_store' });
@@ -46,6 +60,10 @@ export default function CustomersPage() {
         console.error('Failed to load customers page:', message);
         if (active) setError(message);
       });
+    void supabase.from('customers_summary').select('*').then(({ data, error: statsError }) => {
+      if (statsError) { console.error('Failed to load customer totals:', statsError.message); return; }
+      if (active) setStats(new Map((data || []).map(row => [row.customer_id, { invoice_count: Number(row.invoice_count || 0), total_purchases: Number(row.total_purchases || 0), remaining_debt: Number(row.remaining_debt || 0), last_invoice_at: row.last_invoice_at }])));
+    });
     return () => { active = false; };
   }, [organizationId]);
 
@@ -106,16 +124,27 @@ export default function CustomersPage() {
     toast.success('تم تحديث بيانات العميل بنجاح');
   };
 
-  const exportCustomers = () => { soundEngine.playPrint(); void exportToExcel({ fileName: 'customers.xlsx', sheetName: 'العملاء', title: 'دليل العملاء', columns: [{ header: 'الاسم', key: 'name' }, { header: 'الهاتف', key: 'phone' }, { header: 'المحافظة', key: 'governorate' }, { header: 'النوع', key: 'type' }, { header: 'الرصيد', key: 'balance', numeric: true }], rows: filteredCustomers.map(c => ({ name: c.name, phone: c.phone || '', governorate: c.governorate || '', type: c.customer_type === 'online' ? 'أونلاين' : 'زيارة للمحل', balance: Number(c.balance || 0) })), summaryRow: { name: 'الإجمالي', phone: '', governorate: '', type: '', balance: filteredCustomers.reduce((sum, c) => sum + Number(c.balance || 0), 0) } }); };
+  const exportCustomers = () => { soundEngine.playPrint(); void exportToExcel({ fileName: 'customers.xlsx', sheetName: 'العملاء', title: 'دليل العملاء', columns: [{ header: 'الاسم', key: 'name' }, { header: 'الهاتف', key: 'phone' }, { header: 'المحافظة', key: 'governorate' }, { header: 'النوع', key: 'type' }, { header: 'عدد الفواتير', key: 'invoices', numeric: true }, { header: 'إجمالي المشتريات', key: 'purchases', numeric: true }, { header: 'الدين المتبقي', key: 'debt', numeric: true }, { header: 'آخر معاملة', key: 'last' }], rows: filteredCustomers.map(c => ({ name: c.name, phone: c.phone || '', governorate: c.governorate || '', type: c.customer_type === 'online' ? 'أونلاين' : 'داخل المحل', invoices: statsOf(c.id).invoice_count, purchases: statsOf(c.id).total_purchases, debt: statsOf(c.id).remaining_debt, last: lastDate(statsOf(c.id).last_invoice_at) })), summaryRow: { name: 'الإجمالي', phone: '', governorate: '', type: '', invoices: filteredCustomers.reduce((sum, c) => sum + statsOf(c.id).invoice_count, 0), purchases: filteredCustomers.reduce((sum, c) => sum + statsOf(c.id).total_purchases, 0), debt: filteredCustomers.reduce((sum, c) => sum + statsOf(c.id).remaining_debt, 0), last: '' } }); };
 
+  const statsOf = (id: string) => stats.get(id) || noStats;
+  const searchName = normalizeCustomerText(q);
+  const searchPhone = normalizeCustomerPhone(q);
   const filteredCustomers = customers
-    .filter((c) => !q || `${c.name} ${c.phone || ''} ${c.governorate || ''}`.toLowerCase().includes(q.toLowerCase()))
+    .filter(c => !q.trim() || normalizeCustomerText(`${c.name}${c.governorate || ''}`).includes(searchName) || (searchPhone.length >= 3 && normalizeCustomerPhone(c.phone).includes(searchPhone)))
+    .filter(c => filter === 'all' || (filter === 'debt' ? statsOf(c.id).remaining_debt > 0 : (c.customer_type || 'in_store') === filter))
+    .filter(c => !governorate || c.governorate === governorate)
     .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
+  const governorates = useMemo(() => [...new Set(customers.map(c => c.governorate).filter(Boolean) as string[])].sort(), [customers]);
+  const range = periodRange(period);
+  const debtors = customers.filter(c => statsOf(c.id).remaining_debt > 0);
+  const totalDebt = debtors.reduce((sum, c) => sum + statsOf(c.id).remaining_debt, 0);
+  const newCustomers = customers.filter(c => !range || (new Date(c.created_at) >= range.start && new Date(c.created_at) <= range.end)).length;
+  const periodName = period.mode === 'all' ? 'كل الفترات' : period.mode === 'monthly' ? new Intl.DateTimeFormat('ar-IQ-u-nu-latn', { month: 'long', year: 'numeric' }).format(new Date(`${period.month}-15T12:00:00+03:00`)) : period.mode === 'yearly' ? `عام ${period.year}` : period.mode === 'daily' ? period.date : `${period.startDate} — ${period.endDate}`;
   const pageSize = 30;
   const [page, setPage] = useState(1);
   const pageCount = Math.max(1, Math.ceil(filteredCustomers.length / pageSize));
   const visibleCustomers = filteredCustomers.slice((page - 1) * pageSize, page * pageSize);
-  useEffect(() => { setPage(1); }, [q]);
+  useEffect(() => { setPage(1); }, [q, filter, governorate]);
 
   return (
     <div dir="rtl" className="customers-page">
@@ -123,12 +152,17 @@ export default function CustomersPage() {
         <div><p className="customers-kicker">دليل العملاء</p><h1>إدارة العملاء</h1><p>تابع بيانات زبائنك ورتّبها حسب مكان وطريقة التواصل.</p></div>
         {canAdd && <Button onClick={() => router.push('/dashboard/customers/new')} className="customers-add-button"><Plus className="ml-2 w-4 h-4" /> إضافة عميل جديد</Button>}
       </div>
-      <div className="mb-4"><Button variant="outline" onClick={exportCustomers}>تصدير Excel</Button></div><div className="customers-summary"><div><UsersRound /><span><strong>{customers.length}</strong> عميل مسجل</span></div><div><MapPin /><span>بحث سريع بالاسم أو الهاتف أو المحافظة</span></div></div>
-      <div className="customers-toolbar"><div className="customers-search-wrap"><span>⌕</span><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ابحث باسم العميل أو الهاتف أو المحافظة..." /></div><span className="customers-result-count">عرض {Math.min(page * pageSize, filteredCustomers.length)} من أصل {filteredCustomers.length}</span></div>
+      <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">{([
+        ['عدد العملاء', customers.length.toLocaleString('en-US'), 'text-slate-100', 'all'],
+        ['عملاء عليهم دين', debtors.length.toLocaleString('en-US'), 'text-orange-300', 'debt'],
+        ['إجمالي الديون', formatMoney(totalDebt), 'text-orange-300', 'debt'],
+        [`عملاء جدد · ${periodName}`, newCustomers.toLocaleString('en-US'), 'text-emerald-300', null],
+      ] as const).map(([label, value, tone, target]) => <Card key={label}><CardContent className="p-4">{target ? <button type="button" onClick={() => setFilter(target)} className="block w-full text-right focus-visible:outline-2 focus-visible:outline-orange-400"><p className="text-sm text-slate-400">{label}</p><p className={`mt-2 text-2xl font-bold tabular-nums ${tone}`}>{value}</p></button> : <><p className="text-sm text-slate-400">{label}</p><p className={`mt-2 text-2xl font-bold tabular-nums ${tone}`}>{value}</p></>}</CardContent></Card>)}</div>
+      <div className="customers-toolbar flex-wrap gap-2"><div className="customers-search-wrap"><Search className="h-4 w-4 text-slate-400" aria-hidden /><input value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" aria-label="بحث في العملاء" placeholder="ابحث بالاسم أو الهاتف أو المحافظة..." /></div><div className="flex flex-wrap items-center gap-1 rounded-xl border border-white/[0.07] bg-[#141417] p-1" role="group" aria-label="تصفية العملاء">{filters.map(([key, label]) => <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors ${filter === key ? 'bg-orange-500 text-[#1A1209]' : 'text-slate-300 hover:bg-white/[0.06]'}`}>{label}</button>)}</div>{governorates.length > 0 && <select aria-label="المحافظة" value={governorate} onChange={event => setGovernorate(event.target.value)} className="h-10 rounded-xl border border-white/[0.07] bg-[#141417] px-3 text-sm text-slate-200"><option value="">كل المحافظات</option>{governorates.map(name => <option key={name} value={name}>{name}</option>)}</select>}<Button variant="outline" onClick={exportCustomers}>تصدير Excel</Button><span className="customers-result-count">عرض {Math.min(page * pageSize, filteredCustomers.length)} من أصل {filteredCustomers.length}</span></div>
       {error && <p className="customers-error">{error}</p>}
       {visibleCustomers.length === 0 ? <EmptyState title="لا يوجد عملاء بعد" description="أضف بيانات زبائنك لتظهر بسرعة عند إصدار الفواتير." actionLabel="إضافة أول عميل" onAction={() => router.push('/dashboard/customers/new')} /> : <div className="customers-table-shell overflow-x-auto"><Table>
-        <TableHeader><TableRow><TableHead className="customer-col-name">الاسم</TableHead><TableHead className="customer-col-phone">رقم الهاتف</TableHead><TableHead className="customer-col-governorate">المحافظة</TableHead><TableHead className="customer-col-channel">نوع الزبون</TableHead><TableHead className="customer-col-balance">الرصيد</TableHead><TableHead className="customer-col-actions">الإجراءات</TableHead></TableRow></TableHeader>
-        <TableBody>{visibleCustomers.map((c) => <TableRow key={c.id}><TableCell className="customer-name-cell"><button type="button" className="customer-name-link" onClick={() => router.push(`/dashboard/customers/${c.id}`)}>{c.name}</button></TableCell><TableCell><div className="flex items-center gap-2"><span>{c.phone || '—'}</span>{c.phone && <a href={`https://wa.me/${normalizeCustomerPhone(c.phone).replace(/^0/, '964')}`} target="_blank" rel="noreferrer" aria-label={`واتساب ${c.name}`} className="inline-flex rounded-lg p-1.5 text-emerald-300 hover:bg-emerald-500/15"><MessageCircle className="h-4 w-4" /></a>}</div></TableCell><TableCell>{c.governorate || '—'}</TableCell><TableCell><span className={`customer-channel-badge ${c.customer_type === 'online' ? 'is-online' : 'is-store'}`}>{c.customer_type === 'online' ? 'أونلاين' : 'زيارة للمحل'}</span></TableCell><TableCell className={(c.balance ?? 0) < 0 ? 'text-red-500' : 'text-emerald-500'}>{(c.balance ?? 0).toLocaleString('en-US')} {currencySymbol()}</TableCell><TableCell><div className="customer-actions">{canManage && <><Button variant="ghost" size="sm" aria-label={`تعديل ${c.name}`} onClick={() => openEditCustomer(c)} className="border border-orange-500/25 bg-orange-500/15 text-orange-400 hover:bg-orange-500/25 hover:text-orange-300"><Pencil className="h-4 w-4" /><span className="sr-only">تعديل</span></Button><Button variant="ghost" size="sm" aria-label={`حذف ${c.name}`} onClick={() => removeCustomer(c.id)}><Trash2 className="w-4 h-4" /><span className="sr-only">حذف</span></Button></>}</div></TableCell></TableRow>)}</TableBody>
+        <TableHeader><TableRow><TableHead className="customer-col-name">الاسم</TableHead><TableHead className="customer-col-phone">رقم الهاتف</TableHead><TableHead>عدد الفواتير</TableHead><TableHead>إجمالي المشتريات</TableHead><TableHead className="customer-col-balance">الدين المتبقي</TableHead><TableHead>آخر معاملة</TableHead><TableHead className="customer-col-actions">الإجراءات</TableHead></TableRow></TableHeader>
+        <TableBody>{visibleCustomers.map((c) => <TableRow key={c.id}><TableCell className="customer-name-cell"><button type="button" className="customer-name-link" onClick={() => router.push(`/dashboard/customers/${c.id}`)}>{c.name}</button><div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs"><span className={`customer-channel-badge ${c.customer_type === 'online' ? 'is-online' : 'is-store'}`}>{c.customer_type === 'online' ? 'أونلاين' : 'داخل المحل'}</span>{c.governorate && <span className="text-slate-400">{c.governorate}</span>}</div></TableCell><TableCell><div className="flex items-center gap-2"><span dir="ltr" className="tabular-nums">{c.phone || '—'}</span>{c.phone && <a href={`https://wa.me/${normalizeCustomerPhone(c.phone).replace(/^0/, '964')}`} target="_blank" rel="noreferrer" aria-label={`واتساب ${c.name}`} className="inline-flex rounded-lg p-1.5 text-emerald-300 hover:bg-emerald-500/15"><MessageCircle className="h-4 w-4" /></a>}</div></TableCell><TableCell className="tabular-nums">{statsOf(c.id).invoice_count.toLocaleString('en-US')}</TableCell><TableCell className="tabular-nums">{formatMoney(statsOf(c.id).total_purchases)}</TableCell><TableCell className={`font-semibold tabular-nums ${statsOf(c.id).remaining_debt > 0 ? 'text-orange-300' : 'text-slate-500'}`}>{statsOf(c.id).remaining_debt > 0 ? formatMoney(statsOf(c.id).remaining_debt) : '—'}</TableCell><TableCell className="tabular-nums text-slate-300">{lastDate(statsOf(c.id).last_invoice_at) || '—'}</TableCell><TableCell><div className="customer-actions">{canManage && <><Button variant="ghost" size="sm" aria-label={`تعديل ${c.name}`} onClick={() => openEditCustomer(c)} className="border border-orange-500/25 bg-orange-500/15 text-orange-400 hover:bg-orange-500/25 hover:text-orange-300"><Pencil className="h-4 w-4" /><span className="sr-only">تعديل</span></Button><Button variant="ghost" size="sm" aria-label={`حذف ${c.name}`} onClick={() => removeCustomer(c.id)}><Trash2 className="w-4 h-4" /><span className="sr-only">حذف</span></Button></>}</div></TableCell></TableRow>)}</TableBody>
       </Table></div>}
       {filteredCustomers.length > 0 && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-400"><span>صفحة {page} من {pageCount}</span><div className="flex items-center gap-2"><Button variant="outline" size="sm" data-pagination disabled={page <= 1} onClick={() => setPage(current => current - 1)}>السابق</Button><Button variant="outline" size="sm" data-pagination disabled={page >= pageCount} onClick={() => setPage(current => current + 1)}>التالي</Button></div></div>}
       {editingCustomer && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-sm" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setEditingCustomer(null); }}><form onSubmit={saveCustomerEdit} className="w-full max-w-xl rounded-2xl border border-white/[0.07] bg-[#141417] p-6 shadow-2xl" dir="rtl"><div className="flex items-start justify-between gap-3"><div><p className="customers-kicker">دليل العملاء</p><h2 className="text-xl font-bold text-slate-100">تعديل بيانات العميل</h2></div><button type="button" aria-label="إغلاق" onClick={() => setEditingCustomer(null)} className="rounded-lg p-2 text-slate-400 hover:bg-[#18181B] hover:text-slate-300"><X className="h-5 w-5" /></button></div><div className="mt-5 grid gap-4 sm:grid-cols-2"><label className="grid gap-1.5 text-sm font-semibold text-slate-300">الاسم الكامل<input required value={editForm.name} onChange={event => setEditForm({ ...editForm, name: event.target.value })} className="h-10 rounded-xl border border-[#3F3F46] px-3 font-normal outline-none focus:border-orange-400" /></label><label className="grid gap-1.5 text-sm font-semibold text-slate-300">رقم الهاتف<input value={editForm.phone} onChange={event => setEditForm({ ...editForm, phone: event.target.value })} className="h-10 rounded-xl border border-[#3F3F46] px-3 font-normal outline-none focus:border-orange-400" /></label><label className="grid gap-1.5 text-sm font-semibold text-slate-300">المحافظة / المنطقة<input value={editForm.governorate} onChange={event => setEditForm({ ...editForm, governorate: event.target.value })} className="h-10 rounded-xl border border-[#3F3F46] px-3 font-normal outline-none focus:border-orange-400" /></label><label className="grid gap-1.5 text-sm font-semibold text-slate-300">العنوان التفصيلي<input value={editForm.address} onChange={event => setEditForm({ ...editForm, address: event.target.value })} className="h-10 rounded-xl border border-[#3F3F46] px-3 font-normal outline-none focus:border-orange-400" /></label><label className="grid gap-1.5 text-sm font-semibold text-slate-300 sm:col-span-2">نوع الزبون<select value={editForm.customer_type} onChange={event => setEditForm({ ...editForm, customer_type: event.target.value as 'online' | 'in_store' })} className="h-10 rounded-xl border border-[#3F3F46] bg-[#141417] px-3 font-normal outline-none focus:border-orange-400"><option value="in_store">زيارة للمحل</option><option value="online">أونلاين</option></select></label></div>{error && <p className="mt-4 rounded-xl bg-rose-500/15 px-3 py-2 text-sm text-rose-300">{error}</p>}<div className="mt-6 flex justify-start gap-2"><Button type="button" variant="outline" onClick={() => setEditingCustomer(null)}>إلغاء</Button><Button type="submit" disabled={savingEdit} className="bg-orange-500 text-white hover:bg-orange-600">{savingEdit ? 'جارٍ الحفظ...' : 'حفظ التعديل'}</Button></div></form></div>}
