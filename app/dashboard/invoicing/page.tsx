@@ -15,7 +15,8 @@ import { CheckCircle2 } from 'lucide-react';
 import { shareInvoiceViaWhatsApp } from '@/lib/whatsapp-invoice';
 import { logAuditEvent } from '@/lib/audit';
 import { invalidateCache } from '@/src/lib/fast-cache';
-import { normalizeCustomerPhone, normalizeCustomerText } from '@/lib/customer-normalization';
+import { normalizeCustomerPhone } from '@/lib/customer-normalization';
+import { findOrCreateCustomer } from '@/lib/customers';
 
 type Product = {
   id: string;
@@ -29,7 +30,7 @@ type Product = {
   min_quantity?: number;
 };
 type WarehouseStock = { product_id: string; warehouse_id: string; quantity: number };
-type Customer = { id: string; name: string; phone?: string; address?: string; governorate?: string; customer_type?: 'online' | 'in_store' | null; customer_channel?: 'online' | 'store' | null; balance?: number };
+type Customer = { id: string; name: string; phone?: string | null; address?: string | null; governorate?: string | null; customer_type?: 'online' | 'in_store' | null; customer_channel?: 'online' | 'store' | null; balance?: number | null };
 type CartLine = Product & { qty: number; price: number };
 
 const money = (value: number) => formatMoney(value);
@@ -204,24 +205,13 @@ export default function InvoicingPage() {
     try {
       let matchingCustomer: Customer | null = null;
       if (typedName || typedPhone) {
-        // Lookup is limited to the current account's customers (customers is loaded by organization_id).
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) throw new Error('يجب تسجيل الدخول أولاً');
-        const found = customers.find(c => typedPhone ? normalizeCustomerPhone(c.phone) === typedPhone : normalizeCustomerText(c.name) === normalizeCustomerText(typedName));
-        if (found) {
-          matchingCustomer = found;
-          const changes: Record<string, string> = {};
-          if (typedPhone && normalizeCustomerPhone(found.phone) !== typedPhone) changes.phone = typedPhone;
-          if (typedAddress && typedAddress !== found.address) changes.address = typedAddress;
-          if (Object.keys(changes).length) {
-            const { error } = await supabase.from('customers').update(changes).eq('id', found.id);
-            if (error) throw error;
-          }
-        } else {
-          const { data, error } = await supabase.from('customers').insert([{ name: typedName || typedPhone, phone: typedPhone || null, address: typedAddress || null, customer_type: customerType, organization_id: organizationId, user_id: user.id }]).select().single();
+        // The DB matches within this store by normalized phone/name, so a returning customer is never duplicated.
+        const { customer: found, created } = await findOrCreateCustomer({ name: typedName, phone: typedPhone, address: typedAddress, customer_type: customerType });
+        matchingCustomer = found;
+        if (created) setCustomers([...customers, found]);
+        else if (typedAddress && typedAddress !== found.address) {
+          const { error } = await supabase.from('customers').update({ address: typedAddress }).eq('id', found.id);
           if (error) throw error;
-          matchingCustomer = data;
-          setCustomers([...customers, data]);
         }
       }
       const payload: any = {
