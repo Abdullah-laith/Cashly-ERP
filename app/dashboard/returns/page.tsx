@@ -2,7 +2,7 @@
 
 import { friendlyError } from '@/lib/friendly-error';
 import { currencySymbol, formatMoney, getSystemCurrency, useCurrencySubscription } from '@/lib/currency';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, MessageCircle, PackageCheck, PackageX, Printer, RotateCcw, Search, Undo2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Card, CardContent } from '@/components/ui/card';
@@ -67,7 +67,9 @@ export default function ReturnsPage() {
   const startDateIso = range?.start.toISOString() ?? '';
   const endDateIso = range?.end.toISOString() ?? '';
 
+  const loadSeq = useRef(0);
   const loadData = useCallback(async () => {
+    const seq = ++loadSeq.current;
     const cacheKey = `returns:${startDateIso}:${endDateIso}`;
     const cached = getCached<{ invoices: ReturnInvoice[]; totalPeriodInvoices: number }>(cacheKey);
     if (cached) { setInvoices(cached.invoices); setTotalPeriodInvoices(cached.totalPeriodInvoices); setLoading(false); }
@@ -95,6 +97,8 @@ export default function ReturnsPage() {
         }
         for (const row of rows) row.items = grouped.get(row.id) || [];
       }
+      // A newer period selection started its own load; drop this stale result.
+      if (seq !== loadSeq.current) return;
       setCached(cacheKey, { invoices: rows, totalPeriodInvoices: count || 0 });
       setInvoices(rows);
       setTotalPeriodInvoices(count || 0);

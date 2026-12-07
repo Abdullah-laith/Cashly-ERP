@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { isMonthKey, monthKeyToDate } from '@/lib/month-selection';
 import { ChevronLeft, Download, Printer, Search, MessageCircle, X } from 'lucide-react';
@@ -59,7 +59,9 @@ export default function ReportsPage() {
     else if (period === 'all') setPeriodSelection(current => ({ ...current, mode: 'all' }));
   }, [params, setPeriodSelection]);
   const reportPeriod = useMemo(() => selectionToPeriod(periodSelection), [periodSelection]);
-  const load = useCallback(async () => { if (!reportPeriod || !canViewReports) return; setLoading(true); setError(null); try { setData(await getReportsData(reportPeriod, { canViewProfit, canViewCost })); } catch (reason) { setError(reason instanceof Error ? reason.message : 'تعذر تحميل بيانات التقارير'); } finally { setLoading(false); } }, [reportPeriod, canViewReports, canViewProfit, canViewCost]);
+  // Only the latest request may write: switching period (or a ?month= link) must not be overwritten by a slower earlier load.
+  const loadSeq = useRef(0);
+  const load = useCallback(async () => { if (!reportPeriod || !canViewReports) return; const seq = ++loadSeq.current; setLoading(true); setError(null); try { const next = await getReportsData(reportPeriod, { canViewProfit, canViewCost }); if (seq === loadSeq.current) setData(next); } catch (reason) { if (seq === loadSeq.current) setError(reason instanceof Error ? reason.message : 'تعذر تحميل بيانات التقارير'); } finally { if (seq === loadSeq.current) setLoading(false); } }, [reportPeriod, canViewReports, canViewProfit, canViewCost]);
   useEffect(() => { void load(); }, [load]);
   const periodLabel = periodSelection.mode === 'custom' ? `${periodSelection.startDate} — ${periodSelection.endDate}` : periodSelection.mode === 'monthly' ? monthTitle.format(new Date(`${periodSelection.month}-15T12:00:00+03:00`)) : periodSelection.mode === 'yearly' ? `عام ${periodSelection.year}` : periodSelection.mode === 'all' ? 'كل الفترات' : periodSelection.date;
   const filteredInvoices = data.invoices.filter(row => (!paymentFilter || paymentKey(row.paymentType) === paymentFilter) && `${row.invoiceNumber} ${row.customerName} ${row.paymentType}`.toLowerCase().includes(invoiceSearch.toLowerCase()));

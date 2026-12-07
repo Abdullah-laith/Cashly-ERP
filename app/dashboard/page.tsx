@@ -145,7 +145,9 @@ export default function DashboardPage() {
   const selectedPeriodLabel = period === 'month' && periodSelection.month !== baghdadDateKey(now || new Date()).slice(0, 7)
     ? new Intl.DateTimeFormat('ar-IQ-u-nu-latn', { month: 'long', year: 'numeric' }).format(new Date(`${periodSelection.month}-01T00:00:00+03:00`))
     : periodLabel[period];
+  const fetchSeq = useRef(0);
   const fetchDashboard = useCallback(async () => {
+    const seq = ++fetchSeq.current;
     const range = periodRange(periodSelection);
     const cacheKey = `dashboard:${organizationId || 'default'}:${range?.start.toISOString() || 'all'}:${range?.end.toISOString() || 'all'}`;
     const cached = getCached<{ invoices: Invoice[]; invoiceItems: InvoiceItem[]; stats: typeof stats; lowStock: LowStockProduct[]; debtors: ReceivableCustomer[] }>(cacheKey);
@@ -172,7 +174,10 @@ export default function DashboardPage() {
       loadDrawerReport().catch(() => null),
     ]);
     const invoiceIds = (invoiceResult.data || []).map(invoice => invoice.id).filter(Boolean);
-    const itemsResult = invoiceIds.length ? await supabase.from('invoice_items_costed').select('invoice_id, product_id, quantity, price, cost_price, products(name)').in('invoice_id', invoiceIds) : { data: [], error: null };
+    const itemsResultPromise = invoiceIds.length ? supabase.from('invoice_items_costed').select('invoice_id, product_id, quantity, price, cost_price, products(name)').in('invoice_id', invoiceIds) : { data: [], error: null };
+    const itemsResult = await itemsResultPromise;
+    // A newer period selection started its own load; drop this stale result.
+    if (seq !== fetchSeq.current) return;
     for (const [label, result] of [['invoices', invoiceResult], ['purchases', purchasesResult], ['expenses', expensesResult], ['expense vouchers', expenseVouchersResult], ['receipts', receiptsResult]] as const) {
       if (result.error) console.error(`Failed to load dashboard ${label}:`, result.error.message);
     }

@@ -2,7 +2,7 @@
 
 import { friendlyError } from '@/lib/friendly-error';
 import { currencySymbol, getSystemCurrency, useCurrencySubscription } from '@/lib/currency';
-import { useCallback, useState, useEffect, useMemo } from 'react';
+import { useCallback, useState, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -119,7 +119,9 @@ export default function SalesHistoryPage() {
   const startDateIso = range?.start.toISOString() ?? '';
   const endDateIso = range?.end.toISOString() ?? '';
 
+  const fetchSeq = useRef(0);
   const fetchInvoices = useCallback(async () => {
+    const seq = ++fetchSeq.current;
     const cacheKey = `sales:${startDateIso}:${endDateIso}`;
     const cached = getCached<Invoice[]>(cacheKey);
     if (cached && cached.every(row => 'warehouse_name' in row && 'cost_total' in row)) { setInvoices(cached); setLoading(false); }
@@ -149,6 +151,8 @@ export default function SalesHistoryPage() {
           current.cost += cost; current.profit += revenue - cost; totals.set(item.invoice_id, current);
         }
         const enriched = rows.map(row => ({ ...row, warehouse_name: row.warehouse_id ? warehouseNames.get(row.warehouse_id) || 'مخزن غير معروف' : 'غير محدد', cost_total: totals.get(row.id)?.cost || 0, profit_total: totals.get(row.id)?.profit || 0 }));
+        // A newer period selection started its own load; drop this stale result.
+        if (seq !== fetchSeq.current) return;
         setCached(cacheKey, enriched);
         setInvoices(enriched);
       }
