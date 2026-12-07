@@ -32,7 +32,7 @@ export function CurrencyInput({ value, onValueChange, className, ...props }: Cur
   return <Input
     {...props}
     type="text"
-    inputMode="numeric"
+    inputMode="decimal"
     dir="ltr"
     className={cn('text-right', className)}
     value={display}

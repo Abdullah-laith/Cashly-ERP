@@ -7,14 +7,14 @@ import { ChevronLeft, Download, Printer, Search, MessageCircle, X } from 'lucide
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { PeriodNavigator, createPeriodSelection, localDateKey, type PeriodSelection } from '@/components/ui/PeriodNavigator';
-import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
+import { currencySymbol, formatMoney, useCurrencySubscription } from '@/lib/currency';
 import { exportToCSV } from '@/lib/export-csv';
 import { getWhatsAppUrl } from '@/lib/support';
 import { getReportsData, paymentKey, type ReportPeriodSelection, type ReportsData } from '@/lib/reports';
 import { useOrganization } from '@/components/organization-provider';
 
 const emptyData: ReportsData = { invoices: [], products: [], customerDebts: [], supplierDebt: null, sales: 0, netSales: 0, expenses: 0, receivables: 0, invoiceCount: 0, paymentTotals: {}, topProducts: [] };
-const money = (value: number | undefined) => `${Math.round(Number(value || 0)).toLocaleString('en-US')} ${currencySymbol()}`;
+const money = (value: number | undefined) => formatMoney(Number(value || 0));
 const number = (value: number | undefined) => Math.round(Number(value || 0)).toLocaleString('en-US');
 const tabs = [['profit', 'الأرباح والمبيعات'], ['inventory', 'جرد المخزون'], ['debts', 'الديون والتحصيل'], ['other', 'تقرير إضافي']] as const;
 type Tab = typeof tabs[number][0];

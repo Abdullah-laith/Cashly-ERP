@@ -1,7 +1,7 @@
 'use client';
 
 import { friendlyError } from '@/lib/friendly-error';
-import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
+import { CURRENCIES, currencyDecimals, currencySymbol, formatMoney, rateLabel, strongWeak, unitsPer, useCurrencySubscription } from '@/lib/currency';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { toast } from 'sonner';
@@ -32,7 +32,7 @@ type WarehouseStock = { product_id: string; warehouse_id: string; quantity: numb
 type Customer = { id: string; name: string; phone?: string; address?: string; governorate?: string; customer_type?: 'online' | 'in_store' | null; customer_channel?: 'online' | 'store' | null; balance?: number };
 type CartLine = Product & { qty: number; price: number };
 
-const money = (value: number) => `${value.toLocaleString('en-US')} ${currencySymbol()}`;
+const money = (value: number) => formatMoney(value);
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Baghdad', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const newInvoiceNumber = () => `INV-${Date.now().toString().slice(-8)}${Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`;
 const normalizeDigits = (value: string) => value.replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
@@ -40,7 +40,7 @@ const numberValue = (value: string) => Number(normalizeDigits(value)) || 0;
 
 export default function InvoicingPage() {
   useCurrencySubscription();
-  const { organization, organizationId, can } = useOrganization();
+  const { organization, organizationId, can, refreshOrganization } = useOrganization();
   const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [warehouses, setWarehouses] = useState<any[]>([]);
@@ -63,7 +63,8 @@ export default function InvoicingPage() {
   const [shipping, setShipping] = useState('');
   const [payment, setPayment] = useState<'cash' | 'credit'>('cash');
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'qi_card' | 'zain_cash' | 'balance'>('cash');
-  const [paymentCurrency, setPaymentCurrency] = useState<'IQD' | 'USD'>('IQD');
+  const [paymentCurrency, setPaymentCurrency] = useState('');
+  const [rateDraft, setRateDraft] = useState('');
   const [received, setReceived] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
@@ -130,9 +131,26 @@ export default function InvoicingPage() {
   const discountNumber = numberValue(discount);
   const shippingNumber = delivery ? numberValue(shipping) : 0;
   const receivedNumber = numberValue(received);
-  const selectedPaymentCurrency = organization.supports_usd_pricing ? paymentCurrency : (organization.default_currency === 'USD' ? 'USD' : 'IQD');
-  const exchangeRate = Math.max(1, Number(organization.usd_exchange_rate) || 1500);
-  const currencyMultiplier = selectedPaymentCurrency === organization.default_currency ? 1 : organization.default_currency === 'IQD' ? exchangeRate : 1 / exchangeRate;
+  const baseCurrency = organization.default_currency || 'IQD';
+  const savedRate = Number(organization.exchange_rate) || 0;
+  const exchangeRate = numberValue(rateDraft) || savedRate;
+  const secondCurrency = organization.secondary_currency && savedRate > 0 ? organization.secondary_currency : '';
+  const [strongCurrency, weakCurrency] = secondCurrency ? strongWeak(baseCurrency, secondCurrency) : ['', ''];
+  // Rates move daily: whatever the cashier types becomes the store's rate for every device.
+  const commitRate = async () => {
+    const next = numberValue(rateDraft);
+    if (!rateDraft || next === savedRate) return setRateDraft('');
+    if (!(next > 0)) { setRateDraft(''); return toast.error('سعر صرف غير صالح'); }
+    const { error } = await supabase.rpc('set_exchange_rate', { p_rate: next });
+    if (error) return toast.error(`تعذر حفظ سعر الصرف: ${friendlyError(error)}`);
+    toast.success(`سعر الصرف اليوم: ${rateLabel(baseCurrency, secondCurrency, next)}`);
+    await refreshOrganization(); setRateDraft('');
+  };
+  const selectedPaymentCurrency = secondCurrency && paymentCurrency === secondCurrency ? secondCurrency : baseCurrency;
+  const paysInSecond = selectedPaymentCurrency !== baseCurrency;
+  // base units per 1 unit of the currency the customer pays in
+  const currencyMultiplier = unitsPer(baseCurrency, selectedPaymentCurrency, exchangeRate || 1);
+  const inPaymentCurrency = (value: number) => { const factor = 10 ** currencyDecimals(selectedPaymentCurrency); return Math.round(value / currencyMultiplier * factor) / factor; };
   const receivedInBaseCurrency = receivedNumber * currencyMultiplier;
   const normalizedDiscount = discountMode === 'percent'
     ? Math.min(100, Math.max(0, discountNumber))
@@ -141,6 +159,8 @@ export default function InvoicingPage() {
   const total = Math.max(0, subtotal - discountValue + shippingNumber);
   const due = Math.max(0, total - receivedInBaseCurrency);
   const change = Math.max(0, receivedInBaseCurrency - total);
+  // the smallest coin of the paying currency, so 66.67 $ counts as a full 100,000 د.ع
+  const tolerance = currencyMultiplier * 10 ** -currencyDecimals(selectedPaymentCurrency);
 
   const addProduct = (product: Product) => {
     const line = cart.find(item => item.id === product.id);
@@ -175,6 +195,7 @@ export default function InvoicingPage() {
   const saveInvoice = async (print = false) => {
     if (saving) return;
     if (!cart.length) { soundEngine.playError(); return toast.error('أضف مادة واحدة على الأقل'); }
+    if (payment === 'cash' && paysInSecond && receivedNumber > 0 && due > tolerance) { soundEngine.playError(); return toast.error('المبلغ المستلم أقل من الإجمالي؛ كمّله أو خلي الفاتورة آجل'); }
     const typedName = customer.name.trim();
     const typedPhone = normalizeCustomerPhone(customer.phone);
     const typedAddress = customer.address.trim();
@@ -206,7 +227,7 @@ export default function InvoicingPage() {
       const payload: any = {
         invoice_number: invoiceNumber, customer_id: matchingCustomer?.id || null,
         customer_name: matchingCustomer?.name || 'عميل نقدي', customer_phone: typedPhone || matchingCustomer?.phone || null,
-        total_amount: total, payment_type: payment, payment_currency: selectedPaymentCurrency, exchange_rate: selectedPaymentCurrency === organization.default_currency ? 1 : exchangeRate, remaining_debt: payment === 'cash' ? 0 : due,
+        total_amount: total, payment_type: payment, payment_currency: selectedPaymentCurrency, exchange_rate: secondCurrency ? exchangeRate : 1, remaining_debt: payment === 'cash' || due <= tolerance ? 0 : due,
         received_amount: payment === 'cash' ? total : receivedInBaseCurrency,
         created_at: (() => {
           const selected = invoiceDate ? new Date(`${invoiceDate}T00:00:00+03:00`) : new Date();
@@ -261,7 +282,7 @@ export default function InvoicingPage() {
         discountMode,
         shipping: shippingNumber,
         total,
-        currency: organization.default_currency,
+        currency: baseCurrency, paymentCurrency: selectedPaymentCurrency, exchangeRate: payload.exchange_rate, rateCurrency: secondCurrency,
       };
       soundEngine.playSaleSuccess();
       void logAuditEvent({ action: 'create_sale', entityType: 'invoice', entityId: String((invoice as { id: string }).id), details: { invoice_number: payload.invoice_number, customer: payload.customer_name, total: total, items: cart.length } });
@@ -345,12 +366,14 @@ export default function InvoicingPage() {
           <div className="min-h-0 overflow-y-auto space-y-2 border-y border-white/[0.07] py-2">{cart.length === 0 && <div className="text-center text-sm text-slate-400 py-8">السلة فارغة</div>}{cart.map(line => <div key={line.id} className="rounded-lg border border-white/[0.07] bg-[#0D1626] p-2 space-y-2"><div className="flex items-center justify-between gap-2 text-sm font-bold"><span className="truncate">{line.name}</span><button type="button" aria-label="حذف" data-sound="custom" onClick={() => { soundEngine.playDelete(); setCart(cart.filter(x => x.id !== line.id)); }} className="shrink-0 rounded p-1 hover:bg-rose-500/15"><Trash2 className="w-4 text-red-400" /></button></div><div className="flex items-center justify-between gap-2"><Input type="text" inputMode="decimal" placeholder="0" value={priceDrafts[line.id] ?? String(line.price)} onChange={e => setPriceDrafts({ ...priceDrafts, [line.id]: normalizeDigits(e.target.value) })} onBlur={e => commitPriceDraft(line.id, e.target.value)} className="h-7 w-20 bg-[#141417] border-white/[0.07] text-xs" /><div className="flex items-center gap-1"><button type="button" data-sound="custom" onClick={() => { soundEngine.playDelete(); changeQty(line.id, -1); }} className="p-1 bg-[#18181B] rounded"><Minus className="w-3" /></button><Input type="text" inputMode="decimal" value={quantityDrafts[line.id] ?? String(line.qty)} onChange={e => setQuantityDrafts({ ...quantityDrafts, [line.id]: normalizeDigits(e.target.value) })} onBlur={e => commitQtyDraft(line.id, e.target.value)} className="h-7 w-12 bg-[#141417] border-white/[0.07] px-1 text-center text-xs" /><button type="button" data-sound="custom" onClick={() => { soundEngine.playAddCart(); changeQty(line.id, 1); }} className="p-1 bg-[#18181B] rounded"><Plus className="w-3" /></button></div><span className="min-w-20 text-left text-sm font-extrabold text-emerald-400">{money(line.price * line.qty)}</span></div></div>)}</div>
           <div className="shrink-0 space-y-2 text-sm"><div className="grid grid-cols-2 gap-2 text-xs">{([['cash', 'نقدي / مدفوع'], ['credit', 'آجل / دين']] as const).map(([key, label]) => <button type="button" key={key} onClick={() => setPayment(key)} className={`py-1.5 rounded border ${payment === key ? 'border-orange-500 bg-orange-500 text-white' : 'border-white/[0.07] text-slate-400'}`}>{label}</button>)}</div>
           <div className="grid grid-cols-4 gap-1.5 text-xs">{([['cash', 'كاش'], ['qi_card', 'كي كارد'], ['zain_cash', 'زين كاش'], ['balance', 'رصيد']] as const).map(([key, label]) => <button type="button" key={key} onClick={() => setPaymentMethod(key)} className={`py-1.5 rounded border ${paymentMethod === key ? 'border-orange-500 bg-orange-500 text-white' : 'border-white/[0.07] text-slate-400'}`}>{label}</button>)}</div>
-          {organization.supports_usd_pricing && <div className="grid grid-cols-2 gap-2 text-xs">{([['IQD', 'دينار عراقي'], ['USD', 'دولار أمريكي']] as const).map(([code, label]) => <button type="button" key={code} onClick={() => setPaymentCurrency(code)} className={`rounded border py-1.5 ${selectedPaymentCurrency === code ? 'border-blue-600 bg-blue-600 text-white' : 'border-white/[0.07] text-slate-300'}`}>{label}</button>)}</div>}
+          {secondCurrency && <div className="grid grid-cols-2 gap-2 text-xs" role="group" aria-label="عملة الدفع">{[baseCurrency, secondCurrency].map(code => <button type="button" key={code} aria-pressed={selectedPaymentCurrency === code} onClick={() => { setPaymentCurrency(code); setReceived(''); }} className={`rounded border py-1.5 ${selectedPaymentCurrency === code ? 'border-orange-500 bg-orange-500 text-white' : 'border-white/[0.07] text-slate-300'}`}>{CURRENCIES.find(item => item.code === code)?.name || code} {currencySymbol(code)}</button>)}</div>}
+          {secondCurrency && <label className="flex items-center gap-2 text-xs text-slate-300"><span className="shrink-0">سعر الصرف اليوم: 1 {currencySymbol(strongCurrency)} =</span><CurrencyInput aria-label="سعر الصرف اليوم" value={rateDraft || String(savedRate)} onValueChange={setRateDraft} onBlur={() => void commitRate()} onKeyDown={event => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur(); }} className="h-8 min-w-0 flex-1 bg-[#141417] border-white/[0.07]" /><span className="shrink-0">{currencySymbol(weakCurrency)}</span></label>}
           <div className="flex items-center justify-between gap-2"><span className="text-slate-400">المجموع الفرعي</span><b>{money(subtotal)}</b></div>
           {(can('apply_discounts') || delivery) && <div className="flex items-center gap-2">{can('apply_discounts') && <><span className="text-slate-400">الخصم</span><div className="flex rounded border border-white/[0.07] p-0.5"><button type="button" onClick={() => setDiscountMode('amount')} className={`px-2 py-0.5 text-xs rounded ${discountMode === 'amount' ? 'bg-orange-500 text-white' : ''}`}>{currencySymbol()}</button><button type="button" onClick={() => setDiscountMode('percent')} className={`px-2 py-0.5 text-xs rounded ${discountMode === 'percent' ? 'bg-orange-500 text-white' : ''}`}>%</button></div><CurrencyInput placeholder="0" value={discount} onValueChange={setDiscount} className="h-8 min-w-0 flex-1 bg-[#141417] border-white/[0.07]" /></>}{delivery && <><span className="text-slate-400">التوصيل</span><CurrencyInput placeholder="0" value={shipping} onValueChange={setShipping} className="h-8 w-24 bg-[#141417] border-white/[0.07]" /></>}</div>}
           <div className="flex items-center justify-between border-t border-white/[0.07] pt-2 font-bold"><span>الإجمالي</span><span className="text-2xl text-emerald-400">{money(total)}</span></div>
-          {payment !== 'cash' && <div className="flex items-center gap-2"><span className="shrink-0 text-xs">المدفوع ({selectedPaymentCurrency === 'USD' ? '$' : 'د.ع'})</span><CurrencyInput placeholder="0" value={received} onValueChange={setReceived} className="h-8 min-w-0 flex-1 bg-[#141417] border-white/[0.07]" /><button type="button" onClick={() => setReceived(String(Math.round(total / currencyMultiplier * 100) / 100))} className="shrink-0 rounded border border-orange-500/40 px-2 py-1 text-xs text-orange-300 hover:bg-orange-500/15">كامل</button></div>}
-          {payment !== 'cash' && <div className="text-xs text-amber-400">{due > 0 ? `المتبقي دين: ${money(due)}` : `الباقي للزبون: ${money(change)}`}</div>}
+          {paysInSecond && <div className="flex items-center justify-between gap-2 rounded-lg border border-orange-500/30 bg-orange-500/10 px-2 py-1.5"><span className="text-xs text-slate-300">المطلوب بـ{currencySymbol(selectedPaymentCurrency)}</span><b className="text-lg text-orange-300">{formatMoney(inPaymentCurrency(total), selectedPaymentCurrency)}</b></div>}
+          {(payment !== 'cash' || paysInSecond) && <div className="flex items-center gap-2"><span className="shrink-0 text-xs">{payment === 'cash' ? 'المستلم' : 'المدفوع'} ({currencySymbol(selectedPaymentCurrency)})</span><CurrencyInput placeholder="0" value={received} onValueChange={setReceived} className="h-8 min-w-0 flex-1 bg-[#141417] border-white/[0.07]" /><button type="button" onClick={() => setReceived(String(inPaymentCurrency(total)))} className="shrink-0 rounded border border-orange-500/40 px-2 py-1 text-xs text-orange-300 hover:bg-orange-500/15">كامل</button></div>}
+          {(payment !== 'cash' || (paysInSecond && receivedNumber > 0)) && <div className="text-xs text-amber-400">{due > tolerance ? `${payment === 'cash' ? 'المبلغ ناقص' : 'المتبقي دين'}: ${money(due)}` : `الباقي للزبون: ${money(change)}`}</div>}
           {showNotes || notes ? <textarea autoFocus={!notes} value={notes} onChange={e => setNotes(e.target.value)} placeholder="ملاحظات الفاتورة" className="w-full h-12 bg-[#141417] border-white/[0.07] border rounded-lg p-2 text-sm resize-none" /> : <button type="button" onClick={() => setShowNotes(true)} className="text-xs text-orange-300 hover:underline">+ ملاحظة</button>}
           <div className="flex gap-2 print:hidden"><button type="button" disabled={saving} onClick={() => saveInvoice(false)} className="flex-[2] rounded-lg bg-emerald-600 hover:bg-emerald-500 py-2.5 font-bold disabled:opacity-50">{saving ? 'جار الحفظ...' : 'إتمام البيع'}</button><button type="button" disabled={saving} onClick={() => saveInvoice(true)} className="flex-1 rounded-lg border border-white/[0.07] py-2 text-xs flex items-center justify-center gap-1 disabled:opacity-50"><Printer className="w-4" /> حفظ وطباعة</button><button type="button" onClick={suspendInvoice} className="flex-1 rounded-lg border border-white/[0.07] py-2 text-xs flex items-center justify-center gap-1"><ClipboardList className="w-4" /> تعليق</button></div></div>
           {showPostSaleModal && postSaleInvoice && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 print:hidden"><div className="w-full max-w-md rounded-2xl bg-[#141417] p-6 text-center shadow-2xl" dir="rtl"><CheckCircle2 className="mx-auto mb-3 h-14 w-14 text-emerald-500" /><h2 className="text-xl font-bold">تم إتمام البيع وحفظ الفاتورة بنجاح</h2><p className="mt-2 text-sm text-slate-400">رقم الفاتورة: <strong>{postSaleInvoice.invoiceNumber}</strong></p><p className="text-lg font-bold text-orange-300">{money(postSaleInvoice.total)}</p><p className="mt-4 font-semibold">هل تريد طباعة الفاتورة؟</p><div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2"><button type="button" data-sound="custom" onClick={() => { setShowPostSaleModal(false); soundEngine.playPrint(); if (postSaleInvoice) void printInvoicePDF(postSaleInvoice, organization); }} className="rounded-lg bg-orange-500 px-4 py-3 font-bold text-white">نعم، طباعة الفاتورة (PDF)</button><button type="button" data-sound="custom" onClick={() => { soundEngine.playPrint(); if (postSaleInvoice) shareInvoiceViaWhatsApp(postSaleInvoice, organization); }} className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-4 py-3 font-bold text-emerald-300 hover:bg-emerald-500/15">إرسال واتساب</button><button type="button" onClick={() => { setShowPostSaleModal(false); setPostSaleInvoice(null); }} className="rounded-lg border border-white/[0.07] px-4 py-3 font-bold text-slate-300">لا، بيع جديد</button></div></div></div>}

@@ -1,5 +1,5 @@
 import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
-import type { InvoiceData, InvoiceOrganization } from '@/lib/print-engine';
+import { exchangeRows, type InvoiceData, type InvoiceOrganization } from '@/lib/print-engine';
 
 const normalizeIraqiPhone = (phone?: string) => {
   const digits = (phone || '').replace(/\D/g, '');
@@ -29,6 +29,8 @@ export function formatInvoiceWhatsApp(invoice: InvoiceData, organization?: Invoi
     `الخصم: ${discount}`,
     invoice.shipping ? `التوصيل: ${money(invoice.shipping)}` : '',
     `*الإجمالي الصافي: ${money(invoice.total)}*`,
+    exchangeRows(invoice) ? `سعر الصرف اليوم: ${exchangeRows(invoice)!.rate}
+${exchangeRows(invoice)!.label}: ${exchangeRows(invoice)!.amount}` : '',
     '',
     'شكراً لتعاملكم معنا.',
   ].filter(Boolean).join('\n');
