@@ -17,6 +17,7 @@ import { logAuditEvent } from '@/lib/audit';
 import { invalidateCache } from '@/src/lib/fast-cache';
 import { normalizeCustomerPhone } from '@/lib/customer-normalization';
 import { findOrCreateCustomer } from '@/lib/customers';
+import { CustomerPicker, type CustomerDraft } from '@/components/invoices/CustomerPicker';
 
 type Product = {
   id: string;
@@ -50,7 +51,8 @@ export default function InvoicingPage() {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('الكل');
-  const [customer, setCustomer] = useState({ name: '', phone: '', address: '' });
+  const [customer, setCustomer] = useState<CustomerDraft>({ name: '', phone: '', address: '' });
+  const phoneInputRef = useRef<HTMLInputElement>(null);
   const [customerType, setCustomerType] = useState<'online' | 'in_store'>('in_store');
   const [postSaleInvoice, setPostSaleInvoice] = useState<InvoiceData | null>(null);
   const [showPostSaleModal, setShowPostSaleModal] = useState(false);
@@ -206,7 +208,8 @@ export default function InvoicingPage() {
       let matchingCustomer: Customer | null = null;
       if (typedName || typedPhone) {
         // The DB matches within this store by normalized phone/name, so a returning customer is never duplicated.
-        const { customer: found, created } = await findOrCreateCustomer({ name: typedName, phone: typedPhone, address: typedAddress, customer_type: customerType });
+        const picked = customer.id ? customers.find(item => item.id === customer.id) : undefined;
+        const { customer: found, created } = picked ? { customer: picked, created: false } : await findOrCreateCustomer({ name: typedName, phone: typedPhone, address: typedAddress, customer_type: customerType });
         matchingCustomer = found;
         if (created) setCustomers([...customers, found]);
         else if (typedAddress && typedAddress !== found.address) {
@@ -289,7 +292,7 @@ export default function InvoicingPage() {
       } else {
         setShowPostSaleModal(true);
       }
-      setInvoiceNumber(newInvoiceNumber()); setCart([]); setReceived(''); setDiscount(''); setShipping(''); setNotes(''); setShowNotes(false); setDelivery(false);
+      setInvoiceNumber(newInvoiceNumber()); setCart([]); setCustomer({ name: '', phone: '', address: '' }); setReceived(''); setDiscount(''); setShipping(''); setNotes(''); setShowNotes(false); setDelivery(false);
     } catch (error: any) {
       soundEngine.playError();
       const message = error?.code === 'PGRST202'
@@ -350,8 +353,8 @@ export default function InvoicingPage() {
 
         <aside className="bg-[#141417] border border-white/[0.07] rounded-2xl p-3 flex flex-col gap-2 overflow-hidden h-fit max-h-[calc(100vh-5.5rem)] xl:sticky xl:top-4">
           <div className="flex items-center justify-between gap-2"><h2 className="font-bold text-lg">الفاتورة</h2><button type="button" onClick={() => setShowSuspended(true)} className="rounded-lg bg-orange-500 px-3 py-2 text-xs font-bold text-white shadow-sm hover:bg-orange-600">الفواتير المعلقة ({suspended.length})</button><span className="text-xs text-slate-400">{cart.length} مواد</span></div>
-          <Input placeholder="اسم الزبون (اختياري)" value={customer.name} onChange={e => setCustomer({ ...customer, name: e.target.value })} className="h-9 shrink-0 w-full bg-[#141417] border-white/[0.07]" />
-          <div className="shrink-0 space-y-2"><div className="grid grid-cols-2 gap-2"><Input placeholder="رقم الهاتف" value={customer.phone} onChange={e => setCustomer({ ...customer, phone: e.target.value })} className="h-9 w-full bg-[#141417] border-white/[0.07]" /><Input placeholder="العنوان / المنطقة" value={customer.address} onChange={e => setCustomer({ ...customer, address: e.target.value })} className="h-9 w-full bg-[#141417] border-white/[0.07]" /></div><div className="flex items-center gap-2 text-xs"><div className="grid flex-1 grid-cols-2 gap-1 rounded-lg border border-white/[0.07] bg-[#141417] p-1">{([['in_store', 'داخل المحل'], ['online', 'أونلاين']] as const).map(([key, label]) => <button key={key} type="button" onClick={() => setCustomerType(key)} className={`rounded py-1.5 ${customerType === key ? 'bg-orange-500 text-white' : 'text-slate-400'}`}>{label}</button>)}</div><button type="button" aria-pressed={delivery} onClick={() => setDelivery(d => !d)} className={`rounded-full border px-4 py-2 font-bold ${delivery ? 'border-orange-500 bg-orange-500 text-white' : 'border-white/[0.07] text-slate-400'}`}>توصيل</button></div></div>
+          <CustomerPicker className="shrink-0" customers={customers} value={customer} onChange={setCustomer} onAddNew={() => phoneInputRef.current?.focus()} />
+          <div className="shrink-0 space-y-2"><div className="grid grid-cols-2 gap-2"><Input ref={phoneInputRef} autoComplete="off" placeholder="رقم الهاتف" value={customer.phone} onChange={e => setCustomer({ ...customer, id: undefined, phone: e.target.value })} className="h-9 w-full bg-[#141417] border-white/[0.07]" /><Input autoComplete="off" placeholder="العنوان / المنطقة" value={customer.address} onChange={e => setCustomer({ ...customer, address: e.target.value })} className="h-9 w-full bg-[#141417] border-white/[0.07]" /></div><div className="flex items-center gap-2 text-xs"><div className="grid flex-1 grid-cols-2 gap-1 rounded-lg border border-white/[0.07] bg-[#141417] p-1">{([['in_store', 'داخل المحل'], ['online', 'أونلاين']] as const).map(([key, label]) => <button key={key} type="button" onClick={() => setCustomerType(key)} className={`rounded py-1.5 ${customerType === key ? 'bg-orange-500 text-white' : 'text-slate-400'}`}>{label}</button>)}</div><button type="button" aria-pressed={delivery} onClick={() => setDelivery(d => !d)} className={`rounded-full border px-4 py-2 font-bold ${delivery ? 'border-orange-500 bg-orange-500 text-white' : 'border-white/[0.07] text-slate-400'}`}>توصيل</button></div></div>
           <div className="min-h-0 overflow-y-auto space-y-2 border-y border-white/[0.07] py-2">{cart.length === 0 && <div className="text-center text-sm text-slate-400 py-8">السلة فارغة</div>}{cart.map(line => <div key={line.id} className="rounded-lg border border-white/[0.07] bg-[#0D1626] p-2 space-y-2"><div className="flex items-center justify-between gap-2 text-sm font-bold"><span className="truncate">{line.name}</span><button type="button" aria-label="حذف" data-sound="custom" onClick={() => { soundEngine.playDelete(); setCart(cart.filter(x => x.id !== line.id)); }} className="shrink-0 rounded p-1 hover:bg-rose-500/15"><Trash2 className="w-4 text-red-400" /></button></div><div className="flex items-center justify-between gap-2"><Input type="text" inputMode="decimal" placeholder="0" value={priceDrafts[line.id] ?? String(line.price)} onChange={e => setPriceDrafts({ ...priceDrafts, [line.id]: normalizeDigits(e.target.value) })} onBlur={e => commitPriceDraft(line.id, e.target.value)} className="h-7 w-20 bg-[#141417] border-white/[0.07] text-xs" /><div className="flex items-center gap-1"><button type="button" data-sound="custom" onClick={() => { soundEngine.playDelete(); changeQty(line.id, -1); }} className="p-1 bg-[#18181B] rounded"><Minus className="w-3" /></button><Input type="text" inputMode="decimal" value={quantityDrafts[line.id] ?? String(line.qty)} onChange={e => setQuantityDrafts({ ...quantityDrafts, [line.id]: normalizeDigits(e.target.value) })} onBlur={e => commitQtyDraft(line.id, e.target.value)} className="h-7 w-12 bg-[#141417] border-white/[0.07] px-1 text-center text-xs" /><button type="button" data-sound="custom" onClick={() => { soundEngine.playAddCart(); changeQty(line.id, 1); }} className="p-1 bg-[#18181B] rounded"><Plus className="w-3" /></button></div><span className="min-w-20 text-left text-sm font-extrabold text-emerald-400">{money(line.price * line.qty)}</span></div></div>)}</div>
           <div className="shrink-0 space-y-2 text-sm"><div className="grid grid-cols-2 gap-2 text-xs">{([['cash', 'نقدي / مدفوع'], ['credit', 'آجل / دين']] as const).map(([key, label]) => <button type="button" key={key} onClick={() => setPayment(key)} className={`py-1.5 rounded border ${payment === key ? 'border-orange-500 bg-orange-500 text-white' : 'border-white/[0.07] text-slate-400'}`}>{label}</button>)}</div>
           <div className="grid grid-cols-4 gap-1.5 text-xs">{([['cash', 'كاش'], ['qi_card', 'كي كارد'], ['zain_cash', 'زين كاش'], ['balance', 'رصيد']] as const).map(([key, label]) => <button type="button" key={key} onClick={() => setPaymentMethod(key)} className={`py-1.5 rounded border ${paymentMethod === key ? 'border-orange-500 bg-orange-500 text-white' : 'border-white/[0.07] text-slate-400'}`}>{label}</button>)}</div>
