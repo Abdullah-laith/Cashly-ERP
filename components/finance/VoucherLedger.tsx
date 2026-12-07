@@ -2,8 +2,8 @@
 
 import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { CalendarDays, ChevronLeft, ChevronRight, FileText, Plus, Printer, Search, Trash2, X } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
+import { FileText, Plus, Printer, Search, Trash2, X } from 'lucide-react';
 import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import { getVouchers } from '@/lib/finance';
 import { supabase } from '@/lib/supabase';
@@ -15,6 +15,9 @@ import { logAuditEvent } from '@/lib/audit';
 import { friendlyError } from '@/lib/friendly-error';
 import { invalidateCache } from '@/src/lib/fast-cache';
 import { useOrganization } from '@/components/organization-provider';
+import { baghdadDayKey as localDateKey, createPeriodSelection, isMonthKey, monthKeyFromDate as monthKey, periodRange, shiftMonthKey } from '@/lib/month-selection';
+import { useSharedPeriod } from '@/lib/use-shared-period';
+import { PeriodNavigator } from '@/components/ui/PeriodNavigator';
 
 const PROMO_CATEGORY = 'ترويج وإعلانات';
 const categories = ['إيجار', 'رواتب', 'كهرباء ومولدة', 'نقل وتوصيل', 'صيانة', PROMO_CATEGORY, 'مصاريف نثرية', 'أخرى'];
@@ -27,16 +30,9 @@ const parseAmount = (value: string) => Number(arabicNumber(value)) || 0;
 
 type VoucherForm = { type: 'expense' | 'receipt'; category: string; amount: string; date: string; paymentMethod: string; description: string };
 type Voucher = { source?: 'legacy' | 'sale'; id: string; type: 'expense' | 'receipt'; amount: number | string; description?: string | null; category?: string | null; payment_method?: string | null; transaction_date?: string | null; created_at: string; account_id?: string | null; treasury_id?: string | null };
-type PeriodMode = 'today' | 'month' | 'last_month' | 'custom' | 'all';
 type ViewFilter = 'all' | 'expense' | 'receipt' | 'debt';
 
-const initialForm = (type: 'expense' | 'receipt' = 'expense', category?: string): VoucherForm => ({ type, category: category || categoriesFor(type)[0], amount: '', date: new Date().toISOString().slice(0, 10), paymentMethod: paymentMethods[0], description: '' });
-const localDateKey = (date: Date) => {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: BAGHDAD_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
-  const part = (type: string) => parts.find(item => item.type === type)?.value || '';
-  return `${part('year')}-${part('month')}-${part('day')}`;
-};
-const monthKey = (date: Date) => localDateKey(date).slice(0, 7);
+const initialForm = (type: 'expense' | 'receipt' = 'expense', category?: string): VoucherForm => ({ type, category: category || categoriesFor(type)[0], amount: '', date: localDateKey(), paymentMethod: paymentMethods[0], description: '' });
 const monthStart = (key: string) => new Date(`${key}-01T00:00:00+03:00`);
 const shortVoucherId = (id: string) => `#VCH-${id.replaceAll('-', '').slice(0, 6).toUpperCase()}`;
 const dateLabel = (value: string) => new Intl.DateTimeFormat('en-US', { timeZone: BAGHDAD_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
@@ -54,9 +50,7 @@ const categoriesFor = (type: 'expense' | 'receipt') => type === 'receipt' ? RECE
 
 export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
   const isExpenses = mode === 'expenses';
-  const basePath = isExpenses ? '/dashboard/finance/expenses' : '/dashboard/accounts';
   useCurrencySubscription();
-  const router = useRouter();
   const searchParams = useSearchParams();
   const { organizationId, organization } = useOrganization();
   const today = localDateKey(new Date());
@@ -70,10 +64,7 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
   const [form, setForm] = useState<VoucherForm>(() => initialForm());
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [periodMode, setPeriodMode] = useState<PeriodMode>('month');
-  const [selectedMonth, setSelectedMonth] = useState(() => monthStart(monthKey(new Date())));
-  const [customStart, setCustomStart] = useState(today);
-  const [customEnd, setCustomEnd] = useState(today);
+  const [period, setPeriod] = useSharedPeriod();
   const [viewFilter, setViewFilter] = useState<ViewFilter>(isExpenses ? 'expense' : 'all');
   const [search, setSearch] = useState('');
 
@@ -111,40 +102,29 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
     void loadVouchers();
     const period = searchParams.get('period');
     const month = searchParams.get('month');
-    if (period === 'today') setPeriodMode('today');
-    else if (period === 'last_month') { setPeriodMode('last_month'); setSelectedMonth(monthStart(monthKey(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1)))); }
-    else if (period === 'custom') { setPeriodMode('custom'); setCustomStart(searchParams.get('from') || today); setCustomEnd(searchParams.get('to') || today); }
-    else if (period === 'all') setPeriodMode('all');
-    else if (month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month)) { setPeriodMode('month'); setSelectedMonth(monthStart(month)); }
-    else setPeriodMode('month');
+    if (period === 'today') setPeriod(createPeriodSelection(new Date(), 'daily'));
+    else if (period === 'last_month') setPeriod(current => ({ ...current, mode: 'monthly', month: shiftMonthKey(monthKey(), -1) }));
+    else if (period === 'custom') setPeriod(current => ({ ...current, mode: 'custom', startDate: searchParams.get('from') || today, endDate: searchParams.get('to') || today }));
+    else if (period === 'all') setPeriod(current => ({ ...current, mode: 'all' }));
+    else if (isMonthKey(month)) setPeriod(current => ({ ...current, mode: 'monthly', month }));
     const filter = searchParams.get('type');
     if (!isExpenses) { if (filter === 'expense' || filter === 'receipt' || filter === 'debt') setViewFilter(filter); else if (filter === 'all') setViewFilter('all'); }
     const action = searchParams.get('action');
     if (action === 'new-expense' || (action === 'new-receipt' && !isExpenses)) { setForm(initialForm(action === 'new-receipt' ? 'receipt' : 'expense', action === 'new-receipt' ? DEBT_CATEGORY : undefined)); setShowForm(true); }
-  }, [searchParams, today, loadVouchers, isExpenses]);
+  }, [searchParams, today, loadVouchers, isExpenses, setPeriod]);
 
-  const updateUrl = (mode: PeriodMode, month = selectedMonth, from = customStart, to = customEnd) => {
-    const params = new URLSearchParams();
-    if (mode === 'today') params.set('period', 'today');
-    else if (mode === 'last_month') params.set('period', 'last_month');
-    else if (mode === 'custom') { params.set('period', 'custom'); params.set('from', from); params.set('to', to); }
-    else if (mode === 'all') params.set('period', 'all');
-    else params.set('month', monthKey(month));
-    router.replace(`${basePath}?${params.toString()}`, { scroll: false });
-  };
-  const selectPeriod = (mode: PeriodMode) => { const nextMonth = mode === 'last_month' ? monthStart(monthKey(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1))) : mode === 'month' ? monthStart(monthKey(new Date())) : selectedMonth; setPeriodMode(mode); setSelectedMonth(nextMonth); updateUrl(mode, nextMonth); };
-  const moveMonth = (offset: number) => { const next = new Date(selectedMonth.getFullYear(), selectedMonth.getMonth() + offset, 1); setSelectedMonth(next); setPeriodMode('month'); updateUrl('month', next); };
-
+  const range = periodRange(period);
+  const startKey = range ? localDateKey(range.start) : '';
+  const endKey = range ? localDateKey(range.end) : '';
   const partyName = useCallback((v: Voucher) => parties.find(party => party.id === v.account_id)?.name || (isDebtPayment(v) ? v.description?.slice(DEBT_NOTE_PREFIX.length).trim() : '') || '', [parties]);
   const treasuryName = useCallback((v: Voucher) => treasuries.find(item => item.id === v.treasury_id)?.name || '', [treasuries]);
   const filteredVouchers = useMemo(() => vouchers.filter(voucher => {
     const date = valueDateKey(voucher.transaction_date || voucher.created_at);
-    const month = monthKey(selectedMonth);
-    const inPeriod = periodMode === 'all' || (periodMode === 'today' ? date === today : periodMode === 'custom' ? date >= customStart && date <= customEnd : date.slice(0, 7) === month);
+    const inPeriod = !range || (date >= startKey && date <= endKey);
     const typeMatches = isExpenses ? voucher.type === 'expense' : viewFilter === 'all' || (viewFilter === 'debt' ? isDebtPayment(voucher) : voucher.type === viewFilter);
     const query = `${voucher.id} ${categoryLabel(voucher)} ${partyName(voucher)} ${voucher.description || ''} ${voucher.payment_method || ''}`.toLowerCase();
     return inPeriod && typeMatches && query.includes(search.trim().toLowerCase());
-  }).sort((a, b) => new Date(b.transaction_date || b.created_at).getTime() - new Date(a.transaction_date || a.created_at).getTime()), [customEnd, customStart, isExpenses, partyName, periodMode, search, selectedMonth, today, viewFilter, vouchers]);
+  }).sort((a, b) => new Date(b.transaction_date || b.created_at).getTime() - new Date(a.transaction_date || a.created_at).getTime()), [endKey, isExpenses, partyName, range, search, startKey, viewFilter, vouchers]);
   const receipts = filteredVouchers.filter(voucher => voucher.type === 'receipt');
   const expenses = filteredVouchers.filter(voucher => voucher.type === 'expense');
   const receiptTotal = receipts.reduce((sum, voucher) => sum + Number(voucher.amount || 0), 0);
@@ -152,7 +132,7 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
   const netTotal = receiptTotal - expenseTotal;
   const byCategory = Object.entries(expenses.reduce<Record<string, number>>((acc, voucher) => { const key = voucher.category || 'عام'; acc[key] = (acc[key] || 0) + Number(voucher.amount || 0); return acc; }, {})).sort((a, b) => b[1] - a[1]);
   const promoTotal = byCategory.find(([name]) => name === PROMO_CATEGORY)?.[1] || 0;
-  const periodLabel = periodMode === 'today' ? 'اليوم' : periodMode === 'last_month' ? 'الشهر السابق' : periodMode === 'custom' ? `${customStart} — ${customEnd}` : periodMode === 'all' ? 'كل الفترات' : monthFormatter.format(selectedMonth);
+  const periodLabel = period.mode === 'all' ? 'كل الفترات' : period.mode === 'custom' ? `${period.startDate} — ${period.endDate}` : period.mode === 'monthly' ? monthFormatter.format(monthStart(period.month)) : period.mode === 'yearly' ? `عام ${period.year}` : period.date === today ? 'اليوم' : period.date;
   const numberLabel = (value: number) => amountFormatter.format(value);
 
   const saveVoucher = async (event: FormEvent<HTMLFormElement>) => {
@@ -213,12 +193,7 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
   return <div dir="rtl" className="space-y-5 text-slate-100">
     <header className="flex flex-wrap items-end justify-between gap-4"><div><p className="mb-1 text-sm font-bold text-orange-400">المالية والحسابات</p><h1 className="text-3xl font-bold">{isExpenses ? 'المصاريف' : 'حركة الصندوق'}</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">{isExpenses ? 'سجّل وتابع مصاريف المحل والترويج والإعلانات حسب الفترة' : 'كل النقد الداخل والخارج من الصندوق: المبيعات النقدية، التحصيل، المصاريف والمرتجعات'}</p></div><div className="flex flex-wrap gap-2">{!isExpenses && <Button type="button" onClick={() => { setError(''); setForm(initialForm('receipt', 'إيداع')); setShowForm(true); }} className="bg-emerald-600 text-white hover:bg-emerald-500"><Plus className="ml-2 h-4 w-4" /> قبض مبلغ (داخل)</Button>}<Button type="button" onClick={() => { setError(''); setForm(initialForm('expense')); setShowForm(true); }} className="bg-orange-500 text-white hover:bg-orange-400"><Plus className="ml-2 h-4 w-4" /> {isExpenses ? 'تسجيل مصروف' : 'صرف مبلغ (خارج)'}</Button></div></header>
     {error && !showForm && <p role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/15 p-3 text-sm text-rose-300">{error}</p>}
-    <section className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-white/[0.07] bg-[#141417] p-1.5" aria-label="فلترة حسب الفترة">
-      {([['today', 'اليوم'], ['month', 'هذا الشهر'], ['last_month', 'الشهر السابق'], ['custom', 'فترة مخصصة'], ['all', 'الكل']] as const).map(([mode, label]) => <button key={mode} type="button" onClick={() => selectPeriod(mode)} className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors ${periodMode === mode ? 'bg-orange-500 text-[#1A1209]' : 'text-slate-300 hover:bg-white/[0.06]'}`}>{label}</button>)}
-      {periodMode === 'custom' ? <><span className="mx-1 h-5 w-px bg-white/[0.1]" /><input type="date" aria-label="من تاريخ" value={customStart} max={customEnd} onChange={event => { setCustomStart(event.target.value); updateUrl('custom', selectedMonth, event.target.value, customEnd); }} className="h-8 rounded-lg border border-white/[0.1] bg-[#18181B] px-2 text-sm text-slate-100" /><span className="text-sm text-slate-500">إلى</span><input type="date" aria-label="إلى تاريخ" value={customEnd} min={customStart} onChange={event => { setCustomEnd(event.target.value); updateUrl('custom', selectedMonth, customStart, event.target.value); }} className="h-8 rounded-lg border border-white/[0.1] bg-[#18181B] px-2 text-sm text-slate-100" /></>
-      : (periodMode === 'month' || periodMode === 'last_month') ? <><span className="mx-1 h-5 w-px bg-white/[0.1]" /><button type="button" aria-label="الشهر السابق" onClick={() => moveMonth(-1)} className="grid h-8 w-8 place-items-center rounded-lg text-slate-300 hover:bg-white/[0.06]"><ChevronRight className="h-4 w-4" /></button><label className="relative grid h-8 min-w-36 cursor-pointer place-items-center rounded-lg px-3 text-sm font-semibold text-slate-100 hover:bg-white/[0.06]"><span className="flex items-center gap-2"><CalendarDays className="h-4 w-4 text-orange-400" />{monthFormatter.format(selectedMonth)}</span><input type="month" value={monthKey(selectedMonth)} onChange={event => { const next = monthStart(event.target.value); setSelectedMonth(next); setPeriodMode('month'); updateUrl('month', next); }} className="absolute inset-0 cursor-pointer opacity-0" aria-label="اختيار شهر" /></label><button type="button" aria-label="الشهر التالي" onClick={() => moveMonth(1)} className="grid h-8 w-8 place-items-center rounded-lg text-slate-300 hover:bg-white/[0.06]"><ChevronLeft className="h-4 w-4" /></button></>
-      : null}
-    </section>
+    <PeriodNavigator className="p-2" value={period} onChange={setPeriod} />
     {!isExpenses && <section className="grid gap-4 md:grid-cols-3" aria-label="ملخص الفترة"><div className="rounded-2xl border border-emerald-500/25 bg-[#141417] p-5 shadow-[0_2px_12px_-3px_rgba(0,0,0,0.3)]"><p className="text-sm text-slate-400">إجمالي المقبوضات</p><p className="mt-2 text-2xl font-bold tabular-nums text-emerald-400">+{numberLabel(receiptTotal)} <span className="text-sm">{currencySymbol()}</span></p><p className="mt-1 text-xs text-slate-400">{receipts.length.toLocaleString('en-US')} سند قبض</p></div><div className="rounded-2xl border border-rose-500/25 bg-[#141417] p-5 shadow-[0_2px_12px_-3px_rgba(0,0,0,0.3)]"><p className="text-sm text-slate-400">إجمالي المصروفات والمدفوعات</p><p className="mt-2 text-2xl font-bold tabular-nums text-rose-400">-{numberLabel(expenseTotal)} <span className="text-sm">{currencySymbol()}</span></p><p className="mt-1 text-xs text-slate-400">{expenses.length.toLocaleString('en-US')} سند صرف</p></div><div className="rounded-2xl border border-white/[0.07] bg-[#141417] p-5 shadow-[0_2px_12px_-3px_rgba(0,0,0,0.3)]"><p className="text-sm text-slate-400">صافي الحركة</p><p className={`mt-2 text-2xl font-bold tabular-nums ${netTotal >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{netTotal >= 0 ? '+' : '-'}{numberLabel(Math.abs(netTotal))} <span className="text-sm">{currencySymbol()}</span></p><p className="mt-1 text-xs text-slate-400">{filteredVouchers.length.toLocaleString('en-US')} حركة ظاهرة</p></div></section>}
     {isExpenses && <section className="grid gap-4 md:grid-cols-2" aria-label="المصاريف حسب التصنيف"><div className="rounded-2xl border border-rose-500/25 bg-[#141417] p-5 shadow-[0_2px_12px_-3px_rgba(0,0,0,0.3)]"><p className="text-sm text-slate-400">إجمالي المصاريف · {periodLabel}</p><p className="mt-2 text-2xl font-bold tabular-nums text-rose-400">-{numberLabel(expenseTotal)} <span className="text-sm">{currencySymbol()}</span></p><p className="mt-1 text-xs text-slate-400">{expenses.length.toLocaleString('en-US')} مصروف</p></div><div className="rounded-2xl border border-orange-500/25 bg-[#141417] p-5 shadow-[0_2px_12px_-3px_rgba(0,0,0,0.3)]"><p className="text-sm text-slate-400">{PROMO_CATEGORY} · {periodLabel}</p><p className="mt-2 text-2xl font-bold tabular-nums text-orange-300">{numberLabel(promoTotal)} <span className="text-sm">{currencySymbol()}</span></p><p className="mt-1 text-xs text-slate-400">{expenseTotal > 0 ? `${Math.round(promoTotal / expenseTotal * 100)}% من إجمالي المصاريف` : 'لا مصاريف في هذه الفترة'}</p></div><div className="rounded-2xl border border-white/[0.07] bg-[#141417] p-5 md:col-span-2"><p className="mb-3 text-sm text-slate-400">تفصيل المصاريف حسب التصنيف</p>{byCategory.length === 0 ? <p className="text-sm text-slate-500">لا توجد مصاريف في هذه الفترة</p> : <ul className="space-y-2">{byCategory.map(([name, total]) => <li key={name} className="grid grid-cols-[8rem_1fr_auto] items-center gap-3 text-sm"><span className={`truncate ${name === PROMO_CATEGORY ? 'font-semibold text-orange-300' : 'text-slate-300'}`}>{name}</span><span className="h-1.5 overflow-hidden rounded-full bg-white/[0.06]"><span className="block h-full rounded-full bg-orange-500/80" style={{ width: `${Math.max(2, Math.round(total / (expenseTotal || 1) * 100))}%` }} /></span><span className="tabular-nums text-slate-200">{numberLabel(total)} {currencySymbol()}</span></li>)}</ul>}</div></section>}
     <section className="overflow-hidden rounded-2xl border border-white/[0.07] bg-[#141417]">

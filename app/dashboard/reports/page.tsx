@@ -1,19 +1,22 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { isMonthKey, monthKeyToDate } from '@/lib/month-selection';
 import { ChevronLeft, Download, Printer, Search, MessageCircle, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { PeriodNavigator, createPeriodSelection, localDateKey, type PeriodSelection } from '@/components/ui/PeriodNavigator';
+import { PeriodNavigator, localDateKey, type PeriodSelection } from '@/components/ui/PeriodNavigator';
+import { useSharedPeriod } from '@/lib/use-shared-period';
+
 import { currencySymbol, formatMoney, useCurrencySubscription } from '@/lib/currency';
-import { exportToCSV } from '@/lib/export-csv';
+import { exportReportWorkbook } from '@/lib/reports-export';
 import { getWhatsAppUrl } from '@/lib/support';
 import { getReportsData, paymentKey, type ReportPeriodSelection, type ReportsData } from '@/lib/reports';
 import { useOrganization } from '@/components/organization-provider';
+import { ReportPrint } from '@/components/reports/ReportPrint';
 
-const emptyData: ReportsData = { invoices: [], products: [], customerDebts: [], supplierDebt: null, sales: 0, netSales: 0, expenses: 0, receivables: 0, invoiceCount: 0, paymentTotals: {}, topProducts: [] };
+const emptyData: ReportsData = { invoices: [], products: [], customerDebts: [], supplierDebt: null, sales: 0, netSales: 0, expenses: 0, expenseRows: [], returns: 0, receivables: 0, invoiceCount: 0, paymentTotals: {}, topProducts: [] };
 const money = (value: number | undefined) => formatMoney(Number(value || 0));
 const number = (value: number | undefined) => Math.round(Number(value || 0)).toLocaleString('en-US');
 const tabs = [['profit', 'الأرباح والمبيعات'], ['inventory', 'جرد المخزون'], ['debts', 'الديون والتحصيل'], ['other', 'تقرير إضافي']] as const;
@@ -43,10 +46,10 @@ const tableRow = 'border-b border-white/[0.05] transition-colors hover:bg-white/
 export default function ReportsPage() {
   useCurrencySubscription();
   const router = useRouter(); const pathname = usePathname(); const params = useSearchParams();
-  const { can } = useOrganization();
+  const { can, organization } = useOrganization();
   const canViewReports = can('view_reports'); const canViewProfit = can('view_dashboard_profits'); const canViewCost = can('view_cost_prices');
   const tabParam = params.get('tab') as Tab | null; const activeTab: Tab = tabParam && validTabs.has(tabParam) ? tabParam : 'profit';
-  const [periodSelection, setPeriodSelection] = useState<PeriodSelection>(() => createPeriodSelection(new Date(), 'monthly'));
+  const [periodSelection, setPeriodSelection] = useSharedPeriod();
   const [data, setData] = useState<ReportsData>(emptyData); const [loading, setLoading] = useState(true); const [error, setError] = useState<string | null>(null); const [invoiceSearch, setInvoiceSearch] = useState(''); const [productSearch, setProductSearch] = useState(''); const [stockFilter, setStockFilter] = useState<'all' | 'low' | 'out'>('all'); const [paymentFilter, setPaymentFilter] = useState('');
   useEffect(() => {
     const period = params.get('period'); const month = params.get('month'); const date = params.get('date'); const from = params.get('from'); const to = params.get('to');
@@ -54,14 +57,17 @@ export default function ReportsPage() {
     else if (period === 'custom' && from && to) setPeriodSelection(current => ({ ...current, mode: 'custom', startDate: from, endDate: to }));
     else if (month && isMonthKey(month)) setPeriodSelection(current => ({ ...current, mode: 'monthly', month }));
     else if (period === 'all') setPeriodSelection(current => ({ ...current, mode: 'all' }));
-  }, [params]);
+  }, [params, setPeriodSelection]);
   const reportPeriod = useMemo(() => selectionToPeriod(periodSelection), [periodSelection]);
-  const load = useCallback(async () => { if (!reportPeriod || !canViewReports) return; setLoading(true); setError(null); try { setData(await getReportsData(reportPeriod, { canViewProfit, canViewCost })); } catch (reason) { setError(reason instanceof Error ? reason.message : 'تعذر تحميل بيانات التقارير'); } finally { setLoading(false); } }, [reportPeriod, canViewReports, canViewProfit, canViewCost]);
+  // Only the latest request may write: switching period (or a ?month= link) must not be overwritten by a slower earlier load.
+  const loadSeq = useRef(0);
+  const load = useCallback(async () => { if (!reportPeriod || !canViewReports) return; const seq = ++loadSeq.current; setLoading(true); setError(null); try { const next = await getReportsData(reportPeriod, { canViewProfit, canViewCost }); if (seq === loadSeq.current) setData(next); } catch (reason) { if (seq === loadSeq.current) setError(reason instanceof Error ? reason.message : 'تعذر تحميل بيانات التقارير'); } finally { if (seq === loadSeq.current) setLoading(false); } }, [reportPeriod, canViewReports, canViewProfit, canViewCost]);
   useEffect(() => { void load(); }, [load]);
   const periodLabel = periodSelection.mode === 'custom' ? `${periodSelection.startDate} — ${periodSelection.endDate}` : periodSelection.mode === 'monthly' ? monthTitle.format(new Date(`${periodSelection.month}-15T12:00:00+03:00`)) : periodSelection.mode === 'yearly' ? `عام ${periodSelection.year}` : periodSelection.mode === 'all' ? 'كل الفترات' : periodSelection.date;
   const filteredInvoices = data.invoices.filter(row => (!paymentFilter || paymentKey(row.paymentType) === paymentFilter) && `${row.invoiceNumber} ${row.customerName} ${row.paymentType}`.toLowerCase().includes(invoiceSearch.toLowerCase()));
   const filteredProducts = data.products.filter(row => { const matchesSearch = `${row.name} ${row.code}`.toLowerCase().includes(productSearch.toLowerCase()); const matchesFilter = stockFilter === 'out' ? row.quantity <= 0 : stockFilter === 'low' ? row.quantity > 0 && row.quantity <= row.minQuantity : true; return matchesSearch && matchesFilter; });
-  const exportOpenTab = () => { if (activeTab === 'profit') exportToCSV('cashly-profit-report.csv', ['الفاتورة', 'التاريخ', 'العميل', 'طريقة الدفع', 'صافي المبيعات', ...(canViewCost ? ['التكلفة'] : []), ...(canViewProfit ? ['ربح الفاتورة'] : [])], filteredInvoices.map(row => [row.invoiceNumber, row.createdAt, row.customerName, row.paymentType, row.netSales, ...(canViewCost ? [row.cost] : []), ...(canViewProfit ? [row.profit] : [])])); else if (activeTab === 'inventory') exportToCSV('cashly-inventory-report.csv', ['المنتج', 'الباركود', 'الكمية', ...(canViewCost ? ['سعر التكلفة', 'إجمالي التكلفة'] : []), 'سعر البيع', 'القيمة البيعية'], filteredProducts.map(row => [row.name, row.code, row.quantity, ...(canViewCost ? [row.costPrice, row.quantity * (row.costPrice || 0)] : []), row.sellPrice, row.quantity * row.sellPrice])); else if (activeTab === 'debts') exportToCSV('cashly-debts-report.csv', ['العميل', 'الهاتف', 'الرصيد', 'آخر فاتورة'], data.customerDebts.map(row => [row.name, row.phone, row.balance, row.lastInvoiceDate || ''])); };
+  const periodSlug = periodSelection.mode === 'custom' ? `${periodSelection.startDate}_${periodSelection.endDate}` : periodSelection.mode === 'monthly' ? periodSelection.month : periodSelection.mode === 'yearly' ? String(periodSelection.year) : periodSelection.mode === 'all' ? 'all' : periodSelection.date;
+  const exportReport = () => void exportReportWorkbook(data, { storeName: organization?.business_name || undefined, periodLabel, periodSlug, canViewCost, canViewProfit });
   const printReport = () => window.print();
   const setTab = (next: Tab) => router.replace(`${pathname}?tab=${next}`);
   const periodQuery = reportPeriod && typeof reportPeriod === 'object' ? `period=custom&from=${reportPeriod.startDate}&to=${reportPeriod.endDate}` : 'period=all';
@@ -76,7 +82,8 @@ export default function ReportsPage() {
 
   if (!canViewReports) return <div dir="rtl" className="p-6"><Card><CardContent className="p-8 text-center"><h1 className="text-xl font-bold">ليس لديك صلاحية عرض التقارير</h1><p className="mt-2 text-sm text-slate-400">اطلب من صاحب المتجر تفعيل صلاحية التقارير لحسابك.</p></CardContent></Card></div>;
   return <div dir="rtl" className="reports-page space-y-5 p-4 sm:p-6">
-    <header className="flex flex-wrap items-end justify-between gap-4"><div><h1 className="text-2xl font-bold text-slate-100">التقارير المالية والإدارية</h1><p className="mt-1 text-sm text-slate-400">بيانات مباشرة من فواتير المتجر ومخزونه وحساباته.</p></div><div className="no-print flex gap-2"><Button variant="outline" onClick={exportOpenTab}><Download className="ml-2 h-4 w-4" />تصدير Excel (CSV)</Button><Button onClick={printReport}><Printer className="ml-2 h-4 w-4" />طباعة التقرير</Button></div></header>
+    {!loading && <ReportPrint data={data} storeName={organization?.business_name || undefined} periodLabel={periodLabel} start={typeof reportPeriod === 'object' && reportPeriod ? reportPeriod.startDate : undefined} end={typeof reportPeriod === 'object' && reportPeriod ? reportPeriod.endDate : undefined} canViewCost={canViewCost} canViewProfit={canViewProfit} />}
+    <header className="flex flex-wrap items-end justify-between gap-4"><div><h1 className="text-2xl font-bold text-slate-100">التقارير المالية والإدارية</h1><p className="mt-1 text-sm text-slate-400">بيانات مباشرة من فواتير المتجر ومخزونه وحساباته.</p></div><div className="no-print flex gap-2"><Button variant="outline" onClick={exportReport} disabled={loading}><Download className="ml-2 h-4 w-4" />تصدير Excel</Button><Button onClick={printReport}><Printer className="ml-2 h-4 w-4" />طباعة التقرير</Button></div></header>
     <nav className="no-print flex gap-6 overflow-x-auto border-b border-white/[0.07]" aria-label="تبويبات التقارير">{tabs.map(([key, label]) => <button key={key} type="button" onClick={() => setTab(key)} aria-current={activeTab === key ? 'page' : undefined} className={`-mb-px whitespace-nowrap border-b-2 px-1 pb-3 pt-1 text-sm font-semibold transition-colors ${activeTab === key ? 'border-orange-500 text-orange-300' : 'border-transparent text-slate-400 hover:text-slate-200'}`}>{label}</button>)}</nav>
     <PeriodNavigator className="no-print p-2" value={periodSelection} onChange={setPeriodSelection} />
     {error && <p role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/15 p-3 text-sm text-rose-300">{error}</p>}
@@ -101,8 +108,7 @@ function ProfitTab({ go, paymentFilter, setPaymentFilter, data, canViewProfit, c
   const segments = [{ value: canViewCost ? cogs : 0, color: 'bg-zinc-400', label: 'التكلفة' }, { value: data.expenses, color: 'bg-rose-400', label: 'المصاريف' }, { value: canViewProfit ? Math.max(0, profit) : 0, color: 'bg-emerald-500', label: 'الربح' }];
   const payments = [['cash', 'نقدي', 'bg-emerald-500'], ['credit', 'آجل', 'bg-orange-500'], ['transfer', 'تحويل', 'bg-sky-400']] as const;
   const paymentSum = payments.reduce((sum, [key]) => sum + (data.paymentTotals[key] || 0), 0);
-  return <div id="printable-report" className="space-y-5">
-    <div className="print-report-heading hidden rounded-2xl border border-slate-200 bg-white p-5 text-slate-900"><div className="flex items-start justify-between gap-4"><div><p className="text-xs font-bold text-orange-600">Cashly ERP</p><h1 className="mt-1 text-2xl font-black">تقرير الأداء المالي</h1><p className="mt-1 text-sm">الفترة: {periodLabel} · تاريخ الإصدار: {new Date().toLocaleString('ar-IQ-u-nu-latn')}</p></div></div></div>
+  return <div className="space-y-5">
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <Kpi onClick={() => go('invoices')} hint="عرض الفواتير" label="صافي المبيعات" value={money(sales)} note={`${data.invoiceCount.toLocaleString('en-US')} فاتورة`} />
       <Kpi onClick={() => go('invoices')} hint="عرض الفواتير" label="متوسط الفاتورة" value={money(averageInvoice)} note="لكل فاتورة في هذه الفترة" />

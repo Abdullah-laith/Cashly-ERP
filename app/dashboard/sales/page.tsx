@@ -2,7 +2,7 @@
 
 import { friendlyError } from '@/lib/friendly-error';
 import { currencySymbol, getSystemCurrency, useCurrencySubscription } from '@/lib/currency';
-import { useCallback, useState, useEffect, useMemo } from 'react';
+import { useCallback, useState, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -15,7 +15,7 @@ import { useToast } from '@/components/ui/toast-provider';
 import { Badge } from '@/components/ui/badge';
 import { useOrganization } from '@/components/organization-provider';
 import { printInvoicePDF, printReportPDF, paymentMethodLabel, type InvoiceData, type ReportData } from '@/lib/print-engine';
-import { PeriodNavigator, createPeriodSelection, periodRange, type PeriodSelection } from '@/components/ui/PeriodNavigator';
+import { PeriodNavigator, localDateKey, periodRange, type PeriodSelection } from '@/components/ui/PeriodNavigator';
 import { formatBaghdadDateTime } from '@/lib/date-format';
 import { EmptyState, TableSkeleton } from '@/components/ui/EmptyState';
 import { shareInvoiceViaWhatsApp } from '@/lib/whatsapp-invoice';
@@ -27,6 +27,8 @@ import { useUserRole } from '@/lib/permissions';
 import { useUndoToast } from '@/components/ui/UndoToastProvider';
 import { getCached, setCached, invalidateCache } from '@/src/lib/fast-cache';
 import { isMonthKey, monthKeyToDate } from '@/lib/month-selection';
+import { useSharedPeriod } from '@/lib/use-shared-period';
+
 
 interface Product {
   productId?: string;
@@ -87,7 +89,7 @@ export default function SalesHistoryPage() {
   const [editItems, setEditItems] = useState<Product[]>([]);
   const [editForm, setEditForm] = useState({ customer_name: '', customer_phone: '', customer_type: 'in_store', notes: '', subtotal_amount: '0', discount_amount: '0', discount_mode: 'amount', shipping_amount: '0', payment_type: 'cash' });
   const [savingEdit, setSavingEdit] = useState(false);
-  const [periodSelection, setPeriodSelection] = useState<PeriodSelection>(() => createPeriodSelection());
+  const [periodSelection, setPeriodSelection] = useSharedPeriod();
   const { can } = useUserRole();
   // Same permissions the database checks (edit/delete: delete_records, return: manage_returns).
   const canDelete = can('delete_records');
@@ -106,18 +108,20 @@ export default function SalesHistoryPage() {
     const from = searchParams.get('from');
     const to = searchParams.get('to');
     if (period === 'today') {
-      const selectedDate = date || new Date().toISOString().slice(0, 10);
+      const selectedDate = date || localDateKey();
       setPeriodSelection(current => ({ ...current, mode: 'daily', date: selectedDate, startDate: selectedDate, endDate: selectedDate }));
     } else if (period === 'custom' && from && to) setPeriodSelection(current => ({ ...current, mode: 'custom', startDate: from, endDate: to }));
     else if (month && isMonthKey(month)) setPeriodSelection(current => ({ ...current, mode: 'monthly', month, date: `${month}-01`, startDate: `${month}-01`, endDate: `${monthKeyToDate(month).getFullYear()}-${String(monthKeyToDate(month).getMonth() + 1).padStart(2, '0')}-${new Date(monthKeyToDate(month).getFullYear(), monthKeyToDate(month).getMonth() + 1, 0).getDate()}` }));
     else if (period === 'all') setPeriodSelection(current => ({ ...current, mode: 'all' }));
-  }, [searchParams]);
+  }, [searchParams, setPeriodSelection]);
 
   const range = useMemo(() => periodRange(periodSelection), [periodSelection.mode, periodSelection.date, periodSelection.month, periodSelection.year, periodSelection.startDate, periodSelection.endDate]);
   const startDateIso = range?.start.toISOString() ?? '';
   const endDateIso = range?.end.toISOString() ?? '';
 
+  const fetchSeq = useRef(0);
   const fetchInvoices = useCallback(async () => {
+    const seq = ++fetchSeq.current;
     const cacheKey = `sales:${startDateIso}:${endDateIso}`;
     const cached = getCached<Invoice[]>(cacheKey);
     if (cached && cached.every(row => 'warehouse_name' in row && 'cost_total' in row)) { setInvoices(cached); setLoading(false); }
@@ -147,6 +151,8 @@ export default function SalesHistoryPage() {
           current.cost += cost; current.profit += revenue - cost; totals.set(item.invoice_id, current);
         }
         const enriched = rows.map(row => ({ ...row, warehouse_name: row.warehouse_id ? warehouseNames.get(row.warehouse_id) || 'مخزن غير معروف' : 'غير محدد', cost_total: totals.get(row.id)?.cost || 0, profit_total: totals.get(row.id)?.profit || 0 }));
+        // A newer period selection started its own load; drop this stale result.
+        if (seq !== fetchSeq.current) return;
         setCached(cacheKey, enriched);
         setInvoices(enriched);
       }

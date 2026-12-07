@@ -1,0 +1,21 @@
+import { supabase } from '@/lib/supabase';
+
+/** Placeholder codes the forms generate when no barcode was typed (old forms used PRD-, AUTO- now). */
+export const isAutoProductCode = (code?: string | null) => /^(AUTO|PRD)-/.test(code || '');
+
+/** The barcode to show and search by: the typed sku, else a real code, never a generated placeholder. */
+export const productBarcode = (product: { sku?: string | null; code?: string | null }) =>
+  product.sku || (isAutoProductCode(product.code) ? '' : product.code || '');
+
+/** code column value: the barcode, else keep an existing placeholder so edits do not churn it. */
+export const productCode = (sku: string | null, existingCode?: string | null) =>
+  sku || (isAutoProductCode(existingCode) ? existingCode! : `AUTO-${crypto.randomUUID()}`);
+
+/** Arabic error if another active product in this store (RLS scopes the query) already uses the barcode. */
+export async function barcodeConflict(sku: string | null, exceptId?: string | null) {
+  if (!sku) return null;
+  let query = supabase.from('products').select('name').eq('sku', sku).is('deleted_at', null).limit(1);
+  if (exceptId) query = query.neq('id', exceptId);
+  const { data } = await query;
+  return data?.[0] ? `هذا الباركود مستخدم للمنتج «${data[0].name}»` : null;
+}

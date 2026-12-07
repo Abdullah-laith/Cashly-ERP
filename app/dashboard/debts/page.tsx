@@ -18,6 +18,7 @@ import { invalidateCache } from '@/src/lib/fast-cache';
 import { useOrganization } from '@/components/organization-provider';
 import { getReceivables, type ReceivableCustomer } from '@/src/lib/debts';
 import { escapeHtml } from '@/lib/print-engine';
+import { baghdadDayKey } from '@/lib/month-selection';
 
 const numberFormatter = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 const dateFormatter = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -109,7 +110,7 @@ export default function DebtsPage() {
     if (amount > payingSupplier.balance + 0.01) { toast.error('المبلغ أكبر من دين المورد'); return; }
     setSavingSupplier(true);
     // The vouchers trigger lowers the supplier debt and, for cash, the cash box. Not an expense: the goods cost reaches profit when sold.
-    const { data, error: payError } = await supabase.from('vouchers').insert({ type: 'supplier_payment', amount, account_id: payingSupplier.id, category: 'تسديد مورد', description: `تسديد للمورد ${payingSupplier.name}`, payment_method: supplierMethod, transaction_date: new Date().toISOString().slice(0, 10) }).select('id').single();
+    const { data, error: payError } = await supabase.from('vouchers').insert({ type: 'supplier_payment', amount, account_id: payingSupplier.id, category: 'تسديد مورد', description: `تسديد للمورد ${payingSupplier.name}`, payment_method: supplierMethod, transaction_date: baghdadDayKey() }).select('id').single();
     setSavingSupplier(false);
     if (payError) { toast.error(friendlyError(payError, 'تعذر تسجيل التسديد')); return; }
     void logAuditEvent({ action: 'supplier_payment', entityType: 'supplier', entityId: payingSupplier.id, details: { supplier: payingSupplier.name, amount, payment_method: supplierMethod, voucher_id: data?.id } });

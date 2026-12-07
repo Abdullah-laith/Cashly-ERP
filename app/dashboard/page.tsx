@@ -13,14 +13,17 @@ import {
   Activity, ArrowDownLeft, ArrowUpLeft, FileText,
   Printer, Receipt, RefreshCw, TrendingDown, TrendingUp, Wallet, Clock, Banknote, ArrowLeftRight,
 } from 'lucide-react';
-import { PeriodNavigator, createPeriodSelection, periodRange, type PeriodSelection } from '@/components/ui/PeriodNavigator';
+import { PeriodNavigator, periodRange, type PeriodSelection } from '@/components/ui/PeriodNavigator';
 import { formatBaghdadDateTime } from '@/lib/date-format';
 import { soundEngine } from '@/lib/sound-engine';
 import { EmptyState, CardSkeleton } from '@/components/ui/EmptyState';
 import { getCached, setCached, invalidateCache } from '@/src/lib/fast-cache';
-import { isMonthKey, MONTH_SELECTION_STORAGE_KEY } from '@/lib/month-selection';
+import { isMonthKey, monthKeyFromDate, shiftMonthKey } from '@/lib/month-selection';
+import { useSharedPeriod } from '@/lib/use-shared-period';
+
 import { getReceivables, type ReceivableCustomer } from '@/src/lib/debts';
 import { loadDrawerReport, expectedDrawerCash } from '@/lib/cash-drawer';
+import { voucherDateFilter } from '@/lib/reports';
 
 type Period = 'today' | 'month' | 'year' | 'all';
 type Invoice = {
@@ -111,7 +114,7 @@ export default function DashboardPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { organization, organizationId, can } = useOrganization();
-  const [periodSelection, setPeriodSelection] = useState<PeriodSelection>(() => createPeriodSelection(new Date(), 'monthly'));
+  const [periodSelection, setPeriodSelection] = useSharedPeriod();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [stats, setStats] = useState({ purchases: 0, expenses: 0, receivables: 0, cogs: 0, netSales: 0, cashIn: 0, previousSales: null as number | null, drawerCash: 0, debtorCount: 0 });
   const [lowStock, setLowStock] = useState<LowStockProduct[]>([]);
@@ -126,10 +129,7 @@ export default function DashboardPage() {
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [loadError, setLoadError] = useState('');
 
-  const updatePeriodSelection = useCallback((next: PeriodSelection) => {
-    setPeriodSelection(next);
-    if (next.mode === 'monthly' && isMonthKey(next.month)) window.localStorage.setItem(MONTH_SELECTION_STORAGE_KEY, next.month);
-  }, []);
+  const updatePeriodSelection = setPeriodSelection;
 
   useEffect(() => {
     const periodParam = searchParams.get('period');
@@ -137,16 +137,17 @@ export default function DashboardPage() {
     const dateParam = searchParams.get('date');
     if (periodParam === 'today') setPeriodSelection(current => ({ ...current, mode: 'daily', date: dateParam || current.date, startDate: dateParam || current.date, endDate: dateParam || current.date }));
     else if (periodParam === 'last_month') {
-      const previous = new Date(); previous.setMonth(previous.getMonth() - 1);
-      const month = `${previous.getFullYear()}-${String(previous.getMonth() + 1).padStart(2, '0')}`;
+      const month = shiftMonthKey(monthKeyFromDate(), -1);
       setPeriodSelection(current => ({ ...current, mode: 'monthly', month }));
     } else if (monthParam && isMonthKey(monthParam)) setPeriodSelection(current => ({ ...current, mode: 'monthly', month: monthParam }));
-  }, [searchParams]);
+  }, [searchParams, setPeriodSelection]);
   const period = periodSelection.mode === 'daily' ? 'today' : periodSelection.mode === 'monthly' ? 'month' : periodSelection.mode === 'yearly' ? 'year' : 'all';
   const selectedPeriodLabel = period === 'month' && periodSelection.month !== baghdadDateKey(now || new Date()).slice(0, 7)
     ? new Intl.DateTimeFormat('ar-IQ-u-nu-latn', { month: 'long', year: 'numeric' }).format(new Date(`${periodSelection.month}-01T00:00:00+03:00`))
     : periodLabel[period];
+  const fetchSeq = useRef(0);
   const fetchDashboard = useCallback(async () => {
+    const seq = ++fetchSeq.current;
     const range = periodRange(periodSelection);
     const cacheKey = `dashboard:${organizationId || 'default'}:${range?.start.toISOString() || 'all'}:${range?.end.toISOString() || 'all'}`;
     const cached = getCached<{ invoices: Invoice[]; invoiceItems: InvoiceItem[]; stats: typeof stats; lowStock: LowStockProduct[]; debtors: ReceivableCustomer[] }>(cacheKey);
@@ -165,15 +166,18 @@ export default function DashboardPage() {
       range ? invoiceQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : invoiceQuery,
       range ? purchasesQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : purchasesQuery,
       range ? expensesQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : expensesQuery,
-      range ? expenseVouchersQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : expenseVouchersQuery,
+      range ? expenseVouchersQuery.or(voucherDateFilter(range.start.toISOString(), range.end.toISOString())) : expenseVouchersQuery,
       receivablesPromise,
-      range ? receiptsQuery.gte('created_at', range.start.toISOString()).lte('created_at', range.end.toISOString()) : receiptsQuery,
+      range ? receiptsQuery.or(voucherDateFilter(range.start.toISOString(), range.end.toISOString())) : receiptsQuery,
       supabase.from('products').select('id,name,quantity,min_quantity').is('deleted_at', null),
       previousRange ? supabase.from('invoices').select('total_amount').is('deleted_at', null).neq('status', 'returned').gte('created_at', previousRange.start.toISOString()).lte('created_at', previousRange.end.toISOString()) : Promise.resolve(null),
       loadDrawerReport().catch(() => null),
     ]);
     const invoiceIds = (invoiceResult.data || []).map(invoice => invoice.id).filter(Boolean);
-    const itemsResult = invoiceIds.length ? await supabase.from('invoice_items_costed').select('invoice_id, product_id, quantity, price, cost_price, products(name)').in('invoice_id', invoiceIds) : { data: [], error: null };
+    const itemsResultPromise = invoiceIds.length ? supabase.from('invoice_items_costed').select('invoice_id, product_id, quantity, price, cost_price, products(name)').in('invoice_id', invoiceIds) : { data: [], error: null };
+    const itemsResult = await itemsResultPromise;
+    // A newer period selection started its own load; drop this stale result.
+    if (seq !== fetchSeq.current) return;
     for (const [label, result] of [['invoices', invoiceResult], ['purchases', purchasesResult], ['expenses', expensesResult], ['expense vouchers', expenseVouchersResult], ['receipts', receiptsResult]] as const) {
       if (result.error) console.error(`Failed to load dashboard ${label}:`, result.error.message);
     }
@@ -252,8 +256,8 @@ export default function DashboardPage() {
       const pointNetSales = matching.reduce((sum, invoice) => { const subtotal = Number(invoice.subtotal_amount || 0) || Number(invoice.total_amount || 0) - Number(invoice.shipping_amount || 0); const discount = invoice.discount_mode === 'percent' ? subtotal * Number(invoice.discount_amount || 0) / 100 : Number(invoice.discount_amount || 0); return sum + Math.max(0, subtotal - discount); }, 0);
       const labelStep = period === 'today' ? 3 : period === 'year' || period === 'all' ? 1 : Math.max(1, Math.ceil(count / 7));
       const shouldShowLabel = period === 'year' || period === 'all' || index === 0 || index === count - 1 || index % labelStep === 0;
-      const label = period === 'today' ? `${String(index).padStart(2, '0')}:00` : period === 'year' || period === 'all' ? date.toLocaleDateString('ar-IQ-u-nu-latn', { month: 'short' }) : `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}`;
-      const arabicDate = period === 'today' ? `${periodSelection.date} · ${label}` : date.toLocaleDateString('ar-IQ-u-nu-latn', { year: 'numeric', month: 'long', day: 'numeric' });
+      const label = period === 'today' ? `${String(index).padStart(2, '0')}:00` : period === 'year' || period === 'all' ? date.toLocaleDateString('ar-IQ-u-nu-latn', { month: 'short', timeZone: 'Asia/Baghdad' }) : baghdadDateKey(date).slice(5).split('-').reverse().join('/');
+      const arabicDate = period === 'today' ? `${periodSelection.date} · ${label}` : date.toLocaleDateString('ar-IQ-u-nu-latn', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Baghdad' });
       return { key: `${date.toISOString()}-${index}`, label: shouldShowLabel ? label : '', amount, profit: pointNetSales - pointCogs, invoices: matching.length, fullDate: arabicDate };
     });
   }, [invoices, invoiceItems, period, periodSelection.date, periodSelection.month, periodSelection.year, now]);

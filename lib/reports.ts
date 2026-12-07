@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { productBarcode } from '@/lib/product-code';
 
 export type ReportPeriod = 'today' | 'week' | 'month' | 'year' | 'all';
 export type CustomReportPeriod = { startDate: string; endDate: string };
@@ -19,6 +20,7 @@ export type ReportInvoice = {
 };
 export type ReportProduct = { id: string; name: string; code: string; quantity: number; minQuantity: number; costPrice?: number; sellPrice: number };
 export type ReportCustomerDebt = { id: string; name: string; phone: string; balance: number; lastInvoiceDate: string | null };
+export type ReportExpense = { date: string; description: string; category: string; source: 'expense' | 'voucher'; amount: number };
 export type ReportsData = {
   invoices: ReportInvoice[];
   products: ReportProduct[];
@@ -28,6 +30,9 @@ export type ReportsData = {
   netSales: number;
   cogs?: number;
   expenses: number;
+  expenseRows: ReportExpense[];
+  /** Invoices returned during the period (by returned_at). */
+  returns: number;
   profit?: number;
   receivables: number;
   invoiceCount: number;
@@ -42,6 +47,8 @@ const dateRange = (startDate: string, endDate: string) => ({
 });
 export const paymentKey = (type: string) => type === 'credit' || type === 'آجل' ? 'credit' : type === 'transfer' || type === 'تحويل' ? 'transfer' : 'cash';
 const baghdadDay = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Baghdad' }).format(new Date(iso));
+// Vouchers carry the user-chosen date; fall back to created_at only for rows without one.
+export const voucherDateFilter = (startIso: string, endIso: string) => `and(transaction_date.gte.${baghdadDay(startIso)},transaction_date.lte.${baghdadDay(endIso)}),and(transaction_date.is.null,created_at.gte.${startIso},created_at.lte.${endIso})`;
 const todayInBaghdad = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Baghdad' }).format(new Date());
 
 export function periodRange(period: ReportPeriodSelection) {
@@ -66,18 +73,19 @@ export async function getReportsData(
   const productQuery = supabase.from('products_costed').select('id, name, code, sku, quantity, min_quantity, min_stock_level, cost_price, buy_price, sell_price');
   const customerQuery = supabase.from('customers').select('id, name, phone, balance, last_invoice_date').is('deleted_at', null).gt('balance', 0).order('balance', { ascending: false });
   const supplierQuery = supabase.from('suppliers').select('balance').is('deleted_at', null);
-  const expenseQuery = supabase.from('expenses').select('amount, created_at');
-  const voucherQuery = supabase.from('vouchers').select('amount, type, created_at, transaction_date').in('type', ['expense', 'receipt']);
+  const expenseQuery = supabase.from('expenses').select('amount, created_at, title, category, description');
+  const voucherQuery = supabase.from('vouchers').select('amount, type, created_at, transaction_date, description, category').in('type', ['expense', 'receipt']);
+  const returnQuery = supabase.from('invoices').select('total_amount').is('deleted_at', null).eq('status', 'returned');
   const purchaseQuery = supabase.from('purchases').select('total_cost, created_at').is('deleted_at', null);
   if (range) {
     invoiceQuery.gte('created_at', range.start).lte('created_at', range.end);
     expenseQuery.gte('created_at', range.start).lte('created_at', range.end);
-    // Vouchers carry the user-chosen date; fall back to created_at only for rows without one.
-    voucherQuery.or(`and(transaction_date.gte.${baghdadDay(range.start)},transaction_date.lte.${baghdadDay(range.end)}),and(transaction_date.is.null,created_at.gte.${range.start},created_at.lte.${range.end})`);
+    voucherQuery.or(voucherDateFilter(range.start, range.end));
     purchaseQuery.gte('created_at', range.start).lte('created_at', range.end);
+    returnQuery.gte('returned_at', range.start).lte('returned_at', range.end);
   }
-  const [{ data: invoices, error: invoiceError }, { data: products, error: productError }, { data: customers, error: customerError }, { data: suppliers, error: supplierError }, { data: expenses, error: expenseError }, { data: vouchers, error: voucherError }, { data: purchases, error: purchaseError }] = await Promise.all([invoiceQuery, productQuery, customerQuery, supplierQuery, expenseQuery, voucherQuery, purchaseQuery]);
-  const firstError = [invoiceError, productError, customerError, supplierError, expenseError, voucherError, purchaseError].find(Boolean);
+  const [{ data: invoices, error: invoiceError }, { data: products, error: productError }, { data: customers, error: customerError }, { data: suppliers, error: supplierError }, { data: expenses, error: expenseError }, { data: vouchers, error: voucherError }, { data: purchases, error: purchaseError }, { data: returned, error: returnError }] = await Promise.all([invoiceQuery, productQuery, customerQuery, supplierQuery, expenseQuery, voucherQuery, purchaseQuery, returnQuery]);
+  const firstError = [invoiceError, productError, customerError, supplierError, expenseError, voucherError, purchaseError, returnError].find(Boolean);
   if (firstError) throw firstError;
 
   const activeInvoices = invoices || [];
@@ -110,10 +118,17 @@ export async function getReportsData(
   const cogs = invoiceRows.reduce((sum, row) => sum + (row.cost || 0), 0);
   const expensesTotal = (expenses || []).reduce((sum, row) => sum + numberValue(row.amount), 0) + (vouchers || []).filter(row => row.type === 'expense').reduce((sum, row) => sum + numberValue(row.amount), 0);
   return {
-    invoices: invoiceRows, products: (products || []).map(product => ({ id: product.id, name: product.name, code: product.code || product.sku || '', quantity: numberValue(product.quantity), minQuantity: numberValue(product.min_quantity || product.min_stock_level), sellPrice: numberValue(product.sell_price), ...(permissions.canViewCost ? { costPrice: numberValue(product.cost_price) || numberValue(product.buy_price) } : {}) })),
+    invoices: invoiceRows, products: (products || []).map(product => ({ id: product.id, name: product.name, code: productBarcode(product), quantity: numberValue(product.quantity), minQuantity: numberValue(product.min_quantity || product.min_stock_level), sellPrice: numberValue(product.sell_price), ...(permissions.canViewCost ? { costPrice: numberValue(product.cost_price) || numberValue(product.buy_price) } : {}) })),
     customerDebts: (customers || []).map(customer => ({ id: customer.id, name: customer.name, phone: customer.phone || '', balance: numberValue(customer.balance), lastInvoiceDate: customer.last_invoice_date || null })),
     supplierDebt: suppliers ? suppliers.reduce((sum, supplier) => sum + numberValue(supplier.balance), 0) : null,
-    sales, netSales, ...(permissions.canViewCost ? { cogs } : {}), expenses: expensesTotal, ...(permissions.canViewProfit ? { profit: netSales - cogs - expensesTotal } : {}), receivables: invoiceRows.reduce((sum, row) => sum + row.remainingDebt, 0), invoiceCount: invoiceRows.length,
+    sales, netSales, ...(permissions.canViewCost ? { cogs } : {}), expenses: expensesTotal,
+    returns: (returned || []).reduce((sum, row) => sum + numberValue(row.total_amount), 0),
+    // Same rows as expensesTotal; a date-only transaction_date is a Baghdad day.
+    expenseRows: [
+      ...(expenses || []).map(row => ({ date: row.created_at, description: row.title || row.description || '', category: row.category || '', source: 'expense' as const, amount: numberValue(row.amount) })),
+      ...(vouchers || []).filter(row => row.type === 'expense').map(row => ({ date: row.transaction_date ? `${row.transaction_date}T00:00:00+03:00` : row.created_at, description: row.description || '', category: row.category || '', source: 'voucher' as const, amount: numberValue(row.amount) })),
+    ].sort((a, b) => Date.parse(b.date) - Date.parse(a.date)),
+    ...(permissions.canViewProfit ? { profit: netSales - cogs - expensesTotal } : {}), receivables: invoiceRows.reduce((sum, row) => sum + row.remainingDebt, 0), invoiceCount: invoiceRows.length,
     paymentTotals: invoiceRows.reduce<Record<string, number>>((totals, row) => { const key = paymentKey(row.paymentType); totals[key] = (totals[key] || 0) + row.total; return totals; }, {}),
     topProducts: [...topByProduct.values()].sort((a, b) => b.sales - a.sales).slice(0, 5).map(product => permissions.canViewProfit ? product : { name: product.name, quantity: product.quantity, sales: product.sales }),
   };

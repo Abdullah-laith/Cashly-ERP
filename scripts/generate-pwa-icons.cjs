@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- CommonJS build script */
 const fs = require('fs');
 const zlib = require('zlib');
 function crc32(buffer) {
