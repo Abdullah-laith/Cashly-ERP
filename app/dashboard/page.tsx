@@ -1,6 +1,6 @@
 'use client';
 
-import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
+import { currencySymbol, formatMoney, getSystemCurrency, useCurrencySubscription } from '@/lib/currency';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Card, CardContent } from '@/components/ui/card';
@@ -44,8 +44,8 @@ type Point = { key: string; label: string; amount: number; profit: number; invoi
 
 const BAGHDAD_TIME_ZONE = 'Asia/Baghdad';
 const IQD = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
-const money = (value: number) => `${IQD.format(Math.round(value))} ${currencySymbol()}`;
-const compactMoney = (value: number) => `${IQD.format(Math.round(value))} ${currencySymbol()}`;
+const money = (value: number) => formatMoney(value);
+const compactMoney = money;
 const compactAxisMoney = (value: number) => {
   const absolute = Math.abs(value);
   if (absolute >= 1_000_000) return `${(value / 1_000_000).toFixed(absolute >= 10_000_000 ? 0 : 1).replace(/\.0$/, '')}M`;
@@ -287,7 +287,7 @@ export default function DashboardPage() {
   const comparisonNote = salesChange === null ? '' : ` · ${salesChange >= 0 ? '▲' : '▼'} ${Math.abs(salesChange).toFixed(0)}% عن ${previousLabel[periodSelection.mode]}`;
 
   const printDashboardInvoice = async (invoice: Invoice) => {
-    const invoiceForPrint: InvoiceData = { invoiceNumber: invoice.invoice_number || invoice.id?.slice(0, 8) || '—', createdAt: invoice.created_at, customerName: invoice.customer_name || 'عميل نقدي', customerPhone: undefined, customerType: 'in_store', paymentType: invoice.payment_type === 'credit' || invoice.payment_type === 'آجل' ? 'credit' : 'cash', lines: [], subtotal: Number(invoice.total_amount || 0), discount: 0, discountMode: 'amount', shipping: 0, total: Number(invoice.total_amount || 0), currency: 'IQD' };
+    const invoiceForPrint: InvoiceData = { invoiceNumber: invoice.invoice_number || invoice.id?.slice(0, 8) || '—', createdAt: invoice.created_at, customerName: invoice.customer_name || 'عميل نقدي', customerPhone: undefined, customerType: 'in_store', paymentType: invoice.payment_type === 'credit' || invoice.payment_type === 'آجل' ? 'credit' : 'cash', lines: [], subtotal: Number(invoice.total_amount || 0), discount: 0, discountMode: 'amount', shipping: 0, total: Number(invoice.total_amount || 0), currency: getSystemCurrency() };
     soundEngine.playPrint();
     await printInvoicePDF(invoiceForPrint, organization);
   };

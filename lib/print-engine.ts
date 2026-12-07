@@ -1,5 +1,5 @@
 'use client';
-import { formatMoney } from '@/lib/currency';
+import { currencySymbol, formatMoney, rateLabel, unitsPer } from '@/lib/currency';
 
 export type InvoiceLine = {
   name: string;
@@ -30,6 +30,23 @@ export type InvoiceData = {
   paid?: number;
   remaining?: number;
   notes?: string;
+  paymentCurrency?: string | null;
+  exchangeRate?: number | null;
+  /** the store's second currency, for invoices paid in the base currency */
+  rateCurrency?: string | null;
+};
+
+/** Today's rate and the total in the other currency, or null when the invoice has no rate. */
+export const exchangeRows = (invoice: InvoiceData) => {
+  const other = invoice.paymentCurrency && invoice.paymentCurrency !== invoice.currency ? invoice.paymentCurrency : invoice.rateCurrency;
+  const rate = Number(invoice.exchangeRate);
+  // rate 1 is what older invoices stored when no second currency was involved
+  if (!other || other === invoice.currency || !(rate > 0) || rate === 1) return null;
+  return {
+    rate: rateLabel(invoice.currency, other, rate),
+    label: `${invoice.paymentCurrency === other ? 'المدفوع' : 'الإجمالي'} بـ${currencySymbol(other)}`,
+    amount: formatMoney(invoice.total / unitsPer(invoice.currency, other, rate), other),
+  };
 };
 
 export const paymentMethodLabels: Record<string, string> = { cash: 'كاش', qi_card: 'كي كارد', zain_cash: 'زين كاش', balance: 'رصيد' };
@@ -61,7 +78,7 @@ export const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"
 
 const numberFormatter = new Intl.NumberFormat('en-US');
 export const formatPrintNumber = (value: unknown) => numberFormatter.format(Number(value || 0));
-export const formatPrintMoney = (value: unknown, _currency?: string) => formatMoney(Number(value || 0));
+export const formatPrintMoney = (value: unknown, currency?: string) => formatMoney(Number(value || 0), currency || undefined);
 const ltr = (value: unknown) => `<bdi dir="ltr">${escapeHtml(value)}</bdi>`;
 
 const printStyles = `
@@ -171,7 +188,7 @@ export async function printInvoicePDF(invoice: InvoiceData, organization: Invoic
   const lines = invoice.lines.length ? invoice.lines : [{ name: 'مبيعات عامة', qty: 1, price: invoice.total, total: invoice.total }];
   const rows = lines.map((line, index) => `<tr><td>${ltr(index + 1)}</td><td>${escapeHtml(line.name)}</td><td>${ltr(formatPrintNumber(line.qty))}</td><td>${ltr(formatPrintMoney(line.price, invoice.currency))}</td><td>${ltr(formatPrintMoney(line.total ?? line.price * line.qty, invoice.currency))}</td></tr>`).join('');
   const returnBanner = invoice.returnReason ? `<div class="return-banner">طلب راجع · السبب: ${escapeHtml(invoice.returnReason)}${invoice.returnNote ? ` · ${escapeHtml(invoice.returnNote)}` : ''}${invoice.returnedAt ? ` · وقت الإرجاع: ${ltr(new Date(invoice.returnedAt).toLocaleString('en-US'))}` : ''}</div>` : '';
-  const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${escapeHtml(invoice.invoiceNumber)}</title><style>${printStyles}</style></head><body><main class="page">${organizationHeader(organization, invoice.returnReason ? 'طلب راجع' : 'فاتورة بيع', `<div>رقم الفاتورة: ${ltr(invoice.invoiceNumber)}</div><div>تاريخ الفاتورة: ${ltr(date.toLocaleString('en-US'))}</div>`)}${returnBanner}<h2 class="section-title">بيانات الزبون والدفع</h2><section class="customer-box"><table class="customer-table"><tr><td><div class="customer-cell"><span class="customer-label">اسم الزبون</span><strong class="customer-value">${escapeHtml(invoice.customerName || 'عميل نقدي')}</strong></div></td><td><div class="customer-cell"><span class="customer-label">رقم الهاتف</span><strong class="customer-value">${ltr(invoice.customerPhone || '—')}</strong></div></td></tr><tr><td><div class="customer-cell"><span class="customer-label">العنوان</span><strong class="customer-value">${escapeHtml(invoice.customerAddress || '—')}</strong></div></td><td><div class="customer-cell"><span class="customer-label">نوع الطلب</span><strong class="customer-value">${invoice.customerType === 'online' ? 'أونلاين' : 'داخل المحل'}${invoice.shipping > 0 ? ' + توصيل' : ''}</strong></div></td></tr><tr><td><div class="customer-cell"><span class="customer-label">نوع الدفع</span><strong class="payment ${invoice.paymentType === 'credit' ? 'credit' : ''}">${invoice.paymentType === 'credit' ? 'آجل' : 'نقدي'}</strong></div></td><td><div class="customer-cell"><span class="customer-label">طريقة الدفع</span><strong class="payment method">${escapeHtml(paymentMethodLabel(invoice.paymentMethod))}</strong></div></td></tr></table></section><table class="items-table"><thead><tr><th>ت</th><th>المنتج</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>${rows}</tbody></table><table class="summary-table"><tr><td>المجموع الفرعي</td><td>${ltr(formatPrintMoney(invoice.subtotal, invoice.currency))}</td></tr>${invoice.discount > 0 ? `<tr><td>${escapeHtml(discountLabel)}</td><td>${ltr(formatPrintMoney(invoice.discountMode === 'percent' ? invoice.subtotal * invoice.discount / 100 : invoice.discount, invoice.currency))}</td></tr>` : ''}${invoice.shipping > 0 ? `<tr><td>أجور التوصيل</td><td>${ltr(formatPrintMoney(invoice.shipping, invoice.currency))}</td></tr>` : ''}<tr class="grand-total"><td>الإجمالي النهائي الصافي</td><td>${ltr(formatPrintMoney(invoice.total, invoice.currency))}</td></tr>${invoice.paid !== undefined ? `<tr><td>المبلغ المدفوع</td><td>${ltr(formatPrintMoney(invoice.paid, invoice.currency))}</td></tr>` : ''}${invoice.paymentType === 'credit' && invoice.remaining !== undefined ? `<tr><td>المتبقي</td><td>${ltr(formatPrintMoney(invoice.remaining, invoice.currency))}</td></tr>` : ''}</table>${invoice.notes ? `<p class="meta-line" style="margin-top:10px">ملاحظات: <strong>${escapeHtml(invoice.notes)}</strong></p>` : ''}<div class="invoice-footer"><table class="signature-table"><tr><td><strong>ختم وتوقيع الشركة</strong></td><td><strong>توقيع المستلم / الزبون</strong></td></tr></table><p class="thanks">شكراً لتعاملكم معنا، نتمنى لكم تجربة تسوق سعيدة.</p></div></main></body></html>`;
+  const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${escapeHtml(invoice.invoiceNumber)}</title><style>${printStyles}</style></head><body><main class="page">${organizationHeader(organization, invoice.returnReason ? 'طلب راجع' : 'فاتورة بيع', `<div>رقم الفاتورة: ${ltr(invoice.invoiceNumber)}</div><div>تاريخ الفاتورة: ${ltr(date.toLocaleString('en-US'))}</div>`)}${returnBanner}<h2 class="section-title">بيانات الزبون والدفع</h2><section class="customer-box"><table class="customer-table"><tr><td><div class="customer-cell"><span class="customer-label">اسم الزبون</span><strong class="customer-value">${escapeHtml(invoice.customerName || 'عميل نقدي')}</strong></div></td><td><div class="customer-cell"><span class="customer-label">رقم الهاتف</span><strong class="customer-value">${ltr(invoice.customerPhone || '—')}</strong></div></td></tr><tr><td><div class="customer-cell"><span class="customer-label">العنوان</span><strong class="customer-value">${escapeHtml(invoice.customerAddress || '—')}</strong></div></td><td><div class="customer-cell"><span class="customer-label">نوع الطلب</span><strong class="customer-value">${invoice.customerType === 'online' ? 'أونلاين' : 'داخل المحل'}${invoice.shipping > 0 ? ' + توصيل' : ''}</strong></div></td></tr><tr><td><div class="customer-cell"><span class="customer-label">نوع الدفع</span><strong class="payment ${invoice.paymentType === 'credit' ? 'credit' : ''}">${invoice.paymentType === 'credit' ? 'آجل' : 'نقدي'}</strong></div></td><td><div class="customer-cell"><span class="customer-label">طريقة الدفع</span><strong class="payment method">${escapeHtml(paymentMethodLabel(invoice.paymentMethod))}</strong></div></td></tr></table></section><table class="items-table"><thead><tr><th>ت</th><th>المنتج</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>${rows}</tbody></table><table class="summary-table"><tr><td>المجموع الفرعي</td><td>${ltr(formatPrintMoney(invoice.subtotal, invoice.currency))}</td></tr>${invoice.discount > 0 ? `<tr><td>${escapeHtml(discountLabel)}</td><td>${ltr(formatPrintMoney(invoice.discountMode === 'percent' ? invoice.subtotal * invoice.discount / 100 : invoice.discount, invoice.currency))}</td></tr>` : ''}${invoice.shipping > 0 ? `<tr><td>أجور التوصيل</td><td>${ltr(formatPrintMoney(invoice.shipping, invoice.currency))}</td></tr>` : ''}<tr class="grand-total"><td>الإجمالي النهائي الصافي</td><td>${ltr(formatPrintMoney(invoice.total, invoice.currency))}</td></tr>${exchangeRows(invoice) ? `<tr><td>سعر الصرف اليوم</td><td>${ltr(exchangeRows(invoice)!.rate)}</td></tr><tr><td>${escapeHtml(exchangeRows(invoice)!.label)}</td><td>${ltr(exchangeRows(invoice)!.amount)}</td></tr>` : ''}${invoice.paid !== undefined ? `<tr><td>المبلغ المدفوع</td><td>${ltr(formatPrintMoney(invoice.paid, invoice.currency))}</td></tr>` : ''}${invoice.paymentType === 'credit' && invoice.remaining !== undefined ? `<tr><td>المتبقي</td><td>${ltr(formatPrintMoney(invoice.remaining, invoice.currency))}</td></tr>` : ''}</table>${invoice.notes ? `<p class="meta-line" style="margin-top:10px">ملاحظات: <strong>${escapeHtml(invoice.notes)}</strong></p>` : ''}<div class="invoice-footer"><table class="signature-table"><tr><td><strong>ختم وتوقيع الشركة</strong></td><td><strong>توقيع المستلم / الزبون</strong></td></tr></table><p class="thanks">شكراً لتعاملكم معنا، نتمنى لكم تجربة تسوق سعيدة.</p></div></main></body></html>`;
   await printHtml(html, 'طباعة الفاتورة');
 }
 

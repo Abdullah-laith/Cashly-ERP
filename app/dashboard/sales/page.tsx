@@ -1,7 +1,7 @@
 'use client';
 
 import { friendlyError } from '@/lib/friendly-error';
-import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
+import { currencySymbol, getSystemCurrency, useCurrencySubscription } from '@/lib/currency';
 import { useCallback, useState, useEffect, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
@@ -37,6 +37,7 @@ interface Product {
 }
 
 interface Invoice {
+  payment_currency?: string | null; exchange_rate?: number | null;
   id: string;
   customer_name: string;
   customer_phone: string | null;
@@ -305,7 +306,7 @@ export default function SalesHistoryPage() {
       returnNote: invoice.status === 'returned' ? invoice.return_note || undefined : undefined,
       returnedAt: invoice.status === 'returned' ? invoice.returned_at || undefined : undefined,
       subtotal, discount: invoice.discount_mode === 'percent' && subtotal > 0 ? (discount / subtotal) * 100 : discount,
-      discountMode: invoice.discount_mode || 'amount', shipping: Number(invoice.shipping_amount || 0), total: Number(invoice.total_amount || 0), currency: 'IQD',
+      discountMode: invoice.discount_mode || 'amount', shipping: Number(invoice.shipping_amount || 0), total: Number(invoice.total_amount || 0), currency: getSystemCurrency(), paymentCurrency: invoice.payment_currency, exchangeRate: invoice.exchange_rate, rateCurrency: organization.secondary_currency,
     };
     await printInvoicePDF(invoiceForPrint, organization);
   };
@@ -380,7 +381,7 @@ export default function SalesHistoryPage() {
                       <DropdownMenu>
                         <DropdownMenuTrigger render={<Button variant="ghost" size="sm" className="h-8 w-8 border border-white/[0.07] bg-[#09090B]/60 p-0 text-slate-300 hover:bg-[#18181B] hover:text-orange-300" title="المزيد" aria-label="المزيد" />}><MoreVertical className="h-4 w-4" /></DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-52 border border-white/[0.07] bg-[#141417] text-slate-200" dir="rtl">
-                          <DropdownMenuItem onClick={async () => { const lines = await loadInvoiceLines(inv); shareInvoiceViaWhatsApp({ invoiceNumber: inv.invoice_number || inv.id.slice(0, 8), createdAt: inv.created_at, customerName: inv.customer_name || 'عميل نقدي', customerPhone: inv.customer_phone || undefined, customerType: inv.customer_type || 'in_store', paymentType: inv.payment_type === 'آجل' ? 'credit' : 'cash', lines: lines.length ? lines : (inv.items || []).map(item => ({ name: item.name, qty: Number(item.quantity || 0), price: Number(item.price || 0) })), subtotal: Number(inv.subtotal_amount ?? inv.total_amount ?? 0), discount: Number(inv.discount_amount || 0), discountMode: inv.discount_mode || 'amount', shipping: Number(inv.shipping_amount || 0), total: Number(inv.total_amount || 0), currency: 'IQD' }, organization); }}><MessageCircle className="h-4 w-4" /> إرسال واتساب</DropdownMenuItem>
+                          <DropdownMenuItem onClick={async () => { const lines = await loadInvoiceLines(inv); shareInvoiceViaWhatsApp({ invoiceNumber: inv.invoice_number || inv.id.slice(0, 8), createdAt: inv.created_at, customerName: inv.customer_name || 'عميل نقدي', customerPhone: inv.customer_phone || undefined, customerType: inv.customer_type || 'in_store', paymentType: inv.payment_type === 'آجل' ? 'credit' : 'cash', lines: lines.length ? lines : (inv.items || []).map(item => ({ name: item.name, qty: Number(item.quantity || 0), price: Number(item.price || 0) })), subtotal: Number(inv.subtotal_amount ?? inv.total_amount ?? 0), discount: Number(inv.discount_amount || 0), discountMode: inv.discount_mode || 'amount', shipping: Number(inv.shipping_amount || 0), total: Number(inv.total_amount || 0), currency: getSystemCurrency(), paymentCurrency: inv.payment_currency, exchangeRate: inv.exchange_rate, rateCurrency: organization.secondary_currency }, organization); }}><MessageCircle className="h-4 w-4" /> إرسال واتساب</DropdownMenuItem>
                           {canDelete && inv.status !== 'returned' && <DropdownMenuItem onClick={() => void openEdit(inv)}><Pencil className="h-4 w-4" /> تعديل الفاتورة</DropdownMenuItem>}
                           {canReturn && inv.status !== 'returned' && <DropdownMenuItem onClick={() => { setConfirmReturn(inv.id); setReturnReason('الزبون لم يرد / مغلق'); setRestoreStock(true); void loadReturnItems(inv.id); }}><RotateCcw className="h-4 w-4" /> إرجاع الفاتورة</DropdownMenuItem>}
                           {canDelete && <><DropdownMenuSeparator /><DropdownMenuItem variant="destructive" onClick={() => setConfirmDelete(inv.id)} className="text-rose-300"><Trash2 className="h-4 w-4" /> حذف الفاتورة</DropdownMenuItem></>}

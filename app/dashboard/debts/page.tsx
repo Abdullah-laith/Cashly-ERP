@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDownUp, CheckCircle2, FileText, MessageCircle, Pencil, Plus, Printer, Search, Trash2, Wallet, X } from 'lucide-react';
 import { exportToExcel } from '@/lib/export-excel';
 import { useRouter } from 'next/navigation';
-import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
+import { currencySymbol, formatMoney, useCurrencySubscription } from '@/lib/currency';
 import { normalizeCustomerPhone } from '@/lib/customer-normalization';
 import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
@@ -21,7 +21,7 @@ import { escapeHtml } from '@/lib/print-engine';
 
 const numberFormatter = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 const dateFormatter = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: '2-digit', day: '2-digit' });
-const money = (value: number) => `${numberFormatter.format(Math.round(value))} ${currencySymbol()}`;
+const money = (value: number) => formatMoney(value);
 const dateLabel = (value: string | null) => value ? dateFormatter.format(new Date(value)) : 'لا توجد حركة';
 
 type CustomerDebt = ReceivableCustomer & { lastActivity: string | null };
