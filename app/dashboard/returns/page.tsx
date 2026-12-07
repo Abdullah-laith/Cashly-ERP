@@ -11,7 +11,9 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Icon3D } from '@/components/ui/Icon3D';
 import { EmptyState, TableSkeleton } from '@/components/ui/EmptyState';
-import { PeriodNavigator, createPeriodSelection, periodRange, type PeriodSelection } from '@/components/ui/PeriodNavigator';
+import { PeriodNavigator, periodRange } from '@/components/ui/PeriodNavigator';
+import { useSharedPeriod } from '@/lib/use-shared-period';
+
 import { formatBaghdadDateTime } from '@/lib/date-format';
 import { printInvoicePDF, printReportPDF, type InvoiceData } from '@/lib/print-engine';
 import { shareInvoiceViaWhatsApp } from '@/lib/whatsapp-invoice';
@@ -53,7 +55,7 @@ export default function ReturnsPage() {
   useCurrencySubscription();
   const { organization } = useOrganization();
   const { showToast } = useToast();
-  const [periodSelection, setPeriodSelection] = useState<PeriodSelection>(() => createPeriodSelection(new Date(), 'all'));
+  const [periodSelection, setPeriodSelection] = useSharedPeriod();
   const [invoices, setInvoices] = useState<ReturnInvoice[]>([]);
   const [totalPeriodInvoices, setTotalPeriodInvoices] = useState(0);
   const [searchTerm, setSearchTerm] = useState('');

@@ -13,12 +13,14 @@ import {
   Activity, ArrowDownLeft, ArrowUpLeft, FileText,
   Printer, Receipt, RefreshCw, TrendingDown, TrendingUp, Wallet, Clock, Banknote, ArrowLeftRight,
 } from 'lucide-react';
-import { PeriodNavigator, createPeriodSelection, periodRange, type PeriodSelection } from '@/components/ui/PeriodNavigator';
+import { PeriodNavigator, periodRange, type PeriodSelection } from '@/components/ui/PeriodNavigator';
 import { formatBaghdadDateTime } from '@/lib/date-format';
 import { soundEngine } from '@/lib/sound-engine';
 import { EmptyState, CardSkeleton } from '@/components/ui/EmptyState';
 import { getCached, setCached, invalidateCache } from '@/src/lib/fast-cache';
-import { isMonthKey, monthKeyFromDate, MONTH_SELECTION_STORAGE_KEY, shiftMonthKey } from '@/lib/month-selection';
+import { isMonthKey, monthKeyFromDate, shiftMonthKey } from '@/lib/month-selection';
+import { useSharedPeriod } from '@/lib/use-shared-period';
+
 import { getReceivables, type ReceivableCustomer } from '@/src/lib/debts';
 import { loadDrawerReport, expectedDrawerCash } from '@/lib/cash-drawer';
 import { voucherDateFilter } from '@/lib/reports';
@@ -112,7 +114,7 @@ export default function DashboardPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { organization, organizationId, can } = useOrganization();
-  const [periodSelection, setPeriodSelection] = useState<PeriodSelection>(() => createPeriodSelection(new Date(), 'monthly'));
+  const [periodSelection, setPeriodSelection] = useSharedPeriod();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [stats, setStats] = useState({ purchases: 0, expenses: 0, receivables: 0, cogs: 0, netSales: 0, cashIn: 0, previousSales: null as number | null, drawerCash: 0, debtorCount: 0 });
   const [lowStock, setLowStock] = useState<LowStockProduct[]>([]);
@@ -127,10 +129,7 @@ export default function DashboardPage() {
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [loadError, setLoadError] = useState('');
 
-  const updatePeriodSelection = useCallback((next: PeriodSelection) => {
-    setPeriodSelection(next);
-    if (next.mode === 'monthly' && isMonthKey(next.month)) window.localStorage.setItem(MONTH_SELECTION_STORAGE_KEY, next.month);
-  }, []);
+  const updatePeriodSelection = setPeriodSelection;
 
   useEffect(() => {
     const periodParam = searchParams.get('period');
@@ -141,7 +140,7 @@ export default function DashboardPage() {
       const month = shiftMonthKey(monthKeyFromDate(), -1);
       setPeriodSelection(current => ({ ...current, mode: 'monthly', month }));
     } else if (monthParam && isMonthKey(monthParam)) setPeriodSelection(current => ({ ...current, mode: 'monthly', month: monthParam }));
-  }, [searchParams]);
+  }, [searchParams, setPeriodSelection]);
   const period = periodSelection.mode === 'daily' ? 'today' : periodSelection.mode === 'monthly' ? 'month' : periodSelection.mode === 'yearly' ? 'year' : 'all';
   const selectedPeriodLabel = period === 'month' && periodSelection.month !== baghdadDateKey(now || new Date()).slice(0, 7)
     ? new Intl.DateTimeFormat('ar-IQ-u-nu-latn', { month: 'long', year: 'numeric' }).format(new Date(`${periodSelection.month}-01T00:00:00+03:00`))

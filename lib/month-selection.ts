@@ -1,5 +1,3 @@
-export const MONTH_SELECTION_STORAGE_KEY = 'cashly:selected-month';
-
 const baghdadDayFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Baghdad', year: 'numeric', month: '2-digit', day: '2-digit' });
 
 // YYYY-MM-DD in Baghdad time, whatever the device timezone is.
