@@ -7,7 +7,6 @@
 - `.sidebar-link` بارتفاع `2.875rem` وخط `1rem` (`app/globals.css:102`).
 - الصفحات تستخدم `p-6`، والبطاقات حشوها `p-5` أو `p-6`.
 - لا يوجد ضبط لـ `font-size` الجذر.
-- ملفان: `components/sidebar.tsx` و`components/Sidebar.tsx`. يجب تحديد المستخدم فعلياً وحذف الآخر بموافقة.
 
 ## المطلوب
 1. في `app/globals.css`:

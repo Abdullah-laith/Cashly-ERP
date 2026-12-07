@@ -7,7 +7,6 @@
 - `customers` و`products` لهما سياسات `*_org_*` للعمليات الأربع.
 - الـ Views الثلاث `security_invoker=true` و`security_barrier=true`.
 - `products_sku_key` فريد عبر المتاجر (يُصلح في 08). كان يسمح باستنتاج وجود باركود لدى متجر آخر.
-- `components/sidebar.tsx` و`components/Sidebar.tsx` متطابقان بالاسم ما عدا حالة الحرف.
 
 ## المطلوب
 1. عبر Supabase MCP:

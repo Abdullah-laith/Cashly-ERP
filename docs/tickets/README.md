@@ -37,5 +37,4 @@
 - العملاء: المطابقة في الفاتورة تتم في المتصفح فقط (`invoicing/page.tsx:210`)، ولا يوجد قيد فريد في القاعدة. هناك 3 مجموعات مكررة بالاسم و1 بالهاتف (قبل التطبيع العربي).
 - المنتجات: الفهرس `products_sku_key` فريد على `sku` **عبر كل المتاجر**، فباركود مستخدم في متجر آخر يفشل حفظه. يوجد نموذجان مختلفان للمنتج (`inventory/page.tsx` بدون «الوحدة»، و`inventory/products/page.tsx` معها)، وجدول المخزون لا يعرض الباركود. ثلاثة أعمدة للحد الأدنى: `min_quantity` و`min_stock_level` و`min_stock`.
 - التقارير: التصدير حالياً CSV (`exportToCSV`) رغم وجود `exceljs` ومساعد `lib/export-excel.ts` (ورقة واحدة فقط). لا توجد رسوم بيانية حقيقية في التقارير (أشرطة `div`). توجد قواعد طباعة في `app/globals.css:67`.
-- يوجد ملفان `components/sidebar.tsx` و`components/Sidebar.tsx` يختلفان بحالة الحرف فقط، وهذا خطر على أنظمة الملفات غير الحساسة لحالة الأحرف (ويندوز) وعلى البناء.
 - الـ Views (`products_costed`، `invoice_items_costed`، `product_warehouse_stock_costed`) تعمل بـ `security_invoker=true`. كل الجداول العامة مفعّل عليها RLS.
