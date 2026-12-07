@@ -88,7 +88,7 @@ export default function InvoicingPage() {
         supabase.from('products').select('id, name, sku, code, category, sell_price, wholesale_price, quantity, min_quantity').is('deleted_at', null).order('name'),
         customersQuery,
         supabase.from('warehouses').select('id, name, is_default').order('name'),
-        supabase.from('treasuries').select('id, name, currency').order('name'),
+        supabase.from('treasuries').select('id, name, currency, is_default').order('name'),
         supabase.from('product_warehouse_stock').select('product_id, warehouse_id, quantity'),
       ]);
       setProducts(p.data || []);
@@ -98,7 +98,7 @@ export default function InvoicingPage() {
       setTreasuries(t.data || []);
       const defaultWarehouse = w.data?.find(warehouse => warehouse.is_default) || w.data?.[0];
       if (defaultWarehouse) setWarehouseId(defaultWarehouse.id);
-      const defaultTreasury = t.data?.find(x => x.currency === organization.default_currency) || t.data?.find(x => x.currency === 'IQD') || t.data?.[0];
+      const defaultTreasury = t.data?.find(x => x.is_default) || t.data?.find(x => x.currency === organization.default_currency) || t.data?.find(x => x.currency === 'IQD') || t.data?.[0];
       if (defaultTreasury) setTreasuryId(defaultTreasury.id);
     };
     void load();
@@ -348,7 +348,6 @@ export default function InvoicingPage() {
           <div className="bg-[#141417] border border-white/[0.07] rounded-2xl p-4 space-y-4">
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               <label className="text-xs text-slate-400">المخزن<select value={warehouseId} onChange={e => setWarehouseId(e.target.value)} className="mt-1 w-full bg-[#141417] border border-white/[0.07] rounded-lg px-3 py-2 text-sm"><option value="">اختر المخزن</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
-              {treasuries.length > 1 && <label className="text-xs text-slate-400">القاصة / الخزينة<select value={treasuryId} onChange={e => setTreasuryId(e.target.value)} className="mt-1 w-full bg-[#141417] border border-white/[0.07] rounded-lg px-3 py-2 text-sm">{treasuries.map(t => <option key={t.id} value={t.id}>{t.name}{t.currency ? ` (${t.currency})` : ''}</option>)}</select></label>}
               <div className="text-xs text-slate-400">نوع السعر<div className="mt-1 flex bg-[#141417] border border-white/[0.07] rounded-lg p-1"><button onClick={() => setPriceMode('retail')} className={`flex-1 py-1 rounded ${priceMode === 'retail' ? 'bg-[#FF685B] text-white' : ''}`}>مفرد</button><button onClick={() => setPriceMode('wholesale')} className={`flex-1 py-1 rounded ${priceMode === 'wholesale' ? 'bg-[#FF685B] text-white' : ''}`}>جملة</button></div></div>
             </div>
             <div className="relative"><Search className="absolute right-3 top-3 w-4 text-slate-400" /><Input autoFocus value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && visibleProducts[0]) { addProduct(visibleProducts[0]); setQuery(''); } }} placeholder="ابحث بالاسم أو SKU أو امسح الباركود ثم Enter" className="pr-10 bg-[#141417] border-white/[0.07]" /></div>
