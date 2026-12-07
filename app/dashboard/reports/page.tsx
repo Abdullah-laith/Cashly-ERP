@@ -10,12 +10,12 @@ import { PeriodNavigator, localDateKey, type PeriodSelection } from '@/component
 import { useSharedPeriod } from '@/lib/use-shared-period';
 
 import { currencySymbol, formatMoney, useCurrencySubscription } from '@/lib/currency';
-import { exportToCSV } from '@/lib/export-csv';
+import { exportReportWorkbook } from '@/lib/reports-export';
 import { getWhatsAppUrl } from '@/lib/support';
 import { getReportsData, paymentKey, type ReportPeriodSelection, type ReportsData } from '@/lib/reports';
 import { useOrganization } from '@/components/organization-provider';
 
-const emptyData: ReportsData = { invoices: [], products: [], customerDebts: [], supplierDebt: null, sales: 0, netSales: 0, expenses: 0, receivables: 0, invoiceCount: 0, paymentTotals: {}, topProducts: [] };
+const emptyData: ReportsData = { invoices: [], products: [], customerDebts: [], supplierDebt: null, sales: 0, netSales: 0, expenses: 0, expenseRows: [], receivables: 0, invoiceCount: 0, paymentTotals: {}, topProducts: [] };
 const money = (value: number | undefined) => formatMoney(Number(value || 0));
 const number = (value: number | undefined) => Math.round(Number(value || 0)).toLocaleString('en-US');
 const tabs = [['profit', 'الأرباح والمبيعات'], ['inventory', 'جرد المخزون'], ['debts', 'الديون والتحصيل'], ['other', 'تقرير إضافي']] as const;
@@ -45,7 +45,7 @@ const tableRow = 'border-b border-white/[0.05] transition-colors hover:bg-white/
 export default function ReportsPage() {
   useCurrencySubscription();
   const router = useRouter(); const pathname = usePathname(); const params = useSearchParams();
-  const { can } = useOrganization();
+  const { can, organization } = useOrganization();
   const canViewReports = can('view_reports'); const canViewProfit = can('view_dashboard_profits'); const canViewCost = can('view_cost_prices');
   const tabParam = params.get('tab') as Tab | null; const activeTab: Tab = tabParam && validTabs.has(tabParam) ? tabParam : 'profit';
   const [periodSelection, setPeriodSelection] = useSharedPeriod();
@@ -63,7 +63,8 @@ export default function ReportsPage() {
   const periodLabel = periodSelection.mode === 'custom' ? `${periodSelection.startDate} — ${periodSelection.endDate}` : periodSelection.mode === 'monthly' ? monthTitle.format(new Date(`${periodSelection.month}-15T12:00:00+03:00`)) : periodSelection.mode === 'yearly' ? `عام ${periodSelection.year}` : periodSelection.mode === 'all' ? 'كل الفترات' : periodSelection.date;
   const filteredInvoices = data.invoices.filter(row => (!paymentFilter || paymentKey(row.paymentType) === paymentFilter) && `${row.invoiceNumber} ${row.customerName} ${row.paymentType}`.toLowerCase().includes(invoiceSearch.toLowerCase()));
   const filteredProducts = data.products.filter(row => { const matchesSearch = `${row.name} ${row.code}`.toLowerCase().includes(productSearch.toLowerCase()); const matchesFilter = stockFilter === 'out' ? row.quantity <= 0 : stockFilter === 'low' ? row.quantity > 0 && row.quantity <= row.minQuantity : true; return matchesSearch && matchesFilter; });
-  const exportOpenTab = () => { if (activeTab === 'profit') exportToCSV('cashly-profit-report.csv', ['الفاتورة', 'التاريخ', 'العميل', 'طريقة الدفع', 'صافي المبيعات', ...(canViewCost ? ['التكلفة'] : []), ...(canViewProfit ? ['ربح الفاتورة'] : [])], filteredInvoices.map(row => [row.invoiceNumber, row.createdAt, row.customerName, row.paymentType, row.netSales, ...(canViewCost ? [row.cost] : []), ...(canViewProfit ? [row.profit] : [])])); else if (activeTab === 'inventory') exportToCSV('cashly-inventory-report.csv', ['المنتج', 'الباركود', 'الكمية', ...(canViewCost ? ['سعر التكلفة', 'إجمالي التكلفة'] : []), 'سعر البيع', 'القيمة البيعية'], filteredProducts.map(row => [row.name, row.code, row.quantity, ...(canViewCost ? [row.costPrice, row.quantity * (row.costPrice || 0)] : []), row.sellPrice, row.quantity * row.sellPrice])); else if (activeTab === 'debts') exportToCSV('cashly-debts-report.csv', ['العميل', 'الهاتف', 'الرصيد', 'آخر فاتورة'], data.customerDebts.map(row => [row.name, row.phone, row.balance, row.lastInvoiceDate || ''])); };
+  const periodSlug = periodSelection.mode === 'custom' ? `${periodSelection.startDate}_${periodSelection.endDate}` : periodSelection.mode === 'monthly' ? periodSelection.month : periodSelection.mode === 'yearly' ? String(periodSelection.year) : periodSelection.mode === 'all' ? 'all' : periodSelection.date;
+  const exportReport = () => void exportReportWorkbook(data, { storeName: organization?.business_name || undefined, periodLabel, periodSlug, canViewCost, canViewProfit });
   const printReport = () => window.print();
   const setTab = (next: Tab) => router.replace(`${pathname}?tab=${next}`);
   const periodQuery = reportPeriod && typeof reportPeriod === 'object' ? `period=custom&from=${reportPeriod.startDate}&to=${reportPeriod.endDate}` : 'period=all';
@@ -78,7 +79,7 @@ export default function ReportsPage() {
 
   if (!canViewReports) return <div dir="rtl" className="p-6"><Card><CardContent className="p-8 text-center"><h1 className="text-xl font-bold">ليس لديك صلاحية عرض التقارير</h1><p className="mt-2 text-sm text-slate-400">اطلب من صاحب المتجر تفعيل صلاحية التقارير لحسابك.</p></CardContent></Card></div>;
   return <div dir="rtl" className="reports-page space-y-5 p-4 sm:p-6">
-    <header className="flex flex-wrap items-end justify-between gap-4"><div><h1 className="text-2xl font-bold text-slate-100">التقارير المالية والإدارية</h1><p className="mt-1 text-sm text-slate-400">بيانات مباشرة من فواتير المتجر ومخزونه وحساباته.</p></div><div className="no-print flex gap-2"><Button variant="outline" onClick={exportOpenTab}><Download className="ml-2 h-4 w-4" />تصدير Excel (CSV)</Button><Button onClick={printReport}><Printer className="ml-2 h-4 w-4" />طباعة التقرير</Button></div></header>
+    <header className="flex flex-wrap items-end justify-between gap-4"><div><h1 className="text-2xl font-bold text-slate-100">التقارير المالية والإدارية</h1><p className="mt-1 text-sm text-slate-400">بيانات مباشرة من فواتير المتجر ومخزونه وحساباته.</p></div><div className="no-print flex gap-2"><Button variant="outline" onClick={exportReport} disabled={loading}><Download className="ml-2 h-4 w-4" />تصدير Excel</Button><Button onClick={printReport}><Printer className="ml-2 h-4 w-4" />طباعة التقرير</Button></div></header>
     <nav className="no-print flex gap-6 overflow-x-auto border-b border-white/[0.07]" aria-label="تبويبات التقارير">{tabs.map(([key, label]) => <button key={key} type="button" onClick={() => setTab(key)} aria-current={activeTab === key ? 'page' : undefined} className={`-mb-px whitespace-nowrap border-b-2 px-1 pb-3 pt-1 text-sm font-semibold transition-colors ${activeTab === key ? 'border-orange-500 text-orange-300' : 'border-transparent text-slate-400 hover:text-slate-200'}`}>{label}</button>)}</nav>
     <PeriodNavigator className="no-print p-2" value={periodSelection} onChange={setPeriodSelection} />
     {error && <p role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/15 p-3 text-sm text-rose-300">{error}</p>}
