@@ -3,62 +3,12 @@
 import { useMemo, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { monthKeyLabel } from '@/lib/month-selection';
+import { baghdadParts, localDateKey, monthKeyLabel, type PeriodMode, type PeriodSelection } from '@/lib/month-selection';
 
-export type PeriodMode = 'daily' | 'monthly' | 'yearly' | 'custom' | 'all';
-export type PeriodSelection = {
-  mode: PeriodMode;
-  date: string;
-  month: string;
-  year: number;
-  startDate: string;
-  endDate: string;
-};
+export type { PeriodMode, PeriodSelection } from '@/lib/month-selection';
+export { baghdadDateRange, createPeriodSelection, localDateKey, periodRange } from '@/lib/month-selection';
 
 const BAGHDAD_TIME_ZONE = 'Asia/Baghdad';
-const baghdadParts = (date: Date) => {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: BAGHDAD_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
-  return Object.fromEntries(parts.filter(part => part.type !== 'literal').map(part => [part.type, Number(part.value)])) as { year: number; month: number; day: number };
-};
-
-export const localDateKey = (date = new Date()) => {
-  const { year, month, day } = baghdadParts(date);
-  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-};
-
-export const baghdadDateRange = (dateKey: string) => {
-  const start = new Date(`${dateKey}T00:00:00+03:00`);
-  const end = new Date(`${dateKey}T23:59:59.999+03:00`);
-  return { start, end };
-};
-
-export const createPeriodSelection = (date = new Date(), mode: PeriodMode = 'daily'): PeriodSelection => ({
-  mode,
-  date: localDateKey(date),
-  month: `${baghdadParts(date).year}-${String(baghdadParts(date).month).padStart(2, '0')}`,
-  year: baghdadParts(date).year,
-  startDate: localDateKey(date),
-  endDate: localDateKey(date),
-});
-
-export function periodRange(selection: PeriodSelection) {
-  if (selection.mode === 'all') return null;
-  if (selection.mode === 'custom') {
-    if (!selection.startDate || !selection.endDate) return null;
-    return { start: new Date(`${selection.startDate}T00:00:00+03:00`), end: new Date(`${selection.endDate}T23:59:59.999+03:00`) };
-  }
-  if (selection.mode === 'daily') {
-    return baghdadDateRange(selection.date);
-  }
-  if (selection.mode === 'monthly') {
-    const [year, month] = selection.month.split('-').map(Number);
-    const monthKey = `${year}-${String(month).padStart(2, '0')}`;
-    const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
-    return { start: new Date(`${monthKey}-01T00:00:00+03:00`), end: new Date(`${monthKey}-${String(days).padStart(2, '0')}T23:59:59.999+03:00`) };
-  }
-  return { start: new Date(`${selection.year}-01-01T00:00:00+03:00`), end: new Date(`${selection.year}-12-31T23:59:59.999+03:00`) };
-}
-
 const dayFormatter = new Intl.DateTimeFormat('ar-IQ-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: BAGHDAD_TIME_ZONE });
 const modes: Array<[PeriodMode, string]> = [['daily', 'يومي'], ['monthly', 'شهري'], ['yearly', 'سنوي'], ['custom', 'فترة مخصصة'], ['all', 'الكل']];
 

@@ -42,6 +42,8 @@ const dateRange = (startDate: string, endDate: string) => ({
 });
 export const paymentKey = (type: string) => type === 'credit' || type === 'آجل' ? 'credit' : type === 'transfer' || type === 'تحويل' ? 'transfer' : 'cash';
 const baghdadDay = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Baghdad' }).format(new Date(iso));
+// Vouchers carry the user-chosen date; fall back to created_at only for rows without one.
+export const voucherDateFilter = (startIso: string, endIso: string) => `and(transaction_date.gte.${baghdadDay(startIso)},transaction_date.lte.${baghdadDay(endIso)}),and(transaction_date.is.null,created_at.gte.${startIso},created_at.lte.${endIso})`;
 const todayInBaghdad = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Baghdad' }).format(new Date());
 
 export function periodRange(period: ReportPeriodSelection) {
@@ -72,8 +74,7 @@ export async function getReportsData(
   if (range) {
     invoiceQuery.gte('created_at', range.start).lte('created_at', range.end);
     expenseQuery.gte('created_at', range.start).lte('created_at', range.end);
-    // Vouchers carry the user-chosen date; fall back to created_at only for rows without one.
-    voucherQuery.or(`and(transaction_date.gte.${baghdadDay(range.start)},transaction_date.lte.${baghdadDay(range.end)}),and(transaction_date.is.null,created_at.gte.${range.start},created_at.lte.${range.end})`);
+    voucherQuery.or(voucherDateFilter(range.start, range.end));
     purchaseQuery.gte('created_at', range.start).lte('created_at', range.end);
   }
   const [{ data: invoices, error: invoiceError }, { data: products, error: productError }, { data: customers, error: customerError }, { data: suppliers, error: supplierError }, { data: expenses, error: expenseError }, { data: vouchers, error: voucherError }, { data: purchases, error: purchaseError }] = await Promise.all([invoiceQuery, productQuery, customerQuery, supplierQuery, expenseQuery, voucherQuery, purchaseQuery]);

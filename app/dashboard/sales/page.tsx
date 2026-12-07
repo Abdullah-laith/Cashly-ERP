@@ -15,7 +15,7 @@ import { useToast } from '@/components/ui/toast-provider';
 import { Badge } from '@/components/ui/badge';
 import { useOrganization } from '@/components/organization-provider';
 import { printInvoicePDF, printReportPDF, paymentMethodLabel, type InvoiceData, type ReportData } from '@/lib/print-engine';
-import { PeriodNavigator, createPeriodSelection, periodRange, type PeriodSelection } from '@/components/ui/PeriodNavigator';
+import { PeriodNavigator, createPeriodSelection, localDateKey, periodRange, type PeriodSelection } from '@/components/ui/PeriodNavigator';
 import { formatBaghdadDateTime } from '@/lib/date-format';
 import { EmptyState, TableSkeleton } from '@/components/ui/EmptyState';
 import { shareInvoiceViaWhatsApp } from '@/lib/whatsapp-invoice';
@@ -106,7 +106,7 @@ export default function SalesHistoryPage() {
     const from = searchParams.get('from');
     const to = searchParams.get('to');
     if (period === 'today') {
-      const selectedDate = date || new Date().toISOString().slice(0, 10);
+      const selectedDate = date || localDateKey();
       setPeriodSelection(current => ({ ...current, mode: 'daily', date: selectedDate, startDate: selectedDate, endDate: selectedDate }));
     } else if (period === 'custom' && from && to) setPeriodSelection(current => ({ ...current, mode: 'custom', startDate: from, endDate: to }));
     else if (month && isMonthKey(month)) setPeriodSelection(current => ({ ...current, mode: 'monthly', month, date: `${month}-01`, startDate: `${month}-01`, endDate: `${monthKeyToDate(month).getFullYear()}-${String(monthKeyToDate(month).getMonth() + 1).padStart(2, '0')}-${new Date(monthKeyToDate(month).getFullYear(), monthKeyToDate(month).getMonth() + 1, 0).getDate()}` }));

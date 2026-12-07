@@ -15,6 +15,7 @@ import { logAuditEvent } from '@/lib/audit';
 import { friendlyError } from '@/lib/friendly-error';
 import { invalidateCache } from '@/src/lib/fast-cache';
 import { useOrganization } from '@/components/organization-provider';
+import { baghdadDayKey as localDateKey, monthKeyFromDate as monthKey, shiftMonthKey } from '@/lib/month-selection';
 
 const PROMO_CATEGORY = 'ترويج وإعلانات';
 const categories = ['إيجار', 'رواتب', 'كهرباء ومولدة', 'نقل وتوصيل', 'صيانة', PROMO_CATEGORY, 'مصاريف نثرية', 'أخرى'];
@@ -30,13 +31,7 @@ type Voucher = { source?: 'legacy' | 'sale'; id: string; type: 'expense' | 'rece
 type PeriodMode = 'today' | 'month' | 'last_month' | 'custom' | 'all';
 type ViewFilter = 'all' | 'expense' | 'receipt' | 'debt';
 
-const initialForm = (type: 'expense' | 'receipt' = 'expense', category?: string): VoucherForm => ({ type, category: category || categoriesFor(type)[0], amount: '', date: new Date().toISOString().slice(0, 10), paymentMethod: paymentMethods[0], description: '' });
-const localDateKey = (date: Date) => {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: BAGHDAD_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
-  const part = (type: string) => parts.find(item => item.type === type)?.value || '';
-  return `${part('year')}-${part('month')}-${part('day')}`;
-};
-const monthKey = (date: Date) => localDateKey(date).slice(0, 7);
+const initialForm = (type: 'expense' | 'receipt' = 'expense', category?: string): VoucherForm => ({ type, category: category || categoriesFor(type)[0], amount: '', date: localDateKey(), paymentMethod: paymentMethods[0], description: '' });
 const monthStart = (key: string) => new Date(`${key}-01T00:00:00+03:00`);
 const shortVoucherId = (id: string) => `#VCH-${id.replaceAll('-', '').slice(0, 6).toUpperCase()}`;
 const dateLabel = (value: string) => new Intl.DateTimeFormat('en-US', { timeZone: BAGHDAD_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
@@ -112,7 +107,7 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
     const period = searchParams.get('period');
     const month = searchParams.get('month');
     if (period === 'today') setPeriodMode('today');
-    else if (period === 'last_month') { setPeriodMode('last_month'); setSelectedMonth(monthStart(monthKey(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1)))); }
+    else if (period === 'last_month') { setPeriodMode('last_month'); setSelectedMonth(monthStart(shiftMonthKey(monthKey(), -1))); }
     else if (period === 'custom') { setPeriodMode('custom'); setCustomStart(searchParams.get('from') || today); setCustomEnd(searchParams.get('to') || today); }
     else if (period === 'all') setPeriodMode('all');
     else if (month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month)) { setPeriodMode('month'); setSelectedMonth(monthStart(month)); }
@@ -132,8 +127,8 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
     else params.set('month', monthKey(month));
     router.replace(`${basePath}?${params.toString()}`, { scroll: false });
   };
-  const selectPeriod = (mode: PeriodMode) => { const nextMonth = mode === 'last_month' ? monthStart(monthKey(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1))) : mode === 'month' ? monthStart(monthKey(new Date())) : selectedMonth; setPeriodMode(mode); setSelectedMonth(nextMonth); updateUrl(mode, nextMonth); };
-  const moveMonth = (offset: number) => { const next = new Date(selectedMonth.getFullYear(), selectedMonth.getMonth() + offset, 1); setSelectedMonth(next); setPeriodMode('month'); updateUrl('month', next); };
+  const selectPeriod = (mode: PeriodMode) => { const nextMonth = mode === 'last_month' ? monthStart(shiftMonthKey(monthKey(), -1)) : mode === 'month' ? monthStart(monthKey()) : selectedMonth; setPeriodMode(mode); setSelectedMonth(nextMonth); updateUrl(mode, nextMonth); };
+  const moveMonth = (offset: number) => { const next = monthStart(shiftMonthKey(monthKey(selectedMonth), offset)); setSelectedMonth(next); setPeriodMode('month'); updateUrl('month', next); };
 
   const partyName = useCallback((v: Voucher) => parties.find(party => party.id === v.account_id)?.name || (isDebtPayment(v) ? v.description?.slice(DEBT_NOTE_PREFIX.length).trim() : '') || '', [parties]);
   const treasuryName = useCallback((v: Voucher) => treasuries.find(item => item.id === v.treasury_id)?.name || '', [treasuries]);
