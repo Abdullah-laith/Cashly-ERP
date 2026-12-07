@@ -14,8 +14,9 @@ import { exportReportWorkbook } from '@/lib/reports-export';
 import { getWhatsAppUrl } from '@/lib/support';
 import { getReportsData, paymentKey, type ReportPeriodSelection, type ReportsData } from '@/lib/reports';
 import { useOrganization } from '@/components/organization-provider';
+import { ReportPrint } from '@/components/reports/ReportPrint';
 
-const emptyData: ReportsData = { invoices: [], products: [], customerDebts: [], supplierDebt: null, sales: 0, netSales: 0, expenses: 0, expenseRows: [], receivables: 0, invoiceCount: 0, paymentTotals: {}, topProducts: [] };
+const emptyData: ReportsData = { invoices: [], products: [], customerDebts: [], supplierDebt: null, sales: 0, netSales: 0, expenses: 0, expenseRows: [], returns: 0, receivables: 0, invoiceCount: 0, paymentTotals: {}, topProducts: [] };
 const money = (value: number | undefined) => formatMoney(Number(value || 0));
 const number = (value: number | undefined) => Math.round(Number(value || 0)).toLocaleString('en-US');
 const tabs = [['profit', 'الأرباح والمبيعات'], ['inventory', 'جرد المخزون'], ['debts', 'الديون والتحصيل'], ['other', 'تقرير إضافي']] as const;
@@ -79,6 +80,7 @@ export default function ReportsPage() {
 
   if (!canViewReports) return <div dir="rtl" className="p-6"><Card><CardContent className="p-8 text-center"><h1 className="text-xl font-bold">ليس لديك صلاحية عرض التقارير</h1><p className="mt-2 text-sm text-slate-400">اطلب من صاحب المتجر تفعيل صلاحية التقارير لحسابك.</p></CardContent></Card></div>;
   return <div dir="rtl" className="reports-page space-y-5 p-4 sm:p-6">
+    {!loading && <ReportPrint data={data} storeName={organization?.business_name || undefined} periodLabel={periodLabel} start={typeof reportPeriod === 'object' && reportPeriod ? reportPeriod.startDate : undefined} end={typeof reportPeriod === 'object' && reportPeriod ? reportPeriod.endDate : undefined} canViewCost={canViewCost} canViewProfit={canViewProfit} />}
     <header className="flex flex-wrap items-end justify-between gap-4"><div><h1 className="text-2xl font-bold text-slate-100">التقارير المالية والإدارية</h1><p className="mt-1 text-sm text-slate-400">بيانات مباشرة من فواتير المتجر ومخزونه وحساباته.</p></div><div className="no-print flex gap-2"><Button variant="outline" onClick={exportReport} disabled={loading}><Download className="ml-2 h-4 w-4" />تصدير Excel</Button><Button onClick={printReport}><Printer className="ml-2 h-4 w-4" />طباعة التقرير</Button></div></header>
     <nav className="no-print flex gap-6 overflow-x-auto border-b border-white/[0.07]" aria-label="تبويبات التقارير">{tabs.map(([key, label]) => <button key={key} type="button" onClick={() => setTab(key)} aria-current={activeTab === key ? 'page' : undefined} className={`-mb-px whitespace-nowrap border-b-2 px-1 pb-3 pt-1 text-sm font-semibold transition-colors ${activeTab === key ? 'border-orange-500 text-orange-300' : 'border-transparent text-slate-400 hover:text-slate-200'}`}>{label}</button>)}</nav>
     <PeriodNavigator className="no-print p-2" value={periodSelection} onChange={setPeriodSelection} />
@@ -104,8 +106,7 @@ function ProfitTab({ go, paymentFilter, setPaymentFilter, data, canViewProfit, c
   const segments = [{ value: canViewCost ? cogs : 0, color: 'bg-zinc-400', label: 'التكلفة' }, { value: data.expenses, color: 'bg-rose-400', label: 'المصاريف' }, { value: canViewProfit ? Math.max(0, profit) : 0, color: 'bg-emerald-500', label: 'الربح' }];
   const payments = [['cash', 'نقدي', 'bg-emerald-500'], ['credit', 'آجل', 'bg-orange-500'], ['transfer', 'تحويل', 'bg-sky-400']] as const;
   const paymentSum = payments.reduce((sum, [key]) => sum + (data.paymentTotals[key] || 0), 0);
-  return <div id="printable-report" className="space-y-5">
-    <div className="print-report-heading hidden rounded-2xl border border-slate-200 bg-white p-5 text-slate-900"><div className="flex items-start justify-between gap-4"><div><p className="text-xs font-bold text-orange-600">Cashly ERP</p><h1 className="mt-1 text-2xl font-black">تقرير الأداء المالي</h1><p className="mt-1 text-sm">الفترة: {periodLabel} · تاريخ الإصدار: {new Date().toLocaleString('ar-IQ-u-nu-latn')}</p></div></div></div>
+  return <div className="space-y-5">
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <Kpi onClick={() => go('invoices')} hint="عرض الفواتير" label="صافي المبيعات" value={money(sales)} note={`${data.invoiceCount.toLocaleString('en-US')} فاتورة`} />
       <Kpi onClick={() => go('invoices')} hint="عرض الفواتير" label="متوسط الفاتورة" value={money(averageInvoice)} note="لكل فاتورة في هذه الفترة" />
