@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { productBarcode } from '@/lib/product-code';
 
 export type ReportPeriod = 'today' | 'week' | 'month' | 'year' | 'all';
 export type CustomReportPeriod = { startDate: string; endDate: string };
@@ -111,7 +112,7 @@ export async function getReportsData(
   const cogs = invoiceRows.reduce((sum, row) => sum + (row.cost || 0), 0);
   const expensesTotal = (expenses || []).reduce((sum, row) => sum + numberValue(row.amount), 0) + (vouchers || []).filter(row => row.type === 'expense').reduce((sum, row) => sum + numberValue(row.amount), 0);
   return {
-    invoices: invoiceRows, products: (products || []).map(product => ({ id: product.id, name: product.name, code: product.code || product.sku || '', quantity: numberValue(product.quantity), minQuantity: numberValue(product.min_quantity || product.min_stock_level), sellPrice: numberValue(product.sell_price), ...(permissions.canViewCost ? { costPrice: numberValue(product.cost_price) || numberValue(product.buy_price) } : {}) })),
+    invoices: invoiceRows, products: (products || []).map(product => ({ id: product.id, name: product.name, code: productBarcode(product), quantity: numberValue(product.quantity), minQuantity: numberValue(product.min_quantity || product.min_stock_level), sellPrice: numberValue(product.sell_price), ...(permissions.canViewCost ? { costPrice: numberValue(product.cost_price) || numberValue(product.buy_price) } : {}) })),
     customerDebts: (customers || []).map(customer => ({ id: customer.id, name: customer.name, phone: customer.phone || '', balance: numberValue(customer.balance), lastInvoiceDate: customer.last_invoice_date || null })),
     supplierDebt: suppliers ? suppliers.reduce((sum, supplier) => sum + numberValue(supplier.balance), 0) : null,
     sales, netSales, ...(permissions.canViewCost ? { cogs } : {}), expenses: expensesTotal, ...(permissions.canViewProfit ? { profit: netSales - cogs - expensesTotal } : {}), receivables: invoiceRows.reduce((sum, row) => sum + row.remainingDebt, 0), invoiceCount: invoiceRows.length,
