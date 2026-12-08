@@ -9,3 +9,6 @@ qa-report.json
 # all env files (keep a template)
 .env*
 !.env.example
+
+# Playwright QA evidence (screenshots, scripts, exports)
+.playwright-mcp/
