@@ -18,7 +18,7 @@ export function reportSheets(data: ReportsData, { periodLabel, canViewCost, canV
     ...(data.supplierDebt != null ? [['ديون الموردين', data.supplierDebt] as [string, number]] : []),
   ];
   return [
-    { sheetName: 'الملخص', title: `ملخص التقرير — ${periodLabel}`, columns: [{ header: 'البند', key: 'label' }, money('القيمة', 'value')], rows: summary.map(([label, value]) => ({ label, value: Number(value || 0) })) },
+    { sheetName: 'الملخص', title: `ملخص التقرير — ${periodLabel}`, columns: [{ header: 'البند', key: 'label', width: 34 }, { ...money('القيمة', 'value'), width: 22 }], rows: summary.map(([label, value]) => ({ label, value: Number(value || 0) })) },
     {
       sheetName: 'الفواتير', title: `الفواتير — ${periodLabel}`,
       columns: [{ header: 'رقم الفاتورة', key: 'invoiceNumber' }, { header: 'التاريخ', key: 'createdAt', date: true }, { header: 'العميل', key: 'customerName' }, { header: 'الهاتف', key: 'customerPhone' }, { header: 'طريقة الدفع', key: 'payment' }, money('الإجمالي', 'total'), money('صافي المبيعات', 'netSales'), money('المتبقي', 'remainingDebt'), ...(canViewCost ? [money('التكلفة', 'cost')] : []), ...(canViewProfit ? [money('الربح', 'profit')] : [])],

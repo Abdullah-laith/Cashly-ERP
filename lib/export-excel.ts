@@ -37,14 +37,27 @@ function addSheet(workbook: Workbook, sheet: ExcelSheet, storeName?: string) {
   const { sheetName, title, columns, rows, summaryRow, totals } = sheet;
   const worksheet = workbook.addWorksheet(sheetName.slice(0, 31), { views: [{ rightToLeft: true, state: 'frozen', ySplit: 2 }] });
   const letter = (index: number) => worksheet.getColumn(index + 1).letter;
+  const widths = columns.map(column => {
+    const longest = column.date ? 16 : Math.max(column.header.length, ...rows.map(row => asText(row[column.key]).length), summaryRow ? asText(summaryRow[column.key]).length : 0);
+    return Math.min(Math.max(column.width || longest + 3, 12), 42);
+  });
+  widths.forEach((width, index) => { worksheet.getColumn(index + 1).width = width; });
+
   const heading = [storeName, title, 'العملة: ' + currencySymbol()].filter(Boolean).join(' — ');
+  const exported = `تاريخ التصدير: ${new Date().toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })}`;
   worksheet.mergeCells(`A1:${letter(Math.max(columns.length, 1) - 1)}1`);
   const titleCell = worksheet.getCell('A1');
-  titleCell.value = `${heading || title}\nتاريخ التصدير: ${new Date().toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })}`;
-  titleCell.font = { name: 'Arial', size: 16, bold: true, color: { argb: 'FFFFFFFF' } };
+  titleCell.value = { richText: [
+    { text: `${heading}\n`, font: { name: 'Arial', size: 14, bold: true, color: { argb: 'FFFFFFFF' } } },
+    { text: exported, font: { name: 'Arial', size: 10, color: { argb: 'FFCBD5E1' } } },
+  ] };
   titleCell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
   titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
-  worksheet.getRow(1).height = 48;
+  // Excel never auto-fits merged cells, so size the row for the wrapped lines (≈1.6 width units per bold 14pt char).
+  const span = widths.reduce((total, width) => total + width, 0) || 12;
+  const lines = (text: string, perChar: number) => Math.max(1, Math.ceil(text.length * perChar / span));
+  worksheet.getRow(1).height = lines(heading, 1.6) * 20 + lines(exported, 1.1) * 14 + 12;
+  worksheet.pageSetup = { paperSize: 9, orientation: columns.length > 6 ? 'landscape' : 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '1:2', horizontalCentered: true };
 
   const headerRow = worksheet.addRow(columns.map(column => column.header));
   headerRow.height = 28;
@@ -103,10 +116,6 @@ function addSheet(workbook: Workbook, sheet: ExcelSheet, storeName?: string) {
     })));
   }
 
-  columns.forEach((column, index) => {
-    const longest = column.date ? 16 : Math.max(column.header.length, ...rows.map(row => asText(row[column.key]).length), summaryRow ? asText(summaryRow[column.key]).length : 0);
-    worksheet.getColumn(index + 1).width = Math.min(Math.max(column.width || longest + 3, 12), 42);
-  });
   worksheet.properties.defaultRowHeight = 22;
   worksheet.eachRow(row => row.eachCell(cell => { cell.protection = { locked: false }; }));
 }
