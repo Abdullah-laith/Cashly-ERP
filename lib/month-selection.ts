@@ -73,3 +73,11 @@ export function periodRange(selection: PeriodSelection) {
   }
   return { start: new Date(`${selection.year}-01-01T00:00:00+03:00`), end: new Date(`${selection.year}-12-31T23:59:59.999+03:00`) };
 }
+
+/** Short Arabic name of the picked period, e.g. "كانون الثاني 2027" or "اليوم". */
+export const periodSelectionLabel = (selection: PeriodSelection) =>
+  selection.mode === 'all' ? 'كل الفترات'
+    : selection.mode === 'custom' ? `${selection.startDate} — ${selection.endDate}`
+      : selection.mode === 'monthly' ? monthKeyLabel(selection.month)
+        : selection.mode === 'yearly' ? `عام ${selection.year}`
+          : selection.date === localDateKey() ? 'اليوم' : selection.date;

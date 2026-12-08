@@ -1,10 +1,13 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { setSystemCurrency } from '@/lib/currency';
 import { hasPermission, type Permission, type StaffProfile } from '@/lib/permissions';
+import { periodRange } from '@/lib/month-selection';
+import { useSharedPeriod } from '@/lib/use-shared-period';
 
 export type OrganizationSettings = {
   id?: string; user_id?: string; business_name: string; org_name?: string; logo_url: string;
@@ -52,11 +55,22 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     if (resolvedSettings) { const normalized = { ...defaults, ...resolvedSettings, business_name: resolvedSettings.business_name || resolvedSettings.org_name || resolvedSettings.name || 'Cashly', business_address: resolvedSettings.business_address || resolvedSettings.address || '' } as OrganizationSettings; setSystemCurrency(normalized.default_currency || normalized.currency || 'IQD'); setOrganization(normalized); }
     setOrganizationId(nextOrganizationId); setProfile(nextProfile || (settings as Record<string, unknown> | null)); setRole(nextRole);
     const tables = ['invoices', 'products', 'customers', 'purchases', 'suppliers'];
-    let returnedQuery = supabase.from('invoices').select('id', { count: 'exact', head: true }).eq('status', 'returned').is('deleted_at', null);
-    if (nextOrganizationId) returnedQuery = returnedQuery.eq('organization_id', nextOrganizationId);
-    const [returned, ...trashCounts] = await Promise.all([returnedQuery, ...tables.map(table => supabase.from(table).select('id', { count: 'exact', head: true }).not('deleted_at', 'is', null))]);
-    setReturnedCount(returned.count || 0); setTrashCount(trashCounts.reduce((sum, result) => sum + (result.count || 0), 0)); setLoading(false);
+    const trashCounts = await Promise.all(tables.map(table => supabase.from(table).select('id', { count: 'exact', head: true }).not('deleted_at', 'is', null)));
+    setTrashCount(trashCounts.reduce((sum, result) => sum + (result.count || 0), 0)); setLoading(false);
   }, []);
+  // The sidebar's returns badge follows the shared period, like the returns page (by returned_at).
+  const [period] = useSharedPeriod();
+  const pathname = usePathname();
+  useEffect(() => {
+    if (!user) return;
+    let stale = false;
+    const range = periodRange(period);
+    let query = supabase.from('invoices').select('id', { count: 'exact', head: true }).eq('status', 'returned').is('deleted_at', null);
+    if (organizationId) query = query.eq('organization_id', organizationId);
+    if (range) query = query.gte('returned_at', range.start.toISOString()).lte('returned_at', range.end.toISOString());
+    void query.then(({ count }) => { if (!stale) setReturnedCount(count || 0); });
+    return () => { stale = true; };
+  }, [user, organizationId, period, pathname]);
   useEffect(() => { void refreshOrganization(); const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => { setUser(session?.user || null); void refreshOrganization(); }); return () => listener.subscription.unsubscribe(); }, [refreshOrganization]);
   const isSuperAdmin = profile?.is_super_admin === true;
   const isOwner = isSuperAdmin || role === 'owner' || role === 'admin';
