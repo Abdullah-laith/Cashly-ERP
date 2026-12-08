@@ -1,7 +1,6 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { usePathname } from 'next/navigation';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { setSystemCurrency } from '@/lib/currency';
@@ -60,7 +59,6 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   }, []);
   // The sidebar's returns badge follows the shared period, like the returns page (by returned_at).
   const [period] = useSharedPeriod();
-  const pathname = usePathname();
   useEffect(() => {
     if (!user) return;
     let stale = false;
@@ -70,7 +68,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     if (range) query = query.gte('returned_at', range.start.toISOString()).lte('returned_at', range.end.toISOString());
     void query.then(({ count }) => { if (!stale) setReturnedCount(count || 0); });
     return () => { stale = true; };
-  }, [user, organizationId, period, pathname]);
+  }, [user, organizationId, period]);
   useEffect(() => { void refreshOrganization(); const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => { setUser(session?.user || null); void refreshOrganization(); }); return () => listener.subscription.unsubscribe(); }, [refreshOrganization]);
   const isSuperAdmin = profile?.is_super_admin === true;
   const isOwner = isSuperAdmin || role === 'owner' || role === 'admin';
