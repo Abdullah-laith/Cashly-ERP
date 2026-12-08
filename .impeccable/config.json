@@ -17,6 +17,24 @@
         ],
         "createdAt": "2026-12-01T18:03:13.443Z",
         "reason": "Intentional active-navigation markers documented in DESIGN.md; these inset accents communicate the current RTL route."
+      },
+      {
+        "rule": "gray-on-color",
+        "value": "*",
+        "files": [
+          "app/dashboard/debts/page.tsx"
+        ],
+        "createdAt": "2026-12-05T17:07:02.676Z",
+        "reason": "assistant: neutral slate age badge (text-slate-400 on slate-500/15 over #111C2E, ~6:1 contrast) in pre-existing line 214; not touched by this task"
+      },
+      {
+        "rule": "gray-on-color",
+        "value": "*",
+        "files": [
+          "app/dashboard/reports/page.tsx"
+        ],
+        "createdAt": "2026-12-06T17:34:37.161Z",
+        "reason": "agent verified: row.bar colors only the dot/bar spans; row.text (text-slate-100) is on a separate span over the dark card (lines 117-119), not on the colored fill"
       }
     ]
   }
