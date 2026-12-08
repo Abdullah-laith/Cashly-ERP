@@ -115,7 +115,7 @@ export default function SalesHistoryPage() {
     else if (period === 'all') setPeriodSelection(current => ({ ...current, mode: 'all' }));
   }, [searchParams, setPeriodSelection]);
 
-  const range = useMemo(() => periodRange(periodSelection), [periodSelection.mode, periodSelection.date, periodSelection.month, periodSelection.year, periodSelection.startDate, periodSelection.endDate]);
+  const range = useMemo(() => periodRange(periodSelection), [periodSelection]);
   const startDateIso = range?.start.toISOString() ?? '';
   const endDateIso = range?.end.toISOString() ?? '';
 

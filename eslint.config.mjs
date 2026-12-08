@@ -12,6 +12,10 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Local, git-ignored test scratch files.
+    ".playwright-mcp/**",
+    // Agent tooling, not app code.
+    ".claude/**",
   ]),
   {
     rules: {
