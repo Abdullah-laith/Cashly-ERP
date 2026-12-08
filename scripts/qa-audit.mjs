@@ -8,7 +8,7 @@ for (const line of fs.readFileSync(new URL('.env.local', ROOT), 'utf8').split(/\
   if (match) env[match[1]] = match[2].replace(/^['"]|['"]$/g, '');
 }
 // Shell env wins, so the audit can run on the QA account without editing .env.local.
-for (const key of ['TEST_EMAIL', 'TEST_PASSWORD', 'QA_BASE_URL', 'CASHIER_EMAIL', 'CASHIER_PASSWORD']) if (process.env[key]) env[key] = process.env[key];
+for (const key of ['TEST_EMAIL', 'TEST_PASSWORD', 'QA_BASE_URL', 'CASHIER_EMAIL', 'CASHIER_PASSWORD', 'STOREKEEPER_EMAIL', 'STOREKEEPER_PASSWORD']) if (process.env[key]) env[key] = process.env[key];
 const baseUrl = env.QA_BASE_URL || 'http://localhost:3000';
 const reportPath = new URL('qa-report.json', ROOT);
 const issues = [];
@@ -202,24 +202,48 @@ async function main() {
     await page.locator('tr', { hasText: note }).first().waitFor({ state: 'visible', timeout: 15000 });
     await deleteRow(note);
   });
-  if (env.CASHIER_EMAIL && env.CASHIER_PASSWORD) await step('cashier permissions', async () => {
-    const cashierContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    const cashier = await cashierContext.newPage();
-    watch(cashier);
+  // Signs a staff account in on its own context: allowed routes must be in the sidebar and open,
+  // blocked ones must be absent from the sidebar and refused when opened directly.
+  const staffCheck = async (who, email, password, { allowed, blocked, extra }) => {
+    const staffContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const staff = await staffContext.newPage();
+    watch(staff);
+    const opens = async (href) => {
+      await staff.goto(`${baseUrl}${href}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      await staff.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+      return new URL(staff.url()).pathname.startsWith(href) && !/ليس لديك صلاحية|غير مصرح/.test(await staff.locator('body').innerText());
+    };
     try {
-      await login(cashier, env.CASHIER_EMAIL, env.CASHIER_PASSWORD);
-      await cashier.locator('button').filter({ hasText: /المتوفر:|نافد/ }).first().waitFor({ timeout: 30000 });
-      const links = await cashier.locator('nav a[href^="/"]').evaluateAll((anchors) => anchors.map((anchor) => anchor.getAttribute('href')));
-      const leaked = ['/dashboard/reports', '/dashboard/inventory', '/dashboard/users', '/dashboard/settings'].filter((href) => links.includes(href));
-      if (leaked.length) throw new Error(`Cashier sidebar shows ${leaked.join(', ')}`);
-      for (const href of ['/dashboard/reports', '/dashboard/users', '/dashboard/settings']) {
-        await cashier.goto(`${baseUrl}${href}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
-        await cashier.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
-        const blocked = !new URL(cashier.url()).pathname.startsWith(href) || /ليس لديك صلاحية|غير مصرح/.test(await cashier.locator('body').innerText());
-        if (!blocked) throw new Error(`Cashier can open ${href}`);
-      }
-    } finally { await cashierContext.close(); }
-  });
+      await login(staff, email, password);
+      await staff.locator('nav a[href^="/dashboard"]').first().waitFor({ timeout: 60000 });
+      const hrefs = () => staff.locator('nav a[href^="/"]').evaluateAll((anchors) => anchors.map((anchor) => anchor.getAttribute('href')?.split('?')[0]));
+      const before = await hrefs();
+      const toggles = staff.locator('nav button').filter({ hasNotText: /تسجيل الخروج/ });
+      for (let index = 0, count = await toggles.count(); index < count; index += 1) await toggles.nth(index).click().catch(() => {});
+      const links = new Set([...before, ...(await hrefs())]);
+      const missing = allowed.filter((href) => !links.has(href));
+      if (missing.length) throw new Error(`${who} sidebar is missing ${missing.join(', ')}`);
+      const leaked = blocked.filter((href) => links.has(href));
+      if (leaked.length) throw new Error(`${who} sidebar shows ${leaked.join(', ')}`);
+      for (const href of allowed) if (!(await opens(href))) throw new Error(`${who} cannot open ${href}`);
+      for (const href of blocked) if (await opens(href)) throw new Error(`${who} can open ${href}`);
+      if (extra) await extra(staff, opens);
+    } finally { await staffContext.close(); }
+  };
+  if (env.CASHIER_EMAIL && env.CASHIER_PASSWORD) await step('cashier permissions', () => staffCheck('Cashier', env.CASHIER_EMAIL, env.CASHIER_PASSWORD, {
+    allowed: ['/dashboard/invoicing', '/dashboard/sales', '/dashboard/customers'],
+    blocked: ['/dashboard/reports', '/dashboard/inventory', '/dashboard/purchases', '/dashboard/finance/expenses', '/dashboard/users', '/dashboard/settings'],
+  }));
+  if (env.STOREKEEPER_EMAIL && env.STOREKEEPER_PASSWORD) await step('storekeeper permissions', () => staffCheck('Storekeeper', env.STOREKEEPER_EMAIL, env.STOREKEEPER_PASSWORD, {
+    allowed: ['/dashboard/inventory', '/dashboard/purchases'],
+    blocked: ['/dashboard/invoicing', '/dashboard/sales', '/dashboard/customers', '/dashboard/reports', '/dashboard/finance/expenses', '/dashboard/users', '/dashboard/settings'],
+    // The inventory preset includes view_cost_prices.
+    extra: async (staff, opens) => {
+      if (!(await opens('/dashboard/inventory/products'))) throw new Error('Storekeeper cannot open products');
+      await staff.getByRole('columnheader', { name: 'التكلفة', exact: true }).waitFor({ timeout: 15000 })
+        .catch(() => { throw new Error('Storekeeper does not see the cost column'); });
+    },
+  }));
 
   await finish(browser);
 }
