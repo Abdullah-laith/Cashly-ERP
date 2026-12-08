@@ -12,8 +12,6 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
-    // Legacy duplicate tree; the active app lives at the repository root.
-    "erp_system/**",
   ]),
   {
     rules: {
