@@ -18,7 +18,9 @@ import { invalidateCache } from '@/src/lib/fast-cache';
 import { useOrganization } from '@/components/organization-provider';
 import { getReceivables, type ReceivableCustomer } from '@/src/lib/debts';
 import { escapeHtml } from '@/lib/print-engine';
-import { baghdadDayKey } from '@/lib/month-selection';
+import { baghdadDayKey, periodRange, periodSelectionLabel } from '@/lib/month-selection';
+import { useSharedPeriod } from '@/lib/use-shared-period';
+import { voucherDateFilter } from '@/lib/reports';
 
 const numberFormatter = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 const dateFormatter = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -64,15 +66,16 @@ export default function DebtsPage() {
   const [invoiceActionError, setInvoiceActionError] = useState('');
   const [editInvoiceForm, setEditInvoiceForm] = useState({ customerName: '', customerPhone: '', totalAmount: '', paymentType: 'credit', notes: '' });
 
+  const [period] = useSharedPeriod();
   const loadDebts = useCallback(async () => {
     setLoading(true);
     setError('');
-    const monthStart = new Date();
-    monthStart.setDate(1);
-    monthStart.setHours(0, 0, 0, 0);
+    // Balances are always current; only the collected receipts follow the shared period.
+    const range = periodRange(period);
     const receivablesPromise = getReceivables(organizationId);
     let supplierQuery = supabase.from('suppliers').select('id, name, phone, balance, created_at').is('deleted_at', null).gt('balance', 0).order('balance', { ascending: false });
-    let receiptsQuery = supabase.from('vouchers').select('id, amount, account_id, description, payment_method, transaction_date, created_at').eq('type', 'receipt').gte('created_at', monthStart.toISOString()).order('created_at', { ascending: false });
+    let receiptsQuery = supabase.from('vouchers').select('id, amount, account_id, description, payment_method, transaction_date, created_at').eq('type', 'receipt').order('created_at', { ascending: false });
+    if (range) receiptsQuery = receiptsQuery.or(voucherDateFilter(range.start.toISOString(), range.end.toISOString()));
     if (organizationId) { supplierQuery = supplierQuery.eq('organization_id', organizationId); receiptsQuery = receiptsQuery.eq('organization_id', organizationId); }
     const [receivablesResult, supplierResult, receiptsResult] = await Promise.all([receivablesPromise, supplierQuery, receiptsQuery]);
     const queryError = supplierResult.error || receiptsResult.error;
@@ -81,7 +84,7 @@ export default function DebtsPage() {
     setSuppliers(((supplierResult.data || []) as Array<{ id: string; name: string; phone: string | null; balance: number | string | null; created_at: string }>).map(supplier => ({ ...supplier, balance: Number(supplier.balance || 0) })));
     setReceipts((receiptsResult.data || []) as Receipt[]);
     setLoading(false);
-  }, [organizationId]);
+  }, [organizationId, period]);
 
   useEffect(() => { void loadDebts(); }, [loadDebts]);
 
@@ -216,7 +219,7 @@ export default function DebtsPage() {
   return <div dir="rtl" className="min-h-screen space-y-6 bg-[#09090B] p-4 text-slate-100 md:p-8">
     <header className="flex flex-wrap items-end justify-between gap-4"><div><p className="mb-1 text-sm font-bold text-orange-400">المالية والتحصيل</p><h1 className="text-3xl font-bold">مركز الديون والتحصيل</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">تابع الأرصدة المتبقية، سجّل الدفعات، وراجع وصولات التحصيل من مكان واحد.</p></div><Link href="/dashboard/invoicing" className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#F97316] px-4 text-sm font-bold text-white"><Plus className="h-4 w-4" /> إنشاء فاتورة جديدة</Link></header>
     {error && <p role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/15 p-3 text-sm text-rose-300">{error}</p>}
-    <section className="grid gap-4 md:grid-cols-3" aria-label="ملخص الديون"><Summary label="إجمالي الديون لنا" value={totalCustomerDebt} tone="orange" detail={`${customers.length.toLocaleString('en-US')} زبون مدين`} /><Summary label="إجمالي الديون علينا" value={totalSupplierDebt} tone="rose" detail={`${suppliers.length.toLocaleString('en-US')} مورد مستحق`} /><Summary label="المحصّل هذا الشهر" value={collectedThisMonth} tone="emerald" detail="سندات قبض مسجلة" /></section>
+    <section className="grid gap-4 md:grid-cols-3" aria-label="ملخص الديون"><Summary label="إجمالي الديون لنا" value={totalCustomerDebt} tone="orange" detail={`${customers.length.toLocaleString('en-US')} زبون مدين`} /><Summary label="إجمالي الديون علينا" value={totalSupplierDebt} tone="rose" detail={`${suppliers.length.toLocaleString('en-US')} مورد مستحق`} /><Summary label={`المحصّل — ${periodSelectionLabel(period)}`} value={collectedThisMonth} tone="emerald" detail="سندات قبض مسجلة" /></section>
     <section className="overflow-hidden rounded-2xl border border-white/[0.07] bg-[#141417]"><div className="flex flex-wrap items-center gap-2 border-b border-white/[0.07] p-3"><TabButton active={tab === 'customers'} onClick={() => { setTab('customers'); setSearch(''); }}>ديون العملاء</TabButton><TabButton active={tab === 'suppliers'} onClick={() => { setTab('suppliers'); setSearch(''); }}>ديون الموردين</TabButton><TabButton active={tab === 'history'} onClick={() => { setTab('history'); setSearch(''); }}>سجل التحصيلات والديون المسدّدة</TabButton></div>
       {tab !== 'history' && <div className="flex flex-col gap-3 border-b border-white/[0.07] p-4 lg:flex-row lg:items-center lg:justify-between"><div className="relative w-full lg:max-w-sm"><Search className="absolute right-3 top-3 h-4 w-4 text-slate-400" /><Input value={search} onChange={event => setSearch(event.target.value)} placeholder={tab === 'customers' ? 'بحث باسم العميل أو الهاتف...' : 'بحث باسم المورد أو الهاتف...'} className="border-white/[0.07] bg-[#18181B] pr-10 text-slate-100" /></div><div className="flex flex-wrap gap-2">{tab === 'customers' && <><Button type="button" size="sm" variant="outline" onClick={exportDebts}><FileText className="h-4 w-4" /> تصدير Excel</Button><Button type="button" size="sm" variant="outline" onClick={printDebts} className="border-slate-500/30 text-slate-300"><Printer className="h-4 w-4" /> طباعة قائمة الديون</Button><button type="button" onClick={() => setSortMode(mode => mode === 'amount' ? 'recent' : 'amount')} className="inline-flex h-9 items-center gap-2 rounded-xl border border-white/[0.07] bg-[#18181B] px-3 text-sm font-semibold text-slate-300"><ArrowDownUp className="h-4 w-4" />{sortMode === 'amount' ? 'الأعلى ديناً' : 'الأحدث'}</button></>}</div></div>}
       {tab === 'customers' && <CustomerTable customers={filteredCustomers} loading={loading} onPay={openPayment} onStatement={setStatementCustomer} onDelete={setDeletingCustomer} />}
