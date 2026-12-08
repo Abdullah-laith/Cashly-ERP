@@ -3,11 +3,16 @@ import { chromium } from 'playwright';
 
 const ROOT = new URL('..', import.meta.url);
 const env = {};
-for (const line of fs.readFileSync(new URL('.env.local', ROOT), 'utf8').split(/\r?\n/)) {
-  const match = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/i);
-  if (match) env[match[1]] = match[2].replace(/^['"]|['"]$/g, '');
+// .env.qa (isolated QA accounts, ignored) wins over .env.local, so the audit never signs in as a real store by default.
+for (const file of ['.env.local', '.env.qa']) {
+  const url = new URL(file, ROOT);
+  if (!fs.existsSync(url)) continue;
+  for (const line of fs.readFileSync(url, 'utf8').split(/\r?\n/)) {
+    const match = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/i);
+    if (match) env[match[1]] = match[2].replace(/^['"]|['"]$/g, '');
+  }
 }
-// Shell env wins, so the audit can run on the QA account without editing .env.local.
+// Shell env wins over both files.
 for (const key of ['TEST_EMAIL', 'TEST_PASSWORD', 'QA_BASE_URL', 'CASHIER_EMAIL', 'CASHIER_PASSWORD', 'STOREKEEPER_EMAIL', 'STOREKEEPER_PASSWORD']) if (process.env[key]) env[key] = process.env[key];
 const baseUrl = env.QA_BASE_URL || 'http://localhost:3000';
 const reportPath = new URL('qa-report.json', ROOT);
@@ -20,7 +25,7 @@ const add = (type, message, extra = {}) => {
   if (!issues.some((item) => item.key === key)) issues.push({ key, page: currentPage, type, message, ...extra });
 };
 
-if (!env.TEST_EMAIL || !env.TEST_PASSWORD) throw new Error('TEST_EMAIL / TEST_PASSWORD missing from .env.local');
+if (!env.TEST_EMAIL || !env.TEST_PASSWORD) throw new Error('TEST_EMAIL / TEST_PASSWORD missing from .env.qa / .env.local');
 
 async function main() {
   const browser = await chromium.launch({ headless: false, slowMo: 150 });
