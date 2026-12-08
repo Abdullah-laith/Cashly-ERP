@@ -8,7 +8,7 @@ for (const line of fs.readFileSync(new URL('.env.local', ROOT), 'utf8').split(/\
   if (match) env[match[1]] = match[2].replace(/^['"]|['"]$/g, '');
 }
 // Shell env wins, so the audit can run on the QA account without editing .env.local.
-for (const key of ['TEST_EMAIL', 'TEST_PASSWORD', 'QA_BASE_URL']) if (process.env[key]) env[key] = process.env[key];
+for (const key of ['TEST_EMAIL', 'TEST_PASSWORD', 'QA_BASE_URL', 'CASHIER_EMAIL', 'CASHIER_PASSWORD']) if (process.env[key]) env[key] = process.env[key];
 const baseUrl = env.QA_BASE_URL || 'http://localhost:3000';
 const reportPath = new URL('qa-report.json', ROOT);
 const issues = [];
@@ -30,29 +30,35 @@ async function main() {
     try { return (await response.text()).slice(0, 500); } catch { return ''; }
   };
 
-  page.on('pageerror', (error) => add('pageerror', String(error.message || error).slice(0, 500)));
-  page.on('console', (message) => {
-    if (message.type() === 'error') add('console.error', message.text().slice(0, 500));
-  });
-  page.on('requestfailed', (request) => {
-    const failure = request.failure()?.errorText || '';
-    if (!failure.includes('ERR_ABORTED')) add('network.failed', `${request.method()} ${request.url()} - ${failure}`);
-  });
-  page.on('response', async (response) => {
-    if (response.status() < 400) return;
-    const url = response.url();
-    const isSupabase = url.includes('supabase');
-    const isApp = url.startsWith(baseUrl) && !/\/(favicon|_next\/static)/.test(url);
-    if (isSupabase || isApp) add(isSupabase ? 'supabase.error' : 'http.error', `${response.status()} ${response.request().method()} ${url}`, { response: await responseBody(response) });
-  });
+  const watch = (target) => {
+    target.on('pageerror', (error) => add('pageerror', String(error.message || error).slice(0, 500)));
+    target.on('console', (message) => {
+      if (message.type() === 'error') add('console.error', message.text().slice(0, 500));
+    });
+    target.on('requestfailed', (request) => {
+      const failure = request.failure()?.errorText || '';
+      if (!failure.includes('ERR_ABORTED')) add('network.failed', `${request.method()} ${request.url()} - ${failure}`);
+    });
+    target.on('response', async (response) => {
+      if (response.status() < 400) return;
+      const url = response.url();
+      const isSupabase = url.includes('supabase');
+      const isApp = url.startsWith(baseUrl) && !/\/(favicon|_next\/static)/.test(url);
+      if (isSupabase || isApp) add(isSupabase ? 'supabase.error' : 'http.error', `${response.status()} ${response.request().method()} ${url}`, { response: await responseBody(response) });
+    });
+  };
+  const login = async (target, email, password) => {
+    await target.goto(`${baseUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 90000 });
+    await target.fill('input[type="email"]', email);
+    await target.fill('input[type="password"]', password);
+    await target.getByRole('button', { name: /دخول|login|sign in/i }).click();
+    await target.waitForURL((url) => url.pathname.startsWith('/dashboard'), { timeout: 45000, waitUntil: 'commit' });
+  };
+  watch(page);
 
   try {
     currentPage = '/login';
-    await page.goto(`${baseUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 90000 });
-    await page.fill('input[type="email"]', env.TEST_EMAIL);
-    await page.fill('input[type="password"]', env.TEST_PASSWORD);
-    await page.getByRole('button', { name: /دخول|login|sign in/i }).click();
-    await page.waitForURL((url) => url.pathname.startsWith('/dashboard'), { timeout: 45000, waitUntil: 'commit' });
+    await login(page, env.TEST_EMAIL, env.TEST_PASSWORD);
   } catch (error) {
     add('login.failed', String(error.message || error).split('\n')[0]);
     await finish(browser);
@@ -158,6 +164,7 @@ async function main() {
     if (!(await row.getByText('07700000000', { exact: true }).count())) throw new Error(`Created customer "${customerName}" has no matching phone`);
     await deleteRow(customerName);
   });
+  let saleNumber = '';
   await step('complete sales invoice', async () => {
     await navigate('/dashboard/invoicing');
     const product = page.locator('button').filter({ hasText: /المتوفر:/ }).filter({ hasNotText: /نافد/ }).first();
@@ -166,6 +173,52 @@ async function main() {
     await page.getByRole('button', { name: 'إتمام البيع', exact: true }).click();
     await page.getByText(/تم إتمام البيع|تم حفظ البيع|فشل حفظ الفاتورة/).first().waitFor({ state: 'visible', timeout: 15000 });
     if (await page.getByText(/فشل حفظ الفاتورة/).count()) throw new Error('Invoice save reported failure');
+    saleNumber = (await page.getByText('رقم الفاتورة:').locator('strong').innerText()).trim();
+  });
+  // Returning the sale also puts its stock back, so repeated runs keep the QA store stable.
+  await step('return the sale', async () => {
+    if (!saleNumber) throw new Error('No invoice number from the sale step');
+    await navigate('/dashboard/sales');
+    await page.getByPlaceholder('بحث برقم الفاتورة أو العميل أو الهاتف...').fill(saleNumber);
+    const row = page.locator('tr', { hasText: saleNumber }).first();
+    await row.waitFor({ state: 'visible', timeout: 15000 });
+    await row.getByRole('button', { name: 'المزيد' }).click();
+    await page.getByRole('menuitem', { name: 'إرجاع الفاتورة' }).click();
+    await page.getByRole('button', { name: 'تأكيد الإرجاع' }).click();
+    await page.getByText(/تم إرجاع الطلب|تم تسجيل الطلب الراجع|تم الإرجاع الجزئي|فشل إرجاع الفاتورة/).first().waitFor({ state: 'visible', timeout: 15000 });
+    if (await page.getByText(/فشل إرجاع الفاتورة/).count()) throw new Error('Return reported failure');
+    await navigate('/dashboard/returns');
+    await page.getByPlaceholder('بحث بالاسم أو الهاتف أو رقم الفاتورة').fill(saleNumber);
+    await page.locator('tr', { hasText: saleNumber }).first().waitFor({ state: 'visible', timeout: 15000 })
+      .catch(() => { throw new Error(`Returned invoice ${saleNumber} not on the returns page`); });
+  });
+  await step('expense add and delete', async () => {
+    const note = `QA-Expense-${stamp}`;
+    await navigate('/dashboard/finance/expenses');
+    await page.getByRole('button', { name: 'تسجيل مصروف' }).click();
+    await page.getByPlaceholder('مثال: ١٥٠٬٠٠٠').fill('1000');
+    await page.getByPlaceholder('اكتب تفاصيل الحركة...').fill(note);
+    await page.getByRole('button', { name: 'حفظ المصروف' }).click();
+    await page.locator('tr', { hasText: note }).first().waitFor({ state: 'visible', timeout: 15000 });
+    await deleteRow(note);
+  });
+  if (env.CASHIER_EMAIL && env.CASHIER_PASSWORD) await step('cashier permissions', async () => {
+    const cashierContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const cashier = await cashierContext.newPage();
+    watch(cashier);
+    try {
+      await login(cashier, env.CASHIER_EMAIL, env.CASHIER_PASSWORD);
+      await cashier.locator('button').filter({ hasText: /المتوفر:|نافد/ }).first().waitFor({ timeout: 30000 });
+      const links = await cashier.locator('nav a[href^="/"]').evaluateAll((anchors) => anchors.map((anchor) => anchor.getAttribute('href')));
+      const leaked = ['/dashboard/reports', '/dashboard/inventory', '/dashboard/users', '/dashboard/settings'].filter((href) => links.includes(href));
+      if (leaked.length) throw new Error(`Cashier sidebar shows ${leaked.join(', ')}`);
+      for (const href of ['/dashboard/reports', '/dashboard/users', '/dashboard/settings']) {
+        await cashier.goto(`${baseUrl}${href}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+        await cashier.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+        const blocked = !new URL(cashier.url()).pathname.startsWith(href) || /ليس لديك صلاحية|غير مصرح/.test(await cashier.locator('body').innerText());
+        if (!blocked) throw new Error(`Cashier can open ${href}`);
+      }
+    } finally { await cashierContext.close(); }
   });
 
   await finish(browser);
