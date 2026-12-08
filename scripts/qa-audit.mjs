@@ -7,6 +7,8 @@ for (const line of fs.readFileSync(new URL('.env.local', ROOT), 'utf8').split(/\
   const match = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/i);
   if (match) env[match[1]] = match[2].replace(/^['"]|['"]$/g, '');
 }
+// Shell env wins, so the audit can run on the QA account without editing .env.local.
+for (const key of ['TEST_EMAIL', 'TEST_PASSWORD', 'QA_BASE_URL']) if (process.env[key]) env[key] = process.env[key];
 const baseUrl = env.QA_BASE_URL || 'http://localhost:3000';
 const reportPath = new URL('qa-report.json', ROOT);
 const issues = [];
@@ -61,9 +63,13 @@ async function main() {
     const buttons = page.locator('nav button').filter({ hasNotText: /تسجيل الخروج/ });
     for (let index = 0, count = await buttons.count(); index < count; index += 1) await buttons.nth(index).click().catch(() => {});
   };
+  const sidebarHrefs = () => page.locator('nav a[href^="/"]').evaluateAll((anchors) => anchors.map((anchor) => anchor.getAttribute('href')?.split('?')[0]).filter(Boolean));
   const linksFromSidebar = async () => {
+    await page.locator('nav a[href^="/dashboard"]').first().waitFor({ timeout: 60000 });
+    // Group buttons toggle, so union the links seen before and after clicking them all.
+    const before = await sidebarHrefs();
     await expandSidebar();
-    return [...new Set(await page.locator('nav a[href^="/"]').evaluateAll((anchors) => anchors.map((anchor) => anchor.getAttribute('href')?.split('?')[0]).filter(Boolean)))];
+    return [...new Set([...before, ...(await sidebarHrefs())])];
   };
   const navigate = async (href) => {
     currentPage = href;
@@ -96,9 +102,9 @@ async function main() {
   };
   const saveCustomerForm = async (name) => {
     const form = page.locator('form');
-    await form.getByPlaceholder('الاسم', { exact: true }).fill(name);
-    await form.getByPlaceholder('رقم الهاتف', { exact: true }).fill('07700000000');
-    await form.getByRole('button', { name: 'حفظ', exact: true }).click();
+    await form.getByPlaceholder('مثال: أحمد محمد', { exact: true }).fill(name);
+    await form.getByPlaceholder('07xxxxxxxxx', { exact: true }).fill('07700000000');
+    await form.getByRole('button', { name: 'حفظ العميل', exact: true }).click();
     await page.waitForURL((url) => url.pathname === '/dashboard/customers', { timeout: 30000, waitUntil: 'commit' });
   };
   const deleteRow = async (value) => {
@@ -115,17 +121,24 @@ async function main() {
     if (await confirmationDialog.count()) {
       await confirmationDialog.getByRole('button', { name: /تأكيد|حذف|confirm|delete/i }).last().click();
     }
-    await page.waitForTimeout(900);
-    if (await page.locator('tr', { hasText: value }).count()) throw new Error(`Record "${value}" remains after delete`);
+    await page.locator('tr', { hasText: value }).first().waitFor({ state: 'detached', timeout: 15000 })
+      .catch(() => { throw new Error(`Record "${value}" remains after delete`); });
   };
 
   const stamp = Date.now();
   await step('product add and delete', async () => {
     const productName = `QA-Product-${stamp}`;
     await navigate('/dashboard/inventory/products');
-    page.once('dialog', (dialog) => dialog.accept(productName));
-    await page.getByRole('button', { name: 'إضافة', exact: true }).click();
-    await page.waitForTimeout(1000);
+    await page.getByRole('button', { name: 'إضافة منتج', exact: true }).click();
+    const form = page.locator('form');
+    await form.getByLabel(/اسم المنتج/).fill(productName);
+    await form.getByLabel(/سعر التكلفة/).fill('1000');
+    await form.getByLabel(/سعر البيع/).fill('1500');
+    await form.getByLabel(/الكمية في المخزن/).fill('1');
+    const warehouse = form.getByLabel(/^المخزن/);
+    if (!(await warehouse.inputValue())) await warehouse.selectOption({ index: 1 });
+    await form.getByRole('button', { name: 'حفظ المنتج', exact: true }).click();
+    await page.locator('tr', { hasText: productName }).first().waitFor({ state: 'visible', timeout: 15000 });
     await deleteRow(productName);
   });
   await step('customer add and verify', async () => {
@@ -150,9 +163,9 @@ async function main() {
     const product = page.locator('button').filter({ hasText: /المتوفر:/ }).filter({ hasNotText: /نافد/ }).first();
     if (!(await product.count())) throw new Error('No in-stock product card found');
     await product.click();
-    await page.getByRole('button', { name: /إتمام البيع وحفظ/i }).click();
-    await page.getByText(/تم حفظ البيع|فشل حفظ الفاتورة/i).waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
-    if (await page.getByText(/فشل حفظ الفاتورة/i).count()) throw new Error('Invoice save reported failure');
+    await page.getByRole('button', { name: 'إتمام البيع', exact: true }).click();
+    await page.getByText(/تم إتمام البيع|تم حفظ البيع|فشل حفظ الفاتورة/).first().waitFor({ state: 'visible', timeout: 15000 });
+    if (await page.getByText(/فشل حفظ الفاتورة/).count()) throw new Error('Invoice save reported failure');
   });
 
   await finish(browser);
