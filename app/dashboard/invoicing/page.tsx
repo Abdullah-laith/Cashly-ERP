@@ -105,6 +105,7 @@ export default function InvoicingPage() {
       if (defaultTreasury) setTreasuryId(defaultTreasury.id);
     };
     void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- default_currency only picks the initial treasury; re-running would refetch and reset the cashier's choice
   }, [organizationId, suspendedStorageKey]);
 
   useEffect(() => {
