@@ -1,0 +1,54 @@
+name: Nightly database backup
+
+# The Supabase free plan has no backups. This keeps an encrypted dump for 30 days.
+# The repo is public, so the artifact is ALWAYS encrypted. Setup and restore: docs/backups.md
+on:
+  schedule:
+    - cron: '0 23 * * *' # 02:00 Baghdad
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Check secrets
+        run: |
+          [ -n "$SUPABASE_DB_URL" ] || { echo "::error::SUPABASE_DB_URL secret is missing"; exit 1; }
+          [ "${#BACKUP_PASSPHRASE}" -ge 20 ] || { echo "::error::BACKUP_PASSPHRASE secret is missing or shorter than 20 characters"; exit 1; }
+
+      - name: Dump database (pg_dump 17 matches the server)
+        run: |
+          mkdir -p out
+          docker run --rm -e SUPABASE_DB_URL -v "$PWD/out:/out" postgres:17 sh -ec '
+            pg_dump "$SUPABASE_DB_URL" --format=custom --no-owner --no-privileges \
+              --schema=public --schema=auth --schema=storage --file=/out/cashly.dump
+            pg_restore --list /out/cashly.dump > /out/contents.txt'
+          tables=$(grep -c " TABLE DATA public " out/contents.txt || true)
+          echo "public tables with data: $tables, size: $(du -h out/cashly.dump | cut -f1)"
+          [ "$tables" -ge 10 ] || { echo "::error::Dump looks incomplete"; exit 1; }
+
+      - name: Encrypt (AES-256) and remove the plain dump
+        run: |
+          name="cashly-$(date -u +%Y-%m-%d).dump.gpg"
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 \
+            --output "out/$name" out/cashly.dump 3<<<"$BACKUP_PASSPHRASE"
+          shred -u out/cashly.dump out/contents.txt
+          echo "BACKUP_FILE=out/$name" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cashly-db-backup-${{ github.run_id }}
+          path: ${{ env.BACKUP_FILE }}
+          retention-days: 30
+          if-no-files-found: error
