@@ -30,7 +30,8 @@ jobs:
       - name: Dump database (pg_dump 17 matches the server)
         run: |
           mkdir -p out
-          docker run --rm -e SUPABASE_DB_URL -v "$PWD/out:/out" postgres:17 sh -ec '
+          # --user: files written into out/ must belong to the runner, or shred cannot delete them
+          docker run --rm --user "$(id -u):$(id -g)" -e SUPABASE_DB_URL -v "$PWD/out:/out" postgres:17 sh -ec '
             pg_dump "$SUPABASE_DB_URL" --format=custom --no-owner --no-privileges \
               --schema=public --schema=auth --schema=storage --file=/out/cashly.dump
             pg_restore --list /out/cashly.dump > /out/contents.txt'
