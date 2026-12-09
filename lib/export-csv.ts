@@ -1,6 +1,7 @@
 export function exportToCSV(filename: string, headers: string[], rows: Array<Array<unknown> | Record<string, unknown>>) {
   const escape = (value: unknown) => {
-    const text = value == null ? '' : String(value);
+    // Leading = + - @ TAB CR makes Excel run the cell as a formula.
+    const text = (value == null ? '' : String(value)).replace(/^[=+\-@\t\r]/, "'$&");
     return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
   const lines = [headers, ...rows.map(row => Array.isArray(row) ? row : headers.map(header => row[header]))]
