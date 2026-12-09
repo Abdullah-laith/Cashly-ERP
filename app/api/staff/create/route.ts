@@ -12,7 +12,7 @@ export async function POST(request: NextRequest) {
   if (!context.organizationId) return NextResponse.json({ error: 'لم يتم العثور على مؤسسة الحساب الحالي' }, { status: 403 });
   if (role === 'owner' || !ROLE_PRESETS[role]) return NextResponse.json({ error: 'الدور الوظيفي غير صالح' }, { status: 422 });
   const safePermissions = Object.fromEntries(PERMISSIONS.map((key) => [key, Boolean(permissions?.[key] ?? ROLE_PRESETS[role][key]) ]));
-  const { data: created, error: authError } = await context.admin.auth.admin.createUser({ email: email.trim().toLowerCase(), password, email_confirm: true, user_metadata: { full_name: full_name.trim(), staff: true } });
+  const { data: created, error: authError } = await context.admin.auth.admin.createUser({ email: email.trim().toLowerCase(), password, email_confirm: true, user_metadata: { full_name: full_name.trim() }, app_metadata: { staff: true } });
   if (authError || !created.user) return NextResponse.json({ error: authError?.message?.toLowerCase().includes('already') ? 'هذا البريد الإلكتروني مسجّل مسبقاً' : (authError?.message || 'تعذر إنشاء الحساب') }, { status: 400 });
   const { data: profile, error } = await context.admin.from('user_profiles').upsert({ id: created.user.id, email: created.user.email, full_name: full_name.trim(), organization_id: context.organizationId, role, permissions: safePermissions, invited_by: context.user.id, is_active: true }, { onConflict: 'id' }).select('*').single();
   if (error) { await context.admin.auth.admin.deleteUser(created.user.id); return NextResponse.json({ error: error.message }, { status: 400 }); }

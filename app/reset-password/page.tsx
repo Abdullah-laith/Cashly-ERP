@@ -12,9 +12,7 @@ export default function ResetPasswordPage() {
   useEffect(() => {
     let mounted = true;
     const initialize = async () => {
-      const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-      const accessToken = hash.get('access_token'); const refreshToken = hash.get('refresh_token');
-      if (accessToken && refreshToken) await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+      // Session comes only from /auth/callback (PKCE); never trust tokens in the URL hash (login CSRF).
       const { data: { session } } = await supabase.auth.getSession();
       if (mounted) { setReady(Boolean(session)); if (!session) setMessage('رابط الاستعادة غير صالح أو انتهت صلاحيته. اطلب رابطاً جديداً.'); }
     };
