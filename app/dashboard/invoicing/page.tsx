@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { toast } from 'sonner';
 import { Input } from '@/components/ui/input';
-import { CalendarDays, ClipboardList, Minus, Plus, Printer, Search, Trash2, UserPlus, X } from 'lucide-react';
+import { CalendarDays, ClipboardList, Minus, Plus, Printer, ScanBarcode, Search, Trash2, UserPlus, X } from 'lucide-react';
 import { soundEngine } from '@/lib/sound-engine';
 import { CurrencyInput } from '@/components/ui/CurrencyInput';
 import { useOrganization } from '@/components/organization-provider';
@@ -188,7 +188,10 @@ export default function InvoicingPage() {
     soundEngine.playError();
     toast.error(`الباركود ${code} غير مسجل لأي منتج`, { description: 'سجّله بحقل الباركود من صفحة المخزون' });
   };
-  useBarcodeScanner(scanProduct);
+  // Browsers cannot see a USB keyboard-type scanner being plugged in, so the first real scan in this tab is the proof it works.
+  const [scannerSeen, setScannerSeen] = useState(false);
+  useEffect(() => { if (sessionStorage.getItem('cashly-scanner-seen')) setScannerSeen(true); }, []);
+  useBarcodeScanner(code => { if (!scannerSeen) { sessionStorage.setItem('cashly-scanner-seen', '1'); setScannerSeen(true); } scanProduct(code); });
   const updateQty = (id: string, nextQty: number) => {
     const line = cart.find(item => item.id === id);
     if (!line) return;
@@ -358,7 +361,7 @@ export default function InvoicingPage() {
               <label className="text-xs text-slate-400">المخزن<select value={warehouseId} onChange={e => setWarehouseId(e.target.value)} className="mt-1 w-full bg-[#141417] border border-white/[0.07] rounded-lg px-3 py-2 text-sm"><option value="">اختر المخزن</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
               <div className="text-xs text-slate-400">نوع السعر<div className="mt-1 flex bg-[#141417] border border-white/[0.07] rounded-lg p-1"><button onClick={() => setPriceMode('retail')} className={`flex-1 py-1 rounded ${priceMode === 'retail' ? 'bg-[#FF685B] text-white' : ''}`}>مفرد</button><button onClick={() => setPriceMode('wholesale')} className={`flex-1 py-1 rounded ${priceMode === 'wholesale' ? 'bg-[#FF685B] text-white' : ''}`}>جملة</button></div></div>
             </div>
-            <div className="relative"><Search className="absolute right-3 top-3 w-4 text-slate-400" /><Input autoFocus autoComplete="off" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { const typed = query.trim(); if (e.key !== 'Enter' || !typed) return; const exact = findByBarcode(typed); if (!exact && /^\d+$/.test(normalizeDigits(typed))) { scanProduct(typed); setQuery(''); return; } const pick = exact || visibleProducts[0]; if (pick) { addProduct(pick); setQuery(''); } }} placeholder="ابحث بالاسم أو SKU أو امسح الباركود ثم Enter" className="pr-10 bg-[#141417] border-white/[0.07]" /></div>
+            <div className="relative"><Search className="absolute right-3 top-3 w-4 text-slate-400" /><Input autoFocus autoComplete="off" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { const typed = query.trim(); if (e.key !== 'Enter' || !typed) return; const exact = findByBarcode(typed); if (!exact && /^\d+$/.test(normalizeDigits(typed))) { scanProduct(typed); setQuery(''); return; } const pick = exact || visibleProducts[0]; if (pick) { addProduct(pick); setQuery(''); } }} placeholder="ابحث بالاسم أو SKU أو امسح الباركود ثم Enter" className="pr-10 pl-12 sm:pl-44 bg-[#141417] border-white/[0.07]" /><span role="status" title={scannerSeen ? 'جهاز الباركود يعمل في هذه الصفحة' : 'امسح أي منتج بجهاز الباركود للتأكد من ربطه'} className={`pointer-events-none absolute left-2 top-1/2 flex -translate-y-1/2 items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-bold ${scannerSeen ? 'bg-emerald-500/15 text-emerald-300' : 'bg-white/[0.04] text-slate-500'}`}><ScanBarcode className="h-4 w-4" /><span className="hidden sm:inline">{scannerSeen ? 'جهاز الباركود مرتبط' : 'امسح منتج لتفعيل الجهاز'}</span></span></div>
             <div className="flex gap-2 overflow-x-auto pb-1">{categories.map(c => <button key={c} onClick={() => setCategory(c)} className={`px-3 py-1.5 rounded-full text-xs whitespace-nowrap border ${category === c ? 'bg-[#FF685B] border-[#FF685B]' : 'border-white/[0.07] text-slate-400'}`}>{c}</button>)}</div>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">

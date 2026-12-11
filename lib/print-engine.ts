@@ -158,7 +158,7 @@ const waitForAssets = (iframe: HTMLIFrameElement, timeout = 1800) => new Promise
   window.setTimeout(finish, timeout);
 });
 
-const printHtml = async (html: string, title: string) => {
+export const printHtml = async (html: string, title: string) => {
   const iframe = document.createElement('iframe');
   iframe.title = title;
   Object.assign(iframe.style, { position: 'fixed', width: '0', height: '0', border: '0', opacity: '0', pointerEvents: 'none', left: '-9999px', top: '-9999px' });
@@ -199,4 +199,26 @@ export async function printReportPDF(report: ReportData): Promise<void> {
   const total = report.totalLabel && report.totalValue !== undefined ? `<div class="report-total">${escapeHtml(report.totalLabel)}: ${escapeHtml(report.totalValue)}</div>` : '';
   const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${escapeHtml(report.title)}</title><style>${printStyles}</style></head><body><main class="page">${organizationHeader(report.organization, report.title, escapeHtml(report.period || ''))}${summary}<table class="report-table"><thead><tr>${columns.map(column => `<th style="text-align:${column.align || 'right'}">${escapeHtml(column.label)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>${total}<div class="footer">${escapeHtml(report.organization.business_name || 'Cashly')} · ${ltr(new Date().toLocaleDateString('en-US'))}</div></main></body></html>`;
   await printHtml(html, 'طباعة التقرير');
+}
+
+export type BarcodeLabel = { name: string; barcode: string; price: string; copies: number };
+export type LabelSize = 'thermal' | 'a4';
+
+/** Barcode stickers: one 50×30mm label per page for thermal printers, or a 3×8 grid on A4 sticker sheets. */
+export async function printBarcodeLabels(labels: BarcodeLabel[], size: LabelSize, storeName: string) {
+  const { default: JsBarcode } = await import('jsbarcode');
+  const svgFor = (code: string) => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    JsBarcode(svg, code, { format: 'CODE128', height: 40, width: 2, margin: 0, fontSize: 14, textMargin: 1 });
+    svg.removeAttribute('width'); svg.removeAttribute('height'); // viewBox stays, so CSS scales it to the label
+    return svg.outerHTML;
+  };
+  const cells = labels.flatMap(label => {
+    const cell = `<div class="label"><div class="store">${escapeHtml(storeName)}</div><div class="name">${escapeHtml(label.name)}</div><div class="code">${svgFor(label.barcode)}</div><div class="price">${escapeHtml(label.price)}</div></div>`;
+    return Array.from({ length: label.copies }, () => cell);
+  }).join('');
+  const page = size === 'thermal'
+    ? '@page{size:50mm 30mm;margin:0}.sheet{display:block}.label{width:50mm;height:30mm;padding:1.5mm 2mm;break-after:page}'
+    : '@page{size:A4;margin:10mm 6mm}.sheet{display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:34mm}.label{padding:2mm 3mm;border:0.2mm dashed #ccc}';
+  await printHtml(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>ملصقات باركود</title><style>*{box-sizing:border-box;margin:0}body{font-family:Cairo,'Segoe UI',Tahoma,Arial,sans-serif;color:#000;background:#fff}${page}.label{display:flex;flex-direction:column;align-items:center;overflow:hidden;break-inside:avoid;text-align:center}.store{font-size:7pt;color:#444;white-space:nowrap;overflow:hidden;max-width:100%}.name{font-size:8.5pt;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}.code{flex:1;min-height:0;width:100%;display:flex;justify-content:center}.code svg{height:100%;max-width:100%}.price{font-size:10pt;font-weight:700}</style></head><body><div class="sheet">${cells}</div></body></html>`, 'ملصقات باركود');
 }
