@@ -12,9 +12,9 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { CURRENCIES, currencySymbol, strongWeak, suggestedRate, unitsPer } from '@/lib/currency';
 import { logAuditEvent } from '@/lib/audit';
+import { BUSINESS_CATEGORIES as categories } from '@/lib/business-profiles';
 
 const channels = [{ value: 'online', label: 'متجر إلكتروني' }, { value: 'physical', label: 'محل / معرض فعلي' }, { value: 'both', label: 'الاثنين معاً' }];
-const categories = ['إلكترونيات', 'أزياء', 'مواد غذائية', 'صيدلية', 'قطع غيار', 'أخرى'];
 const inputClass = 'bg-[#141417] border-white/[0.07] text-slate-100';
 
 export default function SettingsPage() {
