@@ -113,6 +113,8 @@ export default function InventoryPage() {
   const warehouseCounts = useMemo(() => new Map(warehouses.map(warehouse => [warehouse.id, stocks.filter(stock => stock.warehouse_id === warehouse.id).reduce((sum, stock) => sum + stock.quantity, 0)])), [warehouses, stocks]);
   const setField = (key: keyof ProductForm, value: string) => setForm(current => ({ ...current, [key]: value }));
   const formWarehouse = selectedWarehouseId || warehouses.find(warehouse => warehouse.is_default)?.id || warehouses[0]?.id || '';
+  // The form can open before warehouses load; fill the default once they arrive.
+  useEffect(() => { if (showProductForm && formWarehouse) setForm(current => current.warehouseId ? current : { ...current, warehouseId: formWarehouse }); }, [showProductForm, formWarehouse]);
   const categoryOptions = useMemo(() => [...new Set([...profile.categories, ...products.map(product => product.category || '').filter(Boolean)])], [profile, products]);
   const pickImage = async (file?: File) => { if (!file) return; try { const blob = await prepareProductImage(file); setImage({ blob, preview: URL.createObjectURL(blob), removed: false }); setMessage(null); } catch (error) { setMessage({ type: 'error', text: friendlyError(error, 'تعذر تجهيز الصورة') }); } };
   const openCreate = () => { setImage(noImage); setEditingProduct(null); setForm({ ...emptyForm, warehouseId: formWarehouse }); setShowSupplierForm(false); setMessage(null); setShowProductForm(true); };

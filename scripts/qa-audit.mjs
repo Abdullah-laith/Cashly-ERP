@@ -139,8 +139,8 @@ async function main() {
   const stamp = Date.now();
   await step('product add and delete', async () => {
     const productName = `QA-Product-${stamp}`;
-    await navigate('/dashboard/inventory/products');
-    await page.getByRole('button', { name: 'إضافة منتج', exact: true }).click();
+    await navigate('/dashboard/inventory');
+    await page.getByRole('button', { name: 'إضافة منتج جديد', exact: true }).click();
     const form = page.locator('form');
     await form.getByLabel(/اسم المنتج/).fill(productName);
     await form.getByLabel(/سعر التكلفة/).fill('1000');
@@ -244,7 +244,7 @@ async function main() {
     blocked: ['/dashboard/invoicing', '/dashboard/sales', '/dashboard/customers', '/dashboard/reports', '/dashboard/finance/expenses', '/dashboard/users', '/dashboard/settings'],
     // The inventory preset includes view_cost_prices.
     extra: async (staff, opens) => {
-      if (!(await opens('/dashboard/inventory/products'))) throw new Error('Storekeeper cannot open products');
+      if (!(await opens('/dashboard/inventory'))) throw new Error('Storekeeper cannot open products');
       await staff.getByRole('columnheader', { name: 'التكلفة', exact: true }).waitFor({ timeout: 15000 })
         .catch(() => { throw new Error('Storekeeper does not see the cost column'); });
     },
