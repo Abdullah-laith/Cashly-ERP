@@ -19,6 +19,7 @@
     "exceljs": "^4.4.0",
     "framer-motion": "^14.14.0",
     "html2canvas": "^1.4.1",
+    "jsbarcode": "3.12.3",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
     "lucide-react": "^1.72.0",
