@@ -15,13 +15,3 @@ export async function addSupplier(supplierData: any) {
   if (error) throw error;
   return data;
 }
-
-export async function createPurchaseInvoice(invoice: any, items: any[], expenses: any[]) {
-  const { data, error } = await supabase.rpc('create_purchase_invoice', {
-    invoice_data: invoice,
-    items_data: items,
-    expenses_data: expenses
-  });
-  if (error) throw error;
-  return data;
-}
