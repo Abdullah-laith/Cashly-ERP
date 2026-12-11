@@ -18,8 +18,9 @@ import { getCached, setCached, invalidateCache } from '@/src/lib/fast-cache';
 import { PeriodNavigator } from '@/components/ui/PeriodNavigator';
 import { periodRange, periodSelectionLabel } from '@/lib/month-selection';
 import { useSharedPeriod } from '@/lib/use-shared-period';
+import { useBarcodeScanner } from '@/lib/barcode-scanner';
 
-type Product = { id: string; name: string; quantity: number | null; cost_price: number | null };
+type Product = { id: string; name: string; quantity: number | null; cost_price: number | null; sku?: string | null; code?: string | null };
 type Supplier = { id: string; name: string };
 type Warehouse = { id: string; name: string; is_default: boolean };
 type Purchase = { id: string; payment_type?: string | null; supplier_name: string | null; product_id: string | null; product_name: string | null; quantity: number | null; unit_cost: number | null; total_cost: number; created_at: string };
@@ -42,6 +43,14 @@ export default function PurchasesPage() {
   const [form, setForm] = useState<PurchaseForm>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  // Receiving stock: scanning an item picks it as the purchased product.
+  useBarcodeScanner(raw => {
+    const code = raw.trim().toLowerCase();
+    const product = products.find(item => [item.sku, item.code].some(value => value?.trim().toLowerCase() === code));
+    if (!product) { soundEngine.playError(); setMessage({ type: 'error', text: `الباركود ${raw} غير مسجل لأي منتج` }); return; }
+    setForm(current => ({ ...current, productId: product.id, productName: '', unitCost: product.cost_price != null ? String(product.cost_price) : current.unitCost }));
+    setMessage({ type: 'success', text: `تم اختيار ${product.name}` });
+  });
   const [period, setPeriod] = useSharedPeriod();
   const periodName = periodSelectionLabel(period);
   const periodPurchases = useMemo(() => {
