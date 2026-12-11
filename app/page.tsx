@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft, BarChart3, Boxes, Check, ChevronDown, ChevronUp, CircleDollarSign,
   FileDown, FileText, Globe2, Menu, MessageCircle, Package, Receipt, RotateCcw,
-  ShieldCheck, Smartphone, Store, Truck, Users, WalletCards, X,
+  ShieldCheck, Smartphone, Truck, Users, WalletCards, X,
 } from 'lucide-react';
 import { Icon3D } from '@/components/ui/Icon3D';
 import { soundEngine } from '@/lib/sound-engine';
@@ -86,7 +86,7 @@ export default function HomePage() {
     <main className="landing-page" dir="rtl">
       <nav className="landing-nav">
         <div className="landing-container nav-inner">
-          <Link href="/" className="landing-brand" onClick={tap}><span className="brand-mark"><Store /></span><span>Cashly</span><small>كاشلي</small></Link>
+          <Link href="/" className="landing-brand" onClick={tap}><img src="/brand/cashly-icon.png" alt="" className="h-9 w-9" /><span>Cashly</span><small>كاشلي</small></Link>
           <div className={`landing-nav-links ${menuOpen ? 'is-open' : ''}`}>
             <a href="#features" onClick={() => setMenuOpen(false)}>المميزات</a><a href="#how-it-works" onClick={() => setMenuOpen(false)}>كيف يعمل</a><a href="#faq" onClick={() => setMenuOpen(false)}>الأسئلة الشائعة</a>
           </div>
@@ -106,7 +106,7 @@ export default function HomePage() {
       <section id="faq" className="section faq-section"><div className="landing-container faq-grid"><div className="section-heading faq-heading"><span className="section-kicker">أسئلة قبل البداية</span><h2>كل ما تريد معرفته قبل أول فاتورة.</h2><p>إذا بقي سؤال، فريقنا جاهز يساعدك باللهجة التي تريحك.</p><Link href="/signup" className="text-link" onClick={tap}>ابدأ تجربتك الآن <ArrowLeft /></Link></div><div className="faq-list">{faqs.map(([question, answer], index) => <div className={`faq-item ${openFaq === index ? 'open' : ''}`} key={question}><button onClick={() => { toggle(); setOpenFaq(openFaq === index ? null : index); }}><span>{question}</span>{openFaq === index ? <ChevronUp /> : <ChevronDown />}</button><div className="faq-answer"><p>{answer}</p></div></div>)}</div></div></section>
 
       <section className="final-cta"><div className="landing-container final-cta-inner"><div><span className="section-kicker light">جاهز ترتّب تجارتك؟</span><h2>خلِّ كل فاتورة تحكي قصة نمو.</h2><p>ابدأ 7 أيام مجاناً، وشاهد Cashly وهو يخفف عنك شغل اليوم كله.</p></div><Link href="/signup" className="button button-white" onClick={tap}>أنشئ حساب متجرك مجاناً <ArrowLeft /></Link></div></section>
-      <footer className="landing-footer"><div className="landing-container footer-inner"><Link href="/" className="landing-brand" onClick={tap}><span className="brand-mark"><Store /></span><span>Cashly</span><small>كاشلي</small></Link><p>© 2026 Cashly. نظامك التجاري، أوضح وأسرع.</p><div><Link href="/login">تسجيل الدخول</Link><Link href="/signup">إنشاء حساب</Link></div></div></footer>
+      <footer className="landing-footer"><div className="landing-container footer-inner"><Link href="/" className="landing-brand" onClick={tap}><img src="/brand/cashly-icon.png" alt="" className="h-9 w-9" /><span>Cashly</span><small>كاشلي</small></Link><p>© 2026 Cashly. نظامك التجاري، أوضح وأسرع.</p><div><Link href="/login">تسجيل الدخول</Link><Link href="/signup">إنشاء حساب</Link></div></div></footer>
     </main>
   );
 }

@@ -23,7 +23,7 @@ export function AuthShowcase() {
         <div key={index} className={`absolute z-10 ${className}`}><Icon3D icon={icon} tone={tone} size="lg" /></div>
       ))}
       <div className="relative z-20 flex items-center justify-between">
-        <div className="flex items-center gap-3 text-2xl font-black"><span className="grid h-11 w-11 place-items-center rounded-2xl bg-[#141417]/20 text-xl shadow-inner">C</span> Cashly</div>
+        <div className="flex items-center gap-3 text-2xl font-black"><img src="/brand/cashly-icon.png" alt="" className="h-11 w-11" /> Cashly</div>
         <span className="rounded-full border border-white/25 bg-[#141417]/10 px-4 py-2 text-xs font-bold backdrop-blur">منصة إدارة الأعمال</span>
       </div>
       <div className="relative z-20 my-auto max-w-lg self-center text-center">
@@ -39,7 +39,7 @@ export function AuthShowcase() {
     </section>
     <section className="auth-showcase-mobile relative hidden overflow-hidden bg-[#141417] px-6 py-5 text-white lg:hidden">
       <div className="dot-grid pointer-events-none absolute inset-0 opacity-20" />
-      <div className="relative z-10 flex w-full items-center justify-between gap-4"><div><div className="mb-2 flex items-center gap-2 text-lg font-black"><span className="grid h-8 w-8 place-items-center rounded-xl bg-[#141417]/20">C</span> Cashly</div><h1 className="text-xl font-black">أدِر تجارتك بذكاء وسرعة فائقة</h1><p className="mt-1 text-xs text-slate-300">تجربة مجانية 7 أيام • بدون بطاقة ائتمان</p></div><Icon3D icon={BarChart3} tone="emerald" size="lg" /></div>
+      <div className="relative z-10 flex w-full items-center justify-between gap-4"><div><div className="mb-2 flex items-center gap-2 text-lg font-black"><img src="/brand/cashly-icon.png" alt="" className="h-8 w-8" /> Cashly</div><h1 className="text-xl font-black">أدِر تجارتك بذكاء وسرعة فائقة</h1><p className="mt-1 text-xs text-slate-300">تجربة مجانية 7 أيام • بدون بطاقة ائتمان</p></div><Icon3D icon={BarChart3} tone="emerald" size="lg" /></div>
     </section>
     </>
   );
