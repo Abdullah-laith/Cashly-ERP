@@ -1,5 +1,5 @@
-const CACHE_NAME = 'cashly-shell-v2';
-const APP_SHELL = ['/manifest.json', '/icons/icon-192.png', '/icons/icon-512.png'];
+const CACHE_NAME = 'cashly-shell-v3';
+const APP_SHELL = ['/manifest.json', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/maskable-192.png', '/icons/maskable-512.png'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)).then(() => self.skipWaiting()));

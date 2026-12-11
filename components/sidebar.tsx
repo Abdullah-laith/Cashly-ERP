@@ -103,7 +103,7 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
   return (
     <nav className="sidebar-glass flex h-full w-64 flex-col overflow-hidden p-3">
       <div className="brand-lockup mb-3 shrink-0 gap-2.5 px-3">
-        {organization.logo_url ? <img src={organization.logo_url} alt="شعار المشروع" className="h-9 w-9 rounded-xl object-cover" /> : <span className="brand-mark flex h-9 w-9 items-center justify-center rounded-xl border border-orange-500/40 bg-orange-500/15 font-bold text-orange-300 shadow-sm">C</span>}
+        {organization.logo_url ? <img src={organization.logo_url} alt="شعار المشروع" className="h-9 w-9 rounded-xl object-cover" /> : <img src="/brand/cashly-icon.png" alt="" className="h-9 w-9" />}
         <span className="min-w-0 text-xl font-bold text-slate-100"><span className="block truncate">{organization.business_name || 'Cashly'}</span><em className="block text-xs">ERP</em></span>
         {onNavigate && <button type="button" aria-label="إغلاق القائمة" onClick={onNavigate} className="icon-button mobile-sidebar-close mr-auto"><X className="h-4 w-4" /></button>}
       </div>

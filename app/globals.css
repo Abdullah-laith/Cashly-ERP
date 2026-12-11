@@ -474,8 +474,6 @@ tr:hover, [data-slot="table-row"]:hover { background-color: rgba(255, 255, 255, 
 .nav-inner { display: flex; min-height: 76px; align-items: center; justify-content: space-between; gap: 24px; }
 .landing-brand { display: inline-flex; align-items: center; gap: 9px; color: var(--ink); font-size: 1.25rem; font-weight: 900; letter-spacing: -.04em; }
 .landing-brand small { color: var(--muted); font-size: .62rem; font-weight: 700; letter-spacing: 0; }
-.brand-mark { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 11px; color: white; background: linear-gradient(145deg,#E08A52,#C4651F); box-shadow: inset 0 2px 3px #ffffff80, 0 7px 15px #D9773638; }
-.brand-mark svg { width: 18px; height: 18px; }
 .landing-nav-links { display: flex; align-items: center; gap: 28px; margin-inline: auto; }
 .landing-nav-links a, .landing-footer a { color: #8A8A93; font-size: .82rem; font-weight: 700; transition: color .2s ease; }
 .landing-nav-links a:hover, .landing-footer a:hover { color: var(--orange-dark); }
@@ -491,7 +489,7 @@ tr:hover, [data-slot="table-row"]:hover { background-color: rgba(255, 255, 255, 
 
 .landing-page { --ink: #F4F4F5; --muted: #A1A1AA; --line: rgba(255,255,255,.07); --orange: #D97736; --orange-dark: #E08A52; --soft-orange: rgba(217,119,54,.15); background: #0B0B0D; color: #F4F4F5; }
 .landing-page .landing-nav { background: rgba(9,9,11,.88); border-color: rgba(255,255,255,.07); }
-.landing-page .landing-brand, .landing-page .landing-brand > span:not(.brand-mark) { color: #FFFFFF; }
+.landing-page .landing-brand, .landing-page .landing-brand > span { color: #FFFFFF; }
 .landing-page .landing-brand small { color: #A1A1AA; }
 .landing-page .landing-nav-links a, .landing-page .landing-footer a { color: #E4E4E7; font-weight: 700; }
 .landing-page .landing-nav-links a:hover, .landing-page .landing-footer a:hover { color: #FFFFFF; }
@@ -569,7 +567,6 @@ tr:hover, [data-slot="table-row"]:hover { background-color: rgba(255, 255, 255, 
 .landing-page .final-cta p, .landing-page .final-cta .section-kicker { color: rgba(26,18,9,.75); }
 .landing-page .final-cta::after { display: none; }
 .landing-page .button-primary { color: #1A1209; box-shadow: none; }
-.landing-page .brand-mark { color: #1A1209; box-shadow: none; }
 @media (prefers-reduced-motion: reduce) { .float-note { animation: none; } .preview-window, .button { transition: none; } }
 
 /* ---------- POS (invoicing) ---------- */
