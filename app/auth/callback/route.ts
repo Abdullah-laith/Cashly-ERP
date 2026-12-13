@@ -1,14 +1,14 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { authCallbackSchema } from '@/lib/validation';
 
 export async function GET(request: NextRequest) {
   const requestUrl = new URL(request.url);
-  const code = requestUrl.searchParams.get('code');
-  const next = requestUrl.searchParams.get('next') || '/dashboard';
+  const parsed = authCallbackSchema.safeParse({ code: requestUrl.searchParams.get('code') ?? undefined, next: requestUrl.searchParams.get('next') || undefined });
+  if (!parsed.success) return NextResponse.redirect(new URL('/login?error=invalid_link', requestUrl.origin));
+  const { code, next } = parsed.data;
   const response = NextResponse.redirect(new URL(next, requestUrl.origin));
-
-  if (!code) return NextResponse.redirect(new URL('/login?error=invalid_link', requestUrl.origin));
 
   const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     cookies: {

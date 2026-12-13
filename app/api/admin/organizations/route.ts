@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireSuperAdmin, adminError } from '@/lib/admin-api';
 import { logServerAudit } from '@/lib/staff-api';
 import { getEffectiveStatus } from '@/lib/admin-status';
+import { friendlyError } from '@/lib/friendly-error';
+import { invalidInput, orgIdSchema, orgPatchSchema, parseJson } from '@/lib/validation';
 
 export async function GET(request: NextRequest) {
   const auth = await requireSuperAdmin(request);
@@ -37,9 +39,9 @@ export async function PATCH(request: NextRequest) {
   const auth = await requireSuperAdmin(request);
   if ('error' in auth) return auth.error;
   try {
-    const body = await request.json() as { orgId?: string; action?: string; days?: number; mode?: 'add' | 'exact'; notes?: string; password?: string; newEmail?: string };
+    const body = await parseJson(request, orgPatchSchema);
+    if (!body) return invalidInput();
     const { orgId, action, days, mode = 'add', notes } = body;
-    if (!orgId || !action) return NextResponse.json({ error: 'orgId و action مطلوبان' }, { status: 422 });
     const { admin } = auth;
     const audit = (details: Record<string, unknown>) => logServerAudit(admin, { organizationId: auth.profile.organization_id, user: auth.user, action: `admin_${action}`, entityType: 'organization', entityId: orgId, details: { store: org?.name, ...details } });
     const { data: org, error: lookupError } = await admin.from('organizations').select('*').eq('id', orgId).maybeSingle();
@@ -49,19 +51,19 @@ export async function PATCH(request: NextRequest) {
     if (ownerProfileError) throw ownerProfileError;
     if (ownerProfile?.is_super_admin) return NextResponse.json({ error: 'لا يمكن تعديل أو إيقاف متجر السوبر أدمن' }, { status: 403 });
     if (action === 'reset_password') {
-      const password = typeof body.password === 'string' ? body.password : '';
-      if (password.length < 8) return NextResponse.json({ error: 'كلمة المرور يجب أن تحتوي على 8 أحرف على الأقل' }, { status: 422 });
+      const { password } = body;
+      if (!password) return invalidInput();
       const { error: passwordError } = await admin.auth.admin.updateUserById(org.owner_id, { password });
       if (passwordError) throw passwordError;
       await audit({ password_changed: true });
       return NextResponse.json({ organization: org, passwordReset: true });
     }
     if (action === 'update_email') {
-      const cleanEmail = typeof body.newEmail === 'string' ? body.newEmail.trim().toLowerCase() : '';
-      if (!/^[^\s@]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(cleanEmail) || cleanEmail.split('.').at(-1)!.length < 2) return NextResponse.json({ error: 'أدخل بريداً إلكترونياً صحيحاً' }, { status: 422 });
+      const cleanEmail = body.newEmail;
+      if (!cleanEmail) return NextResponse.json({ error: 'أدخل بريداً إلكترونياً صحيحاً' }, { status: 400 });
       const { error: emailError } = await admin.auth.admin.updateUserById(org.owner_id, { email: cleanEmail, email_confirm: true });
       if (emailError) {
-        const message = emailError.message.toLowerCase().includes('already') || emailError.message.toLowerCase().includes('exist') ? 'البريد الإلكتروني مستخدم بالفعل لحساب آخر' : `تعذر تحديث البريد الإلكتروني: ${emailError.message}`;
+        const message = emailError.message.toLowerCase().includes('already') || emailError.message.toLowerCase().includes('exist') ? 'البريد الإلكتروني مستخدم بالفعل لحساب آخر' : friendlyError(emailError, 'تعذر تحديث البريد الإلكتروني');
         return NextResponse.json({ error: message }, { status: emailError.message.toLowerCase().includes('already') || emailError.message.toLowerCase().includes('exist') ? 409 : 400 });
       }
       const { error: profileEmailError } = await admin.from('user_profiles').update({ email: cleanEmail }).eq('id', org.owner_id);
@@ -73,10 +75,9 @@ export async function PATCH(request: NextRequest) {
     else if (action === 'suspend') org.subscription_status = 'suspended';
     else if (action === 'update_notes') org.admin_notes = notes ?? '';
     else {
-      if (!Number.isInteger(days) || days === 0 || Math.abs(days as number) > 3660) return NextResponse.json({ error: 'عدد الأيام يجب أن يكون رقماً صحيحاً بين -3660 و3660' }, { status: 422 });
-      const safeDays = days as number;
-      if (!['activate', 'extend_trial', 'set_days'].includes(action)) return NextResponse.json({ error: 'الإجراء غير مدعوم' }, { status: 422 });
-      if (action !== 'set_days' && safeDays < 1) return NextResponse.json({ error: 'عدد الأيام يجب أن يكون موجباً لهذا الإجراء' }, { status: 422 });
+      if (!days) return NextResponse.json({ error: 'عدد الأيام يجب أن يكون رقماً صحيحاً بين -3660 و3660' }, { status: 400 });
+      const safeDays = days;
+      if (action !== 'set_days' && safeDays < 1) return NextResponse.json({ error: 'عدد الأيام يجب أن يكون موجباً لهذا الإجراء' }, { status: 400 });
       const column = action === 'extend_trial' ? 'trial_ends_at' : 'subscription_ends_at';
       const current = org[column] && new Date(org[column]).getTime() > Date.now() ? new Date(org[column]) : new Date();
       const target = action === 'set_days' && mode === 'exact' ? new Date(Date.now() + safeDays * 86400000) : new Date(current.getTime() + safeDays * 86400000);
@@ -99,8 +100,9 @@ export async function DELETE(request: NextRequest) {
   const auth = await requireSuperAdmin(request);
   if ('error' in auth) return auth.error;
   try {
-    const orgId = new URL(request.url).searchParams.get('orgId');
-    if (!orgId) return NextResponse.json({ error: 'orgId مطلوب' }, { status: 422 });
+    const parsed = orgIdSchema.safeParse(new URL(request.url).searchParams.get('orgId'));
+    if (!parsed.success) return invalidInput();
+    const orgId = parsed.data;
     const { admin, user } = auth;
     const { data: org, error } = await admin.from('organizations').select('id,owner_id').eq('id', orgId).maybeSingle();
     if (error) throw error;
