@@ -24,8 +24,8 @@ export const orgPatchSchema = z.strictObject({
   newEmail: email.optional(),
 });
 
-// Same-origin path only: blocks //host and /\host, which browsers resolve to another origin.
-export const authCallbackSchema = z.object({ code: z.string().min(1).max(512), next: z.string().max(2048).regex(/^\/(?![/\\])/).default('/dashboard') });
+// Same-origin path only: blocks //host and /\host, and control characters (URL parsing drops tabs/newlines, so /\t/host becomes //host).
+export const authCallbackSchema = z.object({ code: z.string().min(1).max(512), next: z.string().max(2048).regex(/^\/(?![/\\])[^\x00-\x1f\x7f]*$/).default('/dashboard') });
 
 export const invalidInput = () => Response.json({ error: 'البيانات المرسلة غير صالحة' }, { status: 400 });
 

@@ -19,7 +19,6 @@ import { soundEngine } from '@/lib/sound-engine';
 import { useUserRole, canManageProducts, canAddCustomers } from '@/lib/permissions';
 import { useOrganization } from '@/components/organization-provider';
 import { useUndoToast } from '@/components/ui/UndoToastProvider';
-import { logAuditEvent } from '@/lib/audit';
 import { staleWhileRevalidate, invalidateCache } from '@/src/lib/fast-cache';
 import { normalizeCustomerPhone, normalizeCustomerText } from '@/lib/customer-normalization';
 
@@ -84,11 +83,9 @@ export default function CustomersPage() {
     const customer = customers.find(item => item.id === id);
     invalidateCache('customers');
     setCustomers((current) => current.filter((item) => item.id !== id));
-    void logAuditEvent({ action: 'delete_customer', entityType: 'customer', entityId: id });
     showUndo(`تم نقل العميل ${customer?.name || ''} إلى سلة المحذوفات`, async () => {
       const { error } = await supabase.from('customers').update({ deleted_at: null, deleted_by: null }).eq('id', id);
       if (error) { setError(friendlyError(error)); return; }
-      void logAuditEvent({ action: 'restore_deleted', entityType: 'customer', entityId: id });
       const restored = await supabase.from('customers').select('id, name, phone, address, governorate, customer_type, customer_channel, balance, created_at').eq('id', id).single();
       if (restored.data) setCustomers(current => [restored.data as Customer, ...current]);
     });

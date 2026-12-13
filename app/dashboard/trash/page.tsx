@@ -7,7 +7,6 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Trash2, RotateCcw, ShieldAlert } from 'lucide-react';
 import { useUserRole, isAdminRole } from '@/lib/permissions';
 import { soundEngine } from '@/lib/sound-engine';
-import { logAuditEvent } from '@/lib/audit';
 import { toast } from 'sonner';
 import { formatMoney } from '@/lib/currency';
 import { friendlyError } from '@/lib/friendly-error';
@@ -53,14 +52,12 @@ export default function TrashPage() {
       ? await supabase.rpc('restore_invoice_atomic', { p_invoice_id: row.id })
       : await supabase.from(active.table).update({ deleted_at: null, deleted_by: null }).eq('id', row.id);
     if (result.error) { soundEngine.playError(); toast.error(friendlyError(result.error, 'تعذر استعادة السجل')); return; }
-    await logAuditEvent({ action: 'restore_deleted', entityType: active.id.slice(0, -1), entityId: row.id, details: { tab: active.id } });
     soundEngine.playSave(); await load();
   };
   const permanentlyDelete = async (row: TrashRow) => {
     if (!window.confirm('سيتم حذف السجل نهائياً ولا يمكن التراجع. هل تريد المتابعة؟')) return;
     const { error } = await supabase.from(active.table).delete().eq('id', row.id);
     if (error) { soundEngine.playError(); toast.error(friendlyError(error, 'تعذر حذف السجل')); return; }
-    await logAuditEvent({ action: 'permanent_delete', entityType: active.id.slice(0, -1), entityId: row.id, details: { tab: active.id } });
     soundEngine.playDelete(); await load();
   };
   const label = (row: TrashRow) => String(row.invoice_number || row.name || row.product_name || row.supplier_name || row.id.slice(0, 8));

@@ -1,7 +1,6 @@
 'use client';
 
 import { friendlyError } from '@/lib/friendly-error';
-import { logAuditEvent } from '@/lib/audit';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDownUp, CheckCircle2, FileText, MessageCircle, Pencil, Plus, Printer, Search, Trash2, Wallet, X } from 'lucide-react';
@@ -116,7 +115,6 @@ export default function DebtsPage() {
     const { data, error: payError } = await supabase.from('vouchers').insert({ type: 'supplier_payment', amount, account_id: payingSupplier.id, category: 'تسديد مورد', description: `تسديد للمورد ${payingSupplier.name}`, payment_method: supplierMethod, transaction_date: baghdadDayKey() }).select('id').single();
     setSavingSupplier(false);
     if (payError) { toast.error(friendlyError(payError, 'تعذر تسجيل التسديد')); return; }
-    void logAuditEvent({ action: 'supplier_payment', entityType: 'supplier', entityId: payingSupplier.id, details: { supplier: payingSupplier.name, amount, payment_method: supplierMethod, voucher_id: data?.id } });
     toast.success(`تم تسديد ${money(amount)} للمورد ${payingSupplier.name}`);
     setPayingSupplier(null);
     invalidateCache('finance'); invalidateCache('dashboard');
@@ -143,7 +141,6 @@ export default function DebtsPage() {
       if (!result?.voucher_id || updatedRows <= 0 || !Number.isFinite(remainingBefore) || !Number.isFinite(remainingAfter) || remainingAfter > remainingBefore + 0.01 || Math.abs((remainingBefore - remainingAfter) - amount) > 0.01) {
         throw new Error('لم تؤكد قاعدة البيانات تحديث أي فاتورة أو نقص الرصيد فعلياً. لم يتم عرض نجاح العملية.');
       }
-      void logAuditEvent({ action: 'debt_payment', entityType: 'customer', entityId: result.customer_id || null, details: { customer: paymentCustomer.name, amount, payment_method: paymentMethod, voucher_id: result.voucher_id } });
       const settlement: Settlement = { voucherId: result.voucher_id, customerId: result.customer_id || paymentCustomer.customerId, customerName: paymentCustomer.name, customerPhone: paymentCustomer.phone, amount, remainingAfter };
       setLastSettlement(settlement); invalidateCache('customers'); invalidateCache('finance'); invalidateCache('dashboard');
       await loadDebts();

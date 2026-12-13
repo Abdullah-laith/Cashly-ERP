@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase';
 
-export type AuditAction = 'create_sale' | 'return_invoice' | 'undo_return' | 'delete_invoice' | 'restore_deleted' | 'permanent_delete' | 'edit_invoice' | 'delete_customer' | 'update_stock' | 'stock_transfer' | 'delete_product' | 'create_purchase' | 'create_voucher' | 'create_product' | 'edit_product' | 'debt_payment' | 'supplier_payment' | 'convert_currency';
+// Sales, returns, deletes, stock, vouchers and purchases are logged by the DB trigger audit_row_change; only UI-only events stay here.
+export type AuditAction = 'convert_currency';
 export type AuditEvent = { action: AuditAction; entityType: string; entityId?: string | null; details?: Record<string, unknown> };
 
 export async function logAuditEvent(event: AuditEvent) {

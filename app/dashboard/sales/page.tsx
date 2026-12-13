@@ -22,7 +22,6 @@ import { shareInvoiceViaWhatsApp } from '@/lib/whatsapp-invoice';
 import { soundEngine } from '@/lib/sound-engine';
 import { exportToExcel } from '@/lib/export-excel';
 import { CurrencyInput } from '@/components/ui/CurrencyInput';
-import { logAuditEvent } from '@/lib/audit';
 import { useUserRole } from '@/lib/permissions';
 import { useUndoToast } from '@/components/ui/UndoToastProvider';
 import { getCached, setCached, invalidateCache } from '@/src/lib/fast-cache';
@@ -87,6 +86,8 @@ export default function SalesHistoryPage() {
   const [returnItems, setReturnItems] = useState<Array<{ id: string; name: string; quantity: number; price: number; returnQty: number }>>([]);
   const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
   const [editItems, setEditItems] = useState<Product[]>([]);
+  // The server recomputes the subtotal from the stored line prices; show the same number here.
+  const editSubtotal = editItems.reduce((sum, item) => sum + item.quantity * Number(item.price || 0), 0);
   const [editForm, setEditForm] = useState({ customer_name: '', customer_phone: '', customer_type: 'in_store', notes: '', subtotal_amount: '0', discount_amount: '0', discount_mode: 'amount', shipping_amount: '0', payment_type: 'cash' });
   const [savingEdit, setSavingEdit] = useState(false);
   const [periodSelection, setPeriodSelection] = useSharedPeriod();
@@ -187,7 +188,6 @@ export default function SalesHistoryPage() {
       ? await supabase.rpc('return_invoice_items_atomic', { p_invoice_id: id, p_items: chosen.map(item => ({ item_id: item.id, quantity: item.returnQty })), p_reason: reason, p_restore_stock: restoreStock })
       : await supabase.rpc('return_invoice_atomic', { p_invoice_id: id, p_reason: reason, p_restore_stock: restoreStock });
     if (!error && partialReturn) {
-      void logAuditEvent({ action: 'return_invoice', entityType: 'invoice', entityId: id, details: { partial: true, items: chosen.map(item => ({ name: item.name, quantity: item.returnQty })), reason: returnReason, restore_stock: restoreStock } });
       showToast('تم الإرجاع الجزئي وتعديل الفاتورة');
       soundEngine.playDelete();
       invalidateCache('sales'); invalidateCache('products'); invalidateCache('dashboard');
@@ -200,7 +200,6 @@ export default function SalesHistoryPage() {
       toast.error(`فشل إرجاع الفاتورة: ${friendlyError(error)}`);
     }
     else {
-      void logAuditEvent({ action: 'return_invoice', entityType: 'invoice', entityId: id, details: { reason: returnReason, restore_stock: restoreStock } });
       showToast(restoreStock ? 'تم إرجاع الطلب وإعادة الكميات للمخزن' : 'تم تسجيل الطلب الراجع دون إعادة المخزون');
       soundEngine.playDelete();
       invalidateCache('sales');
@@ -224,7 +223,6 @@ export default function SalesHistoryPage() {
       } else if (!response.data) {
         toast.error('لم يتم الحذف: لا توجد صلاحية أو الفاتورة محذوفة مسبقاً');
       } else {
-        void logAuditEvent({ action: 'delete_invoice', entityType: 'invoice', entityId: id, details: { result: 'deleted' } });
         const deleted = invoices.find(invoice => invoice.id === id);
         showToast('تم نقل الفاتورة إلى سلة المحذوفات');
         invalidateCache('sales');
@@ -233,7 +231,6 @@ export default function SalesHistoryPage() {
         showUndo(`تم نقل الفاتورة ${deleted?.invoice_number || id.slice(0, 8)} إلى سلة المحذوفات`, async () => {
           const { error } = await supabase.rpc('restore_invoice_atomic', { p_invoice_id: id });
           if (error) { showToast(`فشل التراجع: ${friendlyError(error)}`); return; }
-          await logAuditEvent({ action: 'restore_deleted', entityType: 'invoice', entityId: id });
           await fetchInvoices();
         });
       }
@@ -290,10 +287,9 @@ export default function SalesHistoryPage() {
   const saveEdit = async () => {
     if (!editingInvoice || savingEdit || editItems.some(item => !item.productId || item.quantity <= 0)) return;
     setSavingEdit(true);
-    const payload = { ...editForm, subtotal_amount: Number(editForm.subtotal_amount) || 0, discount_amount: Number(editForm.discount_amount) || 0, shipping_amount: Number(editForm.shipping_amount) || 0, items: editItems.map(item => ({ product_id: item.productId, quantity: item.quantity, price: item.price })) };
+    const payload = { ...editForm, subtotal_amount: editSubtotal, discount_amount: Number(editForm.discount_amount) || 0, shipping_amount: Number(editForm.shipping_amount) || 0, items: editItems.map(item => ({ product_id: item.productId, quantity: item.quantity, price: item.price })) };
     const { data, error } = await supabase.rpc('edit_invoice_atomic', { p_invoice_id: editingInvoice.id, p_payload: payload });
     if (error) { showToast(`فشل تعديل الفاتورة: ${friendlyError(error)}`); soundEngine.playError(); setSavingEdit(false); return; }
-    void logAuditEvent({ action: 'edit_invoice', entityType: 'invoice', entityId: editingInvoice.id, details: { payload } });
     setInvoices(current => current.map(invoice => invoice.id === editingInvoice.id ? { ...invoice, ...(data as Partial<Invoice>), payment_type: payload.payment_type === 'credit' ? 'آجل' : 'نقدي' } : invoice));
     setEditingInvoice(null); setSavingEdit(false); soundEngine.playSave(); showToast('تم تعديل الفاتورة بنجاح');
   };
@@ -403,7 +399,7 @@ export default function SalesHistoryPage() {
         </CardContent>
       </Card>
 
-      {editingInvoice && <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#18181B]/30 p-4 backdrop-blur-sm"><Card className="max-h-[90vh] w-full max-w-3xl overflow-y-auto bg-[#141417] p-6" dir="rtl"><div className="flex items-center justify-between"><h3 className="text-lg font-bold">تعديل الفاتورة {editingInvoice.invoice_number || ''}</h3><Button variant="ghost" onClick={() => setEditingInvoice(null)}>إلغاء</Button></div><div className="mt-4 grid gap-3 md:grid-cols-2"><Input value={editForm.customer_name} onChange={e => setEditForm({ ...editForm, customer_name: e.target.value })} placeholder="اسم الزبون" /><Input value={editForm.customer_phone} onChange={e => setEditForm({ ...editForm, customer_phone: e.target.value })} placeholder="رقم الهاتف" /><select className="h-9 rounded-xl border border-white/[0.07] px-3" value={editForm.customer_type} onChange={e => setEditForm({ ...editForm, customer_type: e.target.value })}><option value="in_store">زيارة للمحل</option><option value="online">أونلاين</option></select><select className="h-9 rounded-xl border border-white/[0.07] px-3" value={editForm.payment_type} onChange={e => setEditForm({ ...editForm, payment_type: e.target.value })}><option value="cash">نقدي</option><option value="credit">آجل</option></select></div><div className="mt-5 space-y-2"><p className="font-semibold">الأصناف</p>{editItems.map((item, index) => <div key={`${item.productId}-${index}`} className="flex items-center gap-2 rounded-xl bg-[#18181B] p-2"><span className="min-w-0 flex-1 truncate">{item.name}</span><Button type="button" variant="outline" size="icon" onClick={() => setEditItems(items => items.map((current, i) => i === index ? { ...current, quantity: current.quantity - 1 } : current).filter(current => current.quantity > 0))}><Minus className="h-4 w-4" /></Button><span className="w-10 text-center">{item.quantity}</span><Button type="button" variant="outline" size="icon" onClick={() => setEditItems(items => items.map((current, i) => i === index ? { ...current, quantity: current.quantity + 1 } : current))}><Plus className="h-4 w-4" /></Button><span className="w-28 text-left">{(item.quantity * Number(item.price || 0)).toLocaleString('en-US')} {currencySymbol()}</span></div>)}</div><div className="mt-5 grid gap-3 md:grid-cols-3"><CurrencyInput value={editForm.subtotal_amount} onValueChange={value => setEditForm({ ...editForm, subtotal_amount: value })} placeholder="المجموع الفرعي" /><CurrencyInput value={editForm.discount_amount} onValueChange={value => setEditForm({ ...editForm, discount_amount: value })} placeholder="الخصم" /><select className="h-9 rounded-xl border border-white/[0.07] px-3" value={editForm.discount_mode} onChange={e => setEditForm({ ...editForm, discount_mode: e.target.value })}><option value="amount">الخصم بالدينار</option><option value="percent">الخصم بالنسبة</option></select><CurrencyInput value={editForm.shipping_amount} onValueChange={value => setEditForm({ ...editForm, shipping_amount: value })} placeholder="أجور التوصيل" /></div><textarea className="mt-3 w-full rounded-xl border border-white/[0.07] p-3" value={editForm.notes} onChange={e => setEditForm({ ...editForm, notes: e.target.value })} placeholder="ملاحظات" /><div className="mt-5 flex justify-end"><Button disabled={savingEdit} onClick={() => void saveEdit()} className="bg-orange-500 text-white hover:bg-orange-600">{savingEdit ? 'جارٍ الحفظ...' : 'حفظ التعديل'}</Button></div></Card></div>}
+      {editingInvoice && <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#18181B]/30 p-4 backdrop-blur-sm"><Card className="max-h-[90vh] w-full max-w-3xl overflow-y-auto bg-[#141417] p-6" dir="rtl"><div className="flex items-center justify-between"><h3 className="text-lg font-bold">تعديل الفاتورة {editingInvoice.invoice_number || ''}</h3><Button variant="ghost" onClick={() => setEditingInvoice(null)}>إلغاء</Button></div><div className="mt-4 grid gap-3 md:grid-cols-2"><Input value={editForm.customer_name} onChange={e => setEditForm({ ...editForm, customer_name: e.target.value })} placeholder="اسم الزبون" /><Input value={editForm.customer_phone} onChange={e => setEditForm({ ...editForm, customer_phone: e.target.value })} placeholder="رقم الهاتف" /><select className="h-9 rounded-xl border border-white/[0.07] px-3" value={editForm.customer_type} onChange={e => setEditForm({ ...editForm, customer_type: e.target.value })}><option value="in_store">زيارة للمحل</option><option value="online">أونلاين</option></select><select className="h-9 rounded-xl border border-white/[0.07] px-3" value={editForm.payment_type} onChange={e => setEditForm({ ...editForm, payment_type: e.target.value })}><option value="cash">نقدي</option><option value="credit">آجل</option></select></div><div className="mt-5 space-y-2"><p className="font-semibold">الأصناف</p>{editItems.map((item, index) => <div key={`${item.productId}-${index}`} className="flex items-center gap-2 rounded-xl bg-[#18181B] p-2"><span className="min-w-0 flex-1 truncate">{item.name}</span><Button type="button" variant="outline" size="icon" onClick={() => setEditItems(items => items.map((current, i) => i === index ? { ...current, quantity: current.quantity - 1 } : current).filter(current => current.quantity > 0))}><Minus className="h-4 w-4" /></Button><span className="w-10 text-center">{item.quantity}</span><Button type="button" variant="outline" size="icon" onClick={() => setEditItems(items => items.map((current, i) => i === index ? { ...current, quantity: current.quantity + 1 } : current))}><Plus className="h-4 w-4" /></Button><span className="w-28 text-left">{(item.quantity * Number(item.price || 0)).toLocaleString('en-US')} {currencySymbol()}</span></div>)}</div><div className="mt-5 grid gap-3 md:grid-cols-3"><div className="flex h-10 items-center rounded-md border border-white/[0.07] px-3 text-sm text-slate-300">المجموع الفرعي: {editSubtotal.toLocaleString('en-US')} {currencySymbol()}</div><CurrencyInput value={editForm.discount_amount} onValueChange={value => setEditForm({ ...editForm, discount_amount: value })} placeholder="الخصم" /><select className="h-9 rounded-xl border border-white/[0.07] px-3" value={editForm.discount_mode} onChange={e => setEditForm({ ...editForm, discount_mode: e.target.value })}><option value="amount">الخصم بالدينار</option><option value="percent">الخصم بالنسبة</option></select><CurrencyInput value={editForm.shipping_amount} onValueChange={value => setEditForm({ ...editForm, shipping_amount: value })} placeholder="أجور التوصيل" /></div><textarea className="mt-3 w-full rounded-xl border border-white/[0.07] p-3" value={editForm.notes} onChange={e => setEditForm({ ...editForm, notes: e.target.value })} placeholder="ملاحظات" /><div className="mt-5 flex justify-end"><Button disabled={savingEdit} onClick={() => void saveEdit()} className="bg-orange-500 text-white hover:bg-orange-600">{savingEdit ? 'جارٍ الحفظ...' : 'حفظ التعديل'}</Button></div></Card></div>}
 
       {previewInvoice && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" onClick={() => setPreviewInvoice(null)}><Card className="w-full max-w-md bg-[#141417] p-6" dir="rtl" onClick={e => e.stopPropagation()}><h3 className="mb-4 text-lg font-bold">فاتورة {previewInvoice.invoice_number || previewInvoice.id.slice(0, 8)}</h3><dl className="space-y-2 text-sm tabular-nums">{([['العميل', previewInvoice.customer_name || 'عميل نقدي'], ['الهاتف', previewInvoice.customer_phone || '—'], ['التاريخ', `${formatBaghdadDateTime(previewInvoice.created_at).date} ${formatBaghdadDateTime(previewInvoice.created_at).time}`], ['نوع الدفع', previewInvoice.payment_type === 'آجل' ? 'آجل' : 'نقدي'], ['طريقة الدفع', paymentMethodLabel(previewInvoice.payment_method)], ['المخزن', previewInvoice.warehouse_name || 'غير محدد'], ['المتبقي', `${Number(previewInvoice.remaining_debt || 0).toLocaleString('en-US')} ${currencySymbol()}`], ['الإجمالي', `${Number(previewInvoice.total_amount || 0).toLocaleString('en-US')} ${currencySymbol()}`]] as const).map(([k, v]) => <div key={k} className="flex justify-between border-b border-white/[0.07] pb-1"><dt className="text-slate-400">{k}</dt><dd className="font-semibold">{v}</dd></div>)}</dl><div className="mt-5 flex justify-end gap-2"><Button variant="outline" onClick={() => void printSingleInvoice(previewInvoice)}><Printer className="h-4 w-4" /> طباعة</Button><Button variant="ghost" onClick={() => setPreviewInvoice(null)}>إغلاق</Button></div></Card></div>}
 

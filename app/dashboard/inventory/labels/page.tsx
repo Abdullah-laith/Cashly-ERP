@@ -12,7 +12,6 @@ import { useUserRole } from '@/lib/permissions';
 import { useOrganization } from '@/components/organization-provider';
 import { barcodeConflict, productBarcode, randomStoreBarcode } from '@/lib/product-code';
 import { printBarcodeLabels, type LabelSize } from '@/lib/print-engine';
-import { logAuditEvent } from '@/lib/audit';
 import { invalidateCache } from '@/src/lib/fast-cache';
 import { friendlyError } from '@/lib/friendly-error';
 
@@ -55,7 +54,6 @@ export default function BarcodeLabelsPage() {
       setCopies(current => ({ ...current, [product.id]: current[product.id] || 1 }));
       invalidateCache('products');
       toast.success(`تم توليد باركود لـ ${product.name}`);
-      void logAuditEvent({ action: 'edit_product', entityType: 'product', entityId: product.id, details: { name: product.name, sku } }).catch(() => undefined);
     } catch (error) { toast.error(friendlyError(error, 'تعذر توليد الباركود')); }
     finally { setBusy(null); }
   };

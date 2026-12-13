@@ -15,7 +15,6 @@ import { useOrganization } from '@/components/organization-provider';
 import { printInvoicePDF, type InvoiceData } from '@/lib/print-invoice';
 import { CheckCircle2 } from 'lucide-react';
 import { shareInvoiceViaWhatsApp } from '@/lib/whatsapp-invoice';
-import { logAuditEvent } from '@/lib/audit';
 import { invalidateCache } from '@/src/lib/fast-cache';
 import { normalizeCustomerPhone } from '@/lib/customer-normalization';
 import { findOrCreateCustomer } from '@/lib/customers';
@@ -270,6 +269,7 @@ export default function InvoicingPage() {
         warehouse_id: warehouseId,
         // Only cash enters the drawer; Qi Card / Zain Cash / balance must not move the cash box balance.
         treasury_id: paymentMethod === 'cash' ? treasuryId || null : null,
+        payment_method: paymentMethod,
         items: cart.map(line => ({ product_id: line.id, quantity: line.qty, price: line.price })),
       };
       payload.customer_type = customerType;
@@ -292,8 +292,6 @@ export default function InvoicingPage() {
         console.error('Sale RPC returned no persisted invoice identifier:', invoice);
         throw new Error('لم تُرجع قاعدة البيانات رقم الفاتورة المحفوظة؛ لم يتم تأكيد البيع');
       }
-      // RPC does not store the method; non-fatal if the column migration is not applied yet.
-      await supabase.from('invoices').update({ payment_method: paymentMethod }).eq('id', (invoice as { id: string }).id);
       // Refresh "المتوفر" on the product cards; the initial load runs only once per page visit.
       const { data: freshStock } = await supabase.from('product_warehouse_stock').select('product_id, warehouse_id, quantity');
       if (freshStock) setWarehouseStocks(freshStock.map(stock => ({ ...stock, quantity: Number(stock.quantity || 0) })));
@@ -315,7 +313,6 @@ export default function InvoicingPage() {
         currency: baseCurrency, paymentCurrency: selectedPaymentCurrency, exchangeRate: payload.exchange_rate, rateCurrency: secondCurrency,
       };
       soundEngine.playSaleSuccess();
-      void logAuditEvent({ action: 'create_sale', entityType: 'invoice', entityId: String((invoice as { id: string }).id), details: { invoice_number: payload.invoice_number, customer: payload.customer_name, total: total, items: cart.length } });
       invalidateCache('customers');
       invalidateCache('products');
       invalidateCache('sales');

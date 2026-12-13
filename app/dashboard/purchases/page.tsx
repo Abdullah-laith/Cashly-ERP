@@ -13,7 +13,6 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { CurrencyInput } from '@/components/ui/CurrencyInput';
 import { exportToExcel } from '@/lib/export-excel';
 import { soundEngine } from '@/lib/sound-engine';
-import { logAuditEvent } from '@/lib/audit';
 import { getCached, setCached, invalidateCache } from '@/src/lib/fast-cache';
 import { PeriodNavigator } from '@/components/ui/PeriodNavigator';
 import { periodRange, periodSelectionLabel } from '@/lib/month-selection';
@@ -142,7 +141,6 @@ export default function PurchasesPage() {
         payment_type_param: form.paymentType,
       });
       if (purchaseError) throw purchaseError;
-      void logAuditEvent({ action: 'create_purchase', entityType: 'purchase', entityId: productId || undefined, details: { supplier: form.supplierName.trim(), product: productName, quantity, unit_cost: unitCost, sell_price: sellPrice, total: totalCost } });
       soundEngine.playSave();
       invalidateCache('products');
       invalidateCache('purchases');

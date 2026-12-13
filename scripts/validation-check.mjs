@@ -31,7 +31,7 @@ assert.ok(!ok(orgPatchSchema, { orgId: id, action: 'update_notes', notes: 'x'.re
 
 assert.equal(authCallbackSchema.parse({ code: 'abc' }).next, '/dashboard');
 assert.equal(authCallbackSchema.parse({ code: 'abc', next: '/reset-password' }).next, '/reset-password');
-for (const next of ['//evil.com', '/\\evil.com', 'https://evil.com', 'evil.com']) assert.ok(!ok(authCallbackSchema, { code: 'abc', next }), next);
+for (const next of ['//evil.com', '/\\evil.com', 'https://evil.com', 'evil.com', '/\t/evil.com', '/\n/evil.com', '/\r/evil.com']) assert.ok(!ok(authCallbackSchema, { code: 'abc', next }), next);
 assert.ok(!ok(authCallbackSchema, {}));
 
 console.log('validation-check: all passed');

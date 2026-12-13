@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { apiError, getStaffRequestContext, logServerAudit } from '@/lib/staff-api';
+import { grantsBeyondActor } from '@/lib/staff-rules';
 import { invalidInput, parseJson, staffCreateSchema } from '@/lib/validation';
 import { ROLE_PRESETS, PERMISSIONS } from '@/lib/permissions';
 
@@ -13,6 +14,7 @@ export async function POST(request: NextRequest) {
   if (!context.organizationId) return NextResponse.json({ error: 'لم يتم العثور على مؤسسة الحساب الحالي' }, { status: 403 });
   if (role === 'owner' || !Object.hasOwn(ROLE_PRESETS, role)) return NextResponse.json({ error: 'الدور الوظيفي غير صالح' }, { status: 400 });
   const safePermissions = Object.fromEntries(PERMISSIONS.map((key) => [key, Boolean(permissions?.[key] ?? ROLE_PRESETS[role][key]) ]));
+  if (grantsBeyondActor(context.actor, safePermissions)) return NextResponse.json({ error: 'لا يمكنك منح صلاحيات لا تملكها أو تعديل حساب مدير' }, { status: 403 });
   const { data: created, error: authError } = await context.admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name }, app_metadata: { staff: true } });
   if (authError || !created.user) return authError?.message?.toLowerCase().includes('already') ? NextResponse.json({ error: 'هذا البريد الإلكتروني مسجّل مسبقاً' }, { status: 400 }) : apiError(authError, 'تعذر إنشاء الحساب');
   const { data: profile, error } = await context.admin.from('user_profiles').upsert({ id: created.user.id, email: created.user.email, full_name, organization_id: context.organizationId, role, permissions: safePermissions, invited_by: context.user.id, is_active: true }, { onConflict: 'id' }).select('*').single();

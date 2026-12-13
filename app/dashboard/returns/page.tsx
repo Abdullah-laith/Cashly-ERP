@@ -21,7 +21,6 @@ import { soundEngine } from '@/lib/sound-engine';
 import { useOrganization } from '@/components/organization-provider';
 import { useToast } from '@/components/ui/toast-provider';
 import { exportToExcel } from '@/lib/export-excel';
-import { logAuditEvent } from '@/lib/audit';
 import { getCached, setCached, invalidateCache } from '@/src/lib/fast-cache';
 
 type ReturnInvoice = {
@@ -160,7 +159,7 @@ export default function ReturnsPage() {
       soundEngine.playError();
       showToast(`تعذر استعادة الطلب: ${friendlyError(error)}`);
     }
-    else { void logAuditEvent({ action: 'undo_return', entityType: 'invoice', entityId: invoice.id, details: { invoice_number: invoice.invoice_number } }); invalidateCache('returns'); invalidateCache('sales'); invalidateCache('dashboard'); soundEngine.playSave(); showToast('تمت استعادة الفاتورة كمباعة'); setInvoices(prev => prev.filter(row => row.id !== invoice.id)); }
+    else { invalidateCache('returns'); invalidateCache('sales'); invalidateCache('dashboard'); soundEngine.playSave(); showToast('تمت استعادة الفاتورة كمباعة'); setInvoices(prev => prev.filter(row => row.id !== invoice.id)); }
     setUndoing(null);
   };
 

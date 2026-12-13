@@ -11,7 +11,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { CurrencyInput } from '@/components/ui/CurrencyInput';
 import { soundEngine } from '@/lib/sound-engine';
-import { logAuditEvent } from '@/lib/audit';
 import { friendlyError } from '@/lib/friendly-error';
 import { invalidateCache } from '@/src/lib/fast-cache';
 import { useOrganization } from '@/components/organization-provider';
@@ -144,7 +143,6 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
     try {
       const { data, error: saveError } = await supabase.from('vouchers').insert(payload).select().single();
       if (saveError) throw saveError;
-      await logAuditEvent({ action: 'create_voucher', entityType: 'voucher', entityId: data?.id, details: { type: form.type, category: form.category, amount, payment_method: form.paymentMethod } });
       invalidateCache('expenses'); invalidateCache('finance'); invalidateCache('dashboard'); soundEngine.playSave();
       setVouchers(current => [data as Voucher, ...current]); setForm(initialForm()); setPartyId(''); setShowForm(false);
     } catch (saveError) { console.error('voucher save failed', saveError); setError(friendlyError(saveError, 'تعذر حفظ السند')); soundEngine.playError(); } finally { setIsSubmitting(false); }
