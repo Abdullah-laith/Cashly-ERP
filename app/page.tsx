@@ -8,6 +8,8 @@ import {
   ShieldCheck, Smartphone, Truck, Users, WalletCards, X,
 } from 'lucide-react';
 import { Icon3D } from '@/components/ui/Icon3D';
+import { InstagramIcon } from '@/components/ui/InstagramIcon';
+import { INSTAGRAM_URL } from '@/lib/support';
 import { soundEngine } from '@/lib/sound-engine';
 import { supabase } from '@/lib/supabase';
 
@@ -58,7 +60,7 @@ function DashboardPreview({ mode }: { mode: PreviewMode }) {
   return (
     <div className="cashly-preview-shell">
       <div className="preview-window">
-        <div className="preview-window-bar"><span /><span /><span /><b>cashly.app</b></div>
+        <div className="preview-window-bar"><span /><span /><span /><b>cashlyiq.com</b></div>
         <div className="preview-inner" dir="rtl">
           <div className="preview-mini-nav"><div className="preview-mini-brand"><span>ك</span><strong>Cashly</strong></div><div className="preview-mini-links"><i /><i /><i /><i /></div></div>
           <div className="preview-heading"><div><small>نظرة سريعة</small><h3>{content.title}</h3></div><span className={`preview-live ${content.accent}`}><span /> مباشر</span></div>
@@ -106,7 +108,7 @@ export default function HomePage() {
       <section id="faq" className="section faq-section"><div className="landing-container faq-grid"><div className="section-heading faq-heading"><span className="section-kicker">أسئلة قبل البداية</span><h2>كل ما تريد معرفته قبل أول فاتورة.</h2><p>إذا بقي سؤال، فريقنا جاهز يساعدك باللهجة التي تريحك.</p><Link href="/signup" className="text-link" onClick={tap}>ابدأ تجربتك الآن <ArrowLeft /></Link></div><div className="faq-list">{faqs.map(([question, answer], index) => <div className={`faq-item ${openFaq === index ? 'open' : ''}`} key={question}><button onClick={() => { toggle(); setOpenFaq(openFaq === index ? null : index); }}><span>{question}</span>{openFaq === index ? <ChevronUp /> : <ChevronDown />}</button><div className="faq-answer"><p>{answer}</p></div></div>)}</div></div></section>
 
       <section className="final-cta"><div className="landing-container final-cta-inner"><div><span className="section-kicker light">جاهز ترتّب تجارتك؟</span><h2>خلِّ كل فاتورة تحكي قصة نمو.</h2><p>ابدأ 7 أيام مجاناً، وشاهد Cashly وهو يخفف عنك شغل اليوم كله.</p></div><Link href="/signup" className="button button-white" onClick={tap}>أنشئ حساب متجرك مجاناً <ArrowLeft /></Link></div></section>
-      <footer className="landing-footer"><div className="landing-container footer-inner"><Link href="/" className="landing-brand" onClick={tap}><img src="/brand/cashly-icon.png" alt="" className="h-9 w-9" /><span>Cashly</span><small>كاشلي</small></Link><p>© 2026 Cashly. نظامك التجاري، أوضح وأسرع.</p><div><Link href="/login">تسجيل الدخول</Link><Link href="/signup">إنشاء حساب</Link></div></div></footer>
+      <footer className="landing-footer"><div className="landing-container footer-inner"><Link href="/" className="landing-brand" onClick={tap}><img src="/brand/cashly-icon.png" alt="" className="h-9 w-9" /><span>Cashly</span><small>كاشلي</small></Link><p>© 2026 Cashly. نظامك التجاري، أوضح وأسرع.</p><div><Link href="/login">تسجيل الدخول</Link><Link href="/signup">إنشاء حساب</Link><a href={INSTAGRAM_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5"><InstagramIcon className="h-4 w-4" />إنستغرام</a></div></div></footer>
     </main>
   );
 }
