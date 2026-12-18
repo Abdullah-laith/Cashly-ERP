@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft, BarChart3, Boxes, Check, ChevronDown, ChevronUp, CircleDollarSign,
-  FileDown, FileText, Globe2, Menu, MessageCircle, Package, Receipt, RotateCcw,
+  FileDown, MonitorDown, Menu, MessageCircle, Package, Receipt, RotateCcw,
   ShieldCheck, Smartphone, Truck, Users, WalletCards, X,
 } from 'lucide-react';
 import { Icon3D } from '@/components/ui/Icon3D';
@@ -86,17 +86,63 @@ export default function HomePage() {
 
   return (
     <main className="landing-page" dir="rtl">
-      <nav className="landing-nav">
+      <nav className="landing-nav" aria-label="التنقل الرئيسي" onKeyDown={e => {
+        if (e.key === 'Escape' && menuOpen) {
+          setMenuOpen(false);
+          e.currentTarget.querySelector<HTMLButtonElement>('.mobile-menu')?.focus();
+        }
+      }}>
         <div className="landing-container nav-inner">
           <Link href="/" className="landing-brand" onClick={tap}><img src="/brand/cashly-icon.png" alt="" className="h-9 w-9" /><span>Cashly</span><small>كاشلي</small></Link>
-          <div className={`landing-nav-links ${menuOpen ? 'is-open' : ''}`}>
-            <a href="#features" onClick={() => setMenuOpen(false)}>المميزات</a><a href="#how-it-works" onClick={() => setMenuOpen(false)}>كيف يعمل</a><a href="#faq" onClick={() => setMenuOpen(false)}>الأسئلة الشائعة</a>
+          <div id="site-links" className={`landing-nav-links ${menuOpen ? 'is-open' : ''}`}>
+            <a href="#features" onClick={() => setMenuOpen(false)}>المميزات</a>
+            <a href="#how-it-works" onClick={() => setMenuOpen(false)}>كيف يعمل</a>
+            <a href="#faq" onClick={() => setMenuOpen(false)}>الأسئلة الشائعة</a>
+            <Link href="/download" onClick={tap}>تحميل ويندوز</Link>
+            {!user && <Link className="menu-signup" href="/signup" onClick={tap}>إنشاء حساب جديد</Link>}
           </div>
-          <div className="landing-nav-actions"><div className="desktop-actions"><Link href={user ? '/dashboard' : '/login'} className="button button-quiet" onClick={tap}>تسجيل الدخول</Link>{user ? <Link href="/dashboard" className="button button-primary small" onClick={tap}>الذهاب للوحة التحكم <ArrowLeft /></Link> : <><Link href="/signup" className="button button-primary small" onClick={tap}>ابدأ مجاناً</Link></>}</div><button aria-label="فتح القائمة" className="mobile-menu" onClick={() => { toggle(); setMenuOpen(!menuOpen); }}>{menuOpen ? <X /> : <Menu />}</button></div>
+          <div className="landing-nav-actions">
+            {user ? (
+              <Link href="/dashboard" className="button button-primary" onClick={tap}>لوحة التحكم <ArrowLeft /></Link>
+            ) : (
+              <>
+                <Link href="/login" className="button button-quiet nav-login" onClick={tap}>تسجيل الدخول</Link>
+                <Link href="/signup" className="button button-primary nav-signup" onClick={tap}>ابدأ مجاناً</Link>
+              </>
+            )}
+            <button aria-label={menuOpen ? 'إغلاق القائمة' : 'فتح القائمة'} aria-expanded={menuOpen} aria-controls="site-links"
+              className="mobile-menu" onClick={() => { toggle(); setMenuOpen(!menuOpen); }}>
+              {menuOpen ? <X /> : <Menu />}
+            </button>
+          </div>
         </div>
       </nav>
 
-      <section className="hero-section"><div className="hero-glow glow-one" /><div className="hero-glow glow-two" /><div className="landing-container hero-grid"><div className="hero-copy"><div className="hero-badge"><span /> مصمم للسوق العراقي <b>•</b> يدعم الدينار العراقي د.ع</div><h1>أدِر مبيعاتك، مخازنك، وطلباتك الأونلاين <mark>من مكان واحد</mark> — بسرعة البرق.</h1><p>كل ما يحتاجه متجرك في شاشة واحدة: بيع أسرع، مخزون أدق، وطلبات راجعة لا تختفي من حساباتك.</p><div className="hero-actions"><Link href="/signup" className="button button-primary hero-button" onClick={tap}>ابدأ تجربتك المجانية لـ 7 أيام <ArrowLeft /></Link><a href="#features" className="button button-outline" onClick={tap}>استعرض المميزات <ChevronDown /></a></div><small className="hero-note"><ShieldCheck /> بدون بطاقة ائتمان <span>•</span> إعداد خلال دقيقتين</small></div><div className="hero-visual"><DashboardPreview mode={previewMode} /><div className="preview-tabs">{previewTabs.map(([key, label]) => <button key={key} className={previewMode === key ? 'active' : ''} onClick={() => { toggle(); setPreviewMode(key); }}>{label}</button>)}</div></div></div></section>
+      <section className="hero-section">
+        <div className="landing-container hero-grid">
+          <div className="hero-copy">
+            <div className="hero-badge"><span /> للمتاجر العراقية <b>•</b> بالدينار العراقي</div>
+            <h1>مبيعاتك ومخزونك<mark>في مكان واحد</mark></h1>
+            <p>أصدر الفواتير، تابع ديون الزبائن واعرف ربحك اليومي من الموبايل أو الكمبيوتر.</p>
+            <div className="hero-actions">
+              <Link href={user ? '/dashboard' : '/signup'} className="button button-primary hero-button" onClick={tap}>
+                {user ? 'افتح لوحة التحكم' : 'جرّب مجاناً لمدة 7 أيام'} <ArrowLeft />
+              </Link>
+              <Link href="/download" className="button button-outline" onClick={tap}><MonitorDown /> تحميل تطبيق ويندوز</Link>
+            </div>
+            {!user && <small className="hero-note"><ShieldCheck /> بدون بطاقة ائتمان</small>}
+          </div>
+          <div className="hero-visual">
+            <DashboardPreview mode={previewMode} />
+            <div className="preview-tabs">
+              {previewTabs.map(([key, label]) => (
+                <button key={key} aria-pressed={previewMode === key} className={previewMode === key ? 'active' : ''}
+                  onClick={() => { toggle(); setPreviewMode(key); }}>{label}</button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
 
       <section className="trust-strip"><div className="landing-container trust-grid">{trustItems.map(([TrustIcon, tone, text]) => <div className="trust-item" key={text}><Icon3D icon={TrustIcon} tone={tone} size="sm" /><span>{text}</span></div>)}</div></section>
 
@@ -107,8 +153,15 @@ export default function HomePage() {
 
       <section id="faq" className="section faq-section"><div className="landing-container faq-grid"><div className="section-heading faq-heading"><span className="section-kicker">أسئلة قبل البداية</span><h2>كل ما تريد معرفته قبل أول فاتورة.</h2><p>إذا بقي سؤال، فريقنا جاهز يساعدك باللهجة التي تريحك.</p><Link href="/signup" className="text-link" onClick={tap}>ابدأ تجربتك الآن <ArrowLeft /></Link></div><div className="faq-list">{faqs.map(([question, answer], index) => <div className={`faq-item ${openFaq === index ? 'open' : ''}`} key={question}><button onClick={() => { toggle(); setOpenFaq(openFaq === index ? null : index); }}><span>{question}</span>{openFaq === index ? <ChevronUp /> : <ChevronDown />}</button><div className="faq-answer"><p>{answer}</p></div></div>)}</div></div></section>
 
-      <section className="final-cta"><div className="landing-container final-cta-inner"><div><span className="section-kicker light">جاهز ترتّب تجارتك؟</span><h2>خلِّ كل فاتورة تحكي قصة نمو.</h2><p>ابدأ 7 أيام مجاناً، وشاهد Cashly وهو يخفف عنك شغل اليوم كله.</p></div><Link href="/signup" className="button button-white" onClick={tap}>أنشئ حساب متجرك مجاناً <ArrowLeft /></Link></div></section>
-      <footer className="landing-footer"><div className="landing-container footer-inner"><Link href="/" className="landing-brand" onClick={tap}><img src="/brand/cashly-icon.png" alt="" className="h-9 w-9" /><span>Cashly</span><small>كاشلي</small></Link><p>© 2026 Cashly. نظامك التجاري، أوضح وأسرع.</p><div><Link href="/login">تسجيل الدخول</Link><Link href="/signup">إنشاء حساب</Link><a href={getWhatsAppUrl('مرحباً، أريد الاستفسار عن نظام Cashly.')} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5"><MessageCircle className="h-4 w-4" />واتساب</a><a href={INSTAGRAM_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5"><InstagramIcon className="h-4 w-4" />إنستغرام</a></div></div></footer>
+      <section className="final-cta">
+        <div className="landing-container final-cta-inner">
+          <div><h2>جاهز تبدأ مع كاشلي؟</h2><p>جرّب إدارة متجرك مجاناً لمدة 7 أيام.</p></div>
+          <Link href={user ? '/dashboard' : '/signup'} className="button button-primary" onClick={tap}>
+            {user ? 'لوحة التحكم' : 'أنشئ حساب متجرك'} <ArrowLeft />
+          </Link>
+        </div>
+      </section>
+      <footer className="landing-footer"><div className="landing-container footer-inner"><Link href="/" className="landing-brand" onClick={tap}><img src="/brand/cashly-icon.png" alt="" className="h-9 w-9" /><span>Cashly</span><small>كاشلي</small></Link><p>© 2026 Cashly. نظامك التجاري، أوضح وأسرع.</p><div><Link href="/login">تسجيل الدخول</Link><Link href="/signup">إنشاء حساب</Link><Link href="/download">تحميل ويندوز</Link><a href={getWhatsAppUrl('مرحباً، أريد الاستفسار عن نظام Cashly.')} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5"><MessageCircle className="h-4 w-4" />واتساب</a><a href={INSTAGRAM_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5"><InstagramIcon className="h-4 w-4" />إنستغرام</a></div></div></footer>
     </main>
   );
 }
