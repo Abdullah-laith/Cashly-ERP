@@ -66,6 +66,22 @@
     background: #101010;
   }
 
+  .topbar .icon-button.windows-download {
+    background: linear-gradient(155deg, #ff984433, #ed702714);
+    border-color: #ed702755;
+    box-shadow: inset 0 1px #ffffff24;
+  }
+  .topbar .windows-download svg.lucide { --ink: #ff9c54; }
+  @media (max-width: 460px) {
+    .topbar > div, .topbar .order-1 { gap: .375rem; }
+    .topbar .order-2 > button { padding-inline: .25rem; gap: .25rem; }
+    .topbar button[aria-label='رجوع'] { padding-inline: .375rem; gap: .25rem; }
+  }
+  @media (max-width: 360px) {
+    .topbar .order-2 > button > .lucide-chevron-down { display: none; }
+    .topbar button[aria-label='رجوع'] { font-size: 0; gap: 0; padding: .5rem; }
+  }
+
   /* Scope the tint to the section so nested links inherit it even when reordered. */
   .sidebar-nav-list > div, .sidebar-scroll > .sidebar-link {
     --section-ink: #ff994c;
