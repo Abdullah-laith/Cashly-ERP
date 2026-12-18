@@ -125,7 +125,7 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
                 {openItems.includes(item.name) && (
                   <div className="pl-4 pr-8 py-1 space-y-1">
                     {item.children.map(child => (
-                      <Link key={child.path} href={child.path} prefetch={true} onClick={onNavigate} className={cn("sidebar-sub-link flex items-center justify-between gap-2 px-4 py-2 text-sm", isActivePath(child.path) ? "is-active" : "")}>
+                      <Link key={child.path} href={child.path} aria-current={pathname === child.path ? 'page' : undefined} prefetch={true} onClick={onNavigate} className={cn("sidebar-sub-link flex items-center justify-between gap-2 px-4 py-2 text-sm", pathname === child.path ? "is-active" : "")}>
                         <span>{child.name}</span>
                         {child.path === '/dashboard/returns' && returnedCount > 0 && <span className="rounded-full border border-rose-500/35 bg-rose-500/20 px-2 py-0.5 text-xs font-semibold tabular-nums text-rose-300">{returnedCount}</span>}
                       </Link>

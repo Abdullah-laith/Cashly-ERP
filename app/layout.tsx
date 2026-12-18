@@ -1,15 +1,11 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Sans_Arabic } from "next/font/google";
+import "@fontsource-variable/cairo";
 import Script from "next/script";
 import "./globals.css";
+import "./controls.css";
+import "./public-pages.css";
 import { ToastProvider } from "@/components/ui/toast-provider";
 import ServiceWorkerRegistration from "@/components/pwa/ServiceWorkerRegistration";
-
-const ibmPlexSansArabic = IBM_Plex_Sans_Arabic({
-  subsets: ["arabic"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-ibm-plex-sans-arabic",
-});
 
 export const viewport = { themeColor: "#0F1013" };
 
@@ -22,7 +18,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ar" dir="rtl" className={`${ibmPlexSansArabic.variable} h-full dark`}>
+    <html lang="ar" dir="rtl" className="h-full dark">
       <head><meta name="color-scheme" content="dark" /></head>
       <body className="min-h-full bg-[#09090B] font-sans text-slate-100 antialiased">
         {/* The browser fires beforeinstallprompt once, often before React mounts; keep it for the topbar install button. */}

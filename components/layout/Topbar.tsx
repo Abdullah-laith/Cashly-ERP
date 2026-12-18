@@ -69,7 +69,7 @@ export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
             <span className="hidden min-w-0 sm:block"><span className="block max-w-44 truncate text-sm font-bold text-slate-100">{displayName}</span><span className="block text-xs text-slate-400">{roleLabel}</span></span>
             <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${accountOpen ? 'rotate-180' : ''}`} />
           </button>
-          {accountOpen && <div role="menu" className="glass-popover absolute left-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl bg-[#141417] text-slate-100">
+          {accountOpen && <div role="menu" className="glass-popover absolute left-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-2xl bg-[#141417] text-slate-100">
             <div className="border-b border-white/[0.07] bg-[#18181B] p-4">
               <div className="flex items-start gap-3"><div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-orange-500/15 text-orange-300"><UserRound className="h-5 w-5" /></div><div className="min-w-0"><p className="truncate font-black">{displayName}</p><p className="flex items-center gap-1 truncate text-xs text-slate-400">{user?.email || '—'}{user?.email && <button type="button" title="نسخ البريد" onClick={() => void copyEmail()} className="text-orange-300"><Copy className="h-3 w-3" /></button>}</p><div className="mt-2 flex flex-wrap gap-1.5"><span className="rounded-full border border-orange-500/30 bg-orange-500/15 px-2 py-1 text-[11px] font-bold text-orange-300">{roleLabel}</span><span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-1 text-[11px] font-bold text-emerald-300">{subscriptionLabel}</span></div></div></div>
             </div>
@@ -77,7 +77,14 @@ export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
               <Link role="menuitem" href="/dashboard/account" onClick={() => setAccountOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-2.5 font-semibold hover:bg-orange-500/15"><UserRound className="h-4 w-4 text-orange-300" />حسابي والبيانات الشخصية</Link>
               <Link role="menuitem" href="/dashboard/account?tab=security" onClick={() => setAccountOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-2.5 font-semibold hover:bg-orange-500/15"><ShieldCheck className="h-4 w-4 text-orange-300" />تغيير كلمة المرور والأمان</Link>
               {can('manage_settings') && <Link role="menuitem" href="/dashboard/settings" onClick={() => setAccountOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-2.5 font-semibold hover:bg-orange-500/15"><Settings className="h-4 w-4 text-orange-300" />إعدادات المتجر</Link>}
-              <a role="menuitem" href={getWhatsAppUrl('مرحباً، أحتاج مساعدة في حسابي بنظام Cashly.')} target="_blank" rel="noopener noreferrer" onClick={() => setAccountOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-2.5 font-semibold hover:bg-emerald-500/15"><span className="text-emerald-300">◉</span>تواصل مع الدعم (واتساب)</a>
+              <a role="menuitem" href={getWhatsAppUrl('مرحباً، أحتاج مساعدة في حسابي بنظام Cashly.')} target="_blank" rel="noopener noreferrer" onClick={() => setAccountOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-2.5 font-semibold hover:bg-emerald-500/15">
+                <span className="text-emerald-300">◉</span>تواصل مع الدعم (واتساب)
+              </a>
+              <a role="menuitem" href={INSTAGRAM_URL} target="_blank" rel="noopener noreferrer"
+                onClick={() => setAccountOpen(false)}
+                className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm text-slate-400 hover:bg-white/5 hover:text-slate-100">
+                <InstagramIcon className="h-4 w-4" />تابعنا على إنستغرام
+              </a>
               <div className="my-1 border-t border-white/[0.07]" />
               <button role="menuitem" type="button" onClick={() => void logout()} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-rose-400 hover:bg-rose-500/15 hover:text-rose-300"><LogOut className="h-4 w-4" />تسجيل الخروج</button>
             </div>
@@ -87,7 +94,7 @@ export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
           {pathname !== '/dashboard' && <button type="button" onClick={() => { if (window.history.length > 1 && document.referrer.startsWith(window.location.origin)) router.back(); else router.push('/dashboard'); }} className="print:hidden inline-flex items-center gap-2 rounded-xl border border-white/[0.07] bg-[#18181B] px-3 py-1.5 text-sm font-semibold text-slate-200 transition hover:border-orange-500/50 hover:text-white" aria-label="رجوع"><ArrowRight className="h-4 w-4" />رجوع</button>}
           {onMenuClick && <button type="button" aria-label="فتح القائمة" title="القائمة" onClick={onMenuClick} className="icon-button mobile-menu-button"><Menu className="h-5 w-5" /></button>}
           <InstallButton /><SoundToggle />
-          <a href={INSTAGRAM_URL} target="_blank" rel="noopener noreferrer" aria-label="حسابنا على إنستغرام" title="تابعنا على إنستغرام" className="icon-button print:hidden"><InstagramIcon /></a>
+
           <div className="relative" ref={noticeBox}>
             <button type="button" aria-label="الإشعارات" aria-expanded={noticeOpen} onClick={() => { if (!noticeOpen) void loadNotices(); setNoticeOpen((value) => !value); }} className="icon-button relative"><Bell className="h-5 w-5" />{notices.length > 0 && <span className="absolute right-1 top-1 min-w-4 rounded-full bg-rose-500 px-1 text-center text-[10px] leading-4 text-white">{notices.length}</span>}</button>
             {noticeOpen && <div className="glass-popover absolute left-0 z-50 mt-2 max-h-96 w-80 overflow-y-auto rounded-2xl"><div className="border-b border-white/[0.07] px-4 py-3 text-sm font-bold">الإشعارات</div>{notices.length === 0 && <div className="px-4 py-6 text-center text-sm text-slate-400">لا توجد إشعارات</div>}{notices.map((n) => <Link key={n.id} href={n.href} onClick={() => setNoticeOpen(false)} className="flex w-full items-start gap-3 border-b border-white/[0.07] px-4 py-3 text-right text-sm text-slate-100 last:border-0 hover:bg-orange-500/15">{n.kind === 'stock' ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" /> : <CreditCard className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />}<span>{n.text}</span></Link>)}</div>}
