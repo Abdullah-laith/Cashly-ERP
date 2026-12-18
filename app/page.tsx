@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft, BarChart3, Boxes, Check, ChevronDown, ChevronUp, CircleDollarSign,
-  FileDown, MonitorDown, Menu, MessageCircle, Package, Receipt, RotateCcw,
+  FileDown, Menu, MessageCircle, Package, Receipt, RotateCcw,
   ShieldCheck, Smartphone, Truck, Users, WalletCards, X,
 } from 'lucide-react';
 import { Icon3D } from '@/components/ui/Icon3D';
@@ -98,7 +98,6 @@ export default function HomePage() {
             <a href="#features" onClick={() => setMenuOpen(false)}>المميزات</a>
             <a href="#how-it-works" onClick={() => setMenuOpen(false)}>كيف يعمل</a>
             <a href="#faq" onClick={() => setMenuOpen(false)}>الأسئلة الشائعة</a>
-            <Link href="/download" onClick={tap}>تحميل ويندوز</Link>
             {!user && <Link className="menu-signup" href="/signup" onClick={tap}>إنشاء حساب جديد</Link>}
           </div>
           <div className="landing-nav-actions">
@@ -128,7 +127,7 @@ export default function HomePage() {
               <Link href={user ? '/dashboard' : '/signup'} className="button button-primary hero-button" onClick={tap}>
                 {user ? 'افتح لوحة التحكم' : 'جرّب مجاناً لمدة 7 أيام'} <ArrowLeft />
               </Link>
-              <Link href="/download" className="button button-outline" onClick={tap}><MonitorDown /> تحميل تطبيق ويندوز</Link>
+              <a href="#features" className="button button-outline" onClick={tap}>استعرض المميزات <ChevronDown /></a>
             </div>
             {!user && <small className="hero-note"><ShieldCheck /> بدون بطاقة ائتمان</small>}
           </div>
@@ -161,7 +160,7 @@ export default function HomePage() {
           </Link>
         </div>
       </section>
-      <footer className="landing-footer"><div className="landing-container footer-inner"><Link href="/" className="landing-brand" onClick={tap}><img src="/brand/cashly-icon.png" alt="" className="h-9 w-9" /><span>Cashly</span><small>كاشلي</small></Link><p>© 2026 Cashly. نظامك التجاري، أوضح وأسرع.</p><div><Link href="/login">تسجيل الدخول</Link><Link href="/signup">إنشاء حساب</Link><Link href="/download">تحميل ويندوز</Link><a href={getWhatsAppUrl('مرحباً، أريد الاستفسار عن نظام Cashly.')} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5"><MessageCircle className="h-4 w-4" />واتساب</a><a href={INSTAGRAM_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5"><InstagramIcon className="h-4 w-4" />إنستغرام</a></div></div></footer>
+      <footer className="landing-footer"><div className="landing-container footer-inner"><Link href="/" className="landing-brand" onClick={tap}><img src="/brand/cashly-icon.png" alt="" className="h-9 w-9" /><span>Cashly</span><small>كاشلي</small></Link><p>© 2026 Cashly. نظامك التجاري، أوضح وأسرع.</p><div><Link href="/login">تسجيل الدخول</Link><Link href="/signup">إنشاء حساب</Link><a href={getWhatsAppUrl('مرحباً، أريد الاستفسار عن نظام Cashly.')} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5"><MessageCircle className="h-4 w-4" />واتساب</a><a href={INSTAGRAM_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5"><InstagramIcon className="h-4 w-4" />إنستغرام</a></div></div></footer>
     </main>
   );
 }

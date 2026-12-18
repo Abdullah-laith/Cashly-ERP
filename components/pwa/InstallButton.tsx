@@ -1,12 +1,21 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Download } from 'lucide-react';
+import { MonitorDown } from 'lucide-react';
 
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> };
 
-// Reads the install event captured early by the inline script in app/layout.tsx. Shows only while the browser says the app is installable (Chrome/Edge on Windows) and it isn't already installed.
+// Open separately so a cashier can keep an unfinished invoice on screen.
 export default function InstallButton() {
+  return (
+    <a href="/download" target="_blank" rel="noopener noreferrer" aria-label="تحميل تطبيق ويندوز"
+      title="تحميل تطبيق ويندوز" className="icon-button windows-download print:hidden">
+      <MonitorDown className="h-5 w-5" aria-hidden />
+    </a>
+  );
+}
+
+export function WebShortcutButton() {
   const [installEvent, setInstallEvent] = useState<InstallEvent | null>(null);
 
   useEffect(() => {
@@ -25,5 +34,5 @@ export default function InstallButton() {
     setInstallEvent(null);
   };
 
-  return <button type="button" aria-label="تثبيت التطبيق على الجهاز" title="تثبيت التطبيق على الجهاز" onClick={() => void install()} className="icon-button"><Download className="h-4 w-4" strokeWidth={1.8} /></button>;
+  return <button type="button" onClick={() => void install()} className="button button-outline full mt-4">تثبيت نسخة الويب على هذا الجهاز</button>;
 }

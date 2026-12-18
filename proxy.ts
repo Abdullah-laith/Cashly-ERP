@@ -21,6 +21,13 @@ export async function proxy(req: NextRequest) {
     }
   );
 
+  if (req.nextUrl.pathname === '/download') {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return NextResponse.redirect(new URL('/login', req.url));
+    res.headers.set('Cache-Control', 'private, no-store');
+    return res;
+  }
+
   const { data: { session } } = await supabase.auth.getSession();
 
   // منع الدخول للوحة التحكم بدون تسجيل
@@ -34,5 +41,5 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/dashboard/:path*'],
+  matcher: ['/dashboard/:path*', '/download'],
 };
