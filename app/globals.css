@@ -641,3 +641,40 @@ tr:hover, [data-slot="table-row"]:hover { background-color: rgba(255, 255, 255, 
 .pos-checkout { display: flex; align-items: center; justify-content: center; gap: .5rem; border-radius: .9rem; background: linear-gradient(180deg, #E8925A 0%, #D97736 55%, #C4651F 100%); box-shadow: var(--raised-edge), 0 10px 24px -10px rgba(217, 119, 54, .65); font-weight: 800; color: #1A1209; transition: filter 160ms var(--ease), transform 120ms var(--ease); }
 .pos-checkout:not(:disabled):hover { filter: brightness(1.07); }
 .pos-checkout:not(:disabled):active { transform: scale(.98); }
+
+/* Compact toolbar shared with Cashly Store. */
+.topbar .order-1 {
+  gap: .25rem;
+  align-items: center;
+}
+.topbar .order-1 :is(.icon-button, button[aria-label="رجوع"]):not(:disabled),
+.topbar .order-2 > button[aria-haspopup="menu"] {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.topbar .order-1 :is(.icon-button, button[aria-label="رجوع"]) {
+  width: 2.25rem;
+  height: 2.25rem;
+  justify-content: center;
+  font-size: 0;
+  padding: 0;
+  gap: 0;
+}
+.topbar .order-1 .icon-button > svg,
+.topbar .order-1 button[aria-label="رجوع"] svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+.topbar .order-1 :is(.icon-button, button[aria-label="رجوع"]):not(:disabled):is(:hover, :focus-within, [aria-expanded="true"]),
+.topbar .order-2 > button[aria-haspopup="menu"]:is(:hover, [aria-expanded="true"]) {
+  background: var(--surface-raised);
+  border-color: var(--border);
+}
+.topbar label.icon-button > svg { stroke: #ee803d; }
+.topbar .icon-button:has(select:focus-visible) { outline: 2px solid var(--accent); }
+.topbar .order-1 button[aria-label="الإشعارات"] > span {
+  top: 0;
+  right: 0;
+  font-size: .625rem;
+}
