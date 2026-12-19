@@ -19,6 +19,8 @@ import { invalidateCache } from '@/src/lib/fast-cache';
 import { normalizeCustomerPhone } from '@/lib/customer-normalization';
 import { findOrCreateCustomer } from '@/lib/customers';
 import { CustomerPicker, type CustomerDraft } from '@/components/invoices/CustomerPicker';
+import { PaymentPicker, PaymentMark } from '@/components/PaymentMethod';
+import { methodKeys, type PaymentMethod } from '@/lib/payment-methods';
 import { businessProfile } from '@/lib/business-profiles';
 import { productImageUrl } from '@/lib/product-image';
 import { useBarcodeScanner } from '@/lib/barcode-scanner';
@@ -70,7 +72,7 @@ export default function InvoicingPage() {
   const [discountMode, setDiscountMode] = useState<'amount' | 'percent'>('amount');
   const [shipping, setShipping] = useState('');
   const [payment, setPayment] = useState<'cash' | 'credit'>('cash');
-  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'qi_card' | 'zain_cash' | 'balance'>('cash');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [paymentCurrency, setPaymentCurrency] = useState('');
   const [rateDraft, setRateDraft] = useState('');
   const [received, setReceived] = useState('');
@@ -131,12 +133,16 @@ export default function InvoicingPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
-  const availableQuantity = (product: Product) => warehouseStocks.find(stock => stock.product_id === product.id && stock.warehouse_id === warehouseId)?.quantity || 0;
+  const quantities = useMemo(() => new Map(warehouseStocks
+    .filter(row => row.warehouse_id === warehouseId)
+    .map(row => [row.product_id, row.quantity])), [warehouseStocks, warehouseId]);
+  const availableQuantity = (product: Product) => quantities.get(product.id) ?? 0;
   const categories = useMemo(() => ['الكل', ...Array.from(new Set(products.map(p => p.category).filter(Boolean))) as string[]], [products]);
-  const visibleProducts = products.filter(p => {
+  const visibleProducts = useMemo(() => products.filter(p => {
     const matchesQuery = !query || `${p.name} ${p.sku || ''} ${p.code || ''}`.toLowerCase().includes(query.toLowerCase());
     return matchesQuery && (category === 'الكل' || p.category === category);
-  });
+  }).sort((a, b) => Number((quantities.get(a.id) ?? 0) <= 0) - Number((quantities.get(b.id) ?? 0) <= 0)),
+    [products, category, query, quantities]);
   const subtotal = cart.reduce((sum, line) => sum + line.price * line.qty, 0);
   const discountNumber = numberValue(discount);
   const shippingNumber = delivery ? numberValue(shipping) : 0;
@@ -338,7 +344,7 @@ export default function InvoicingPage() {
 
   const suspendInvoice = () => {
     if (!cart.length) return toast.error('السلة فارغة');
-    const next = [...suspended, { id: `${invoiceNumber}-${Date.now()}`, invoiceNumber, cart, customer, customerType, payment, discount, discountMode, shipping, received, notes, warehouseId, treasuryId, priceMode, delivery, total, savedAt: new Date().toISOString() }];
+    const next = [...suspended, { id: `${invoiceNumber}-${Date.now()}`, invoiceNumber, cart, customer, customerType, payment, paymentMethod, paymentCurrency, discount, discountMode, shipping, received, notes, warehouseId, treasuryId, priceMode, delivery, total, savedAt: new Date().toISOString() }];
     localStorage.setItem(suspendedStorageKey, JSON.stringify(next));
     setSuspended(next); setCart([]); setShowSuspended(false); toast.success('تم تعليق الفاتورة');
   };
@@ -347,6 +353,8 @@ export default function InvoicingPage() {
     setInvoiceNumber(item.invoiceNumber || newInvoiceNumber());
     setCart(item.cart || []); setCustomer(item.customer || { name: '', phone: '', address: '' });
     setCustomerType(item.customerType || 'in_store');
+    setPaymentMethod(methodKeys.includes(item.paymentMethod) ? item.paymentMethod : 'cash');
+    setPaymentCurrency(item.paymentCurrency || '');
     setPayment(item.payment || 'cash'); setDiscount(item.discount || ''); setDiscountMode(item.discountMode || 'amount');
     setShipping(item.shipping || ''); setReceived(item.received || ''); setNotes(item.notes || '');
     if (item.warehouseId) setWarehouseId(item.warehouseId);
@@ -385,8 +393,10 @@ export default function InvoicingPage() {
             <div className="flex gap-2 overflow-x-auto pb-1">{categories.map(c => <button key={c} type="button" aria-pressed={category === c} onClick={() => setCategory(c)} className="pos-chip">{c}</button>)}</div>
           </div>
           {products.length > 0 && visibleProducts.length === 0 && <div className="pos-panel p-8 text-center text-sm text-slate-400">لا يوجد منتج بهذا الاسم أو الباركود</div>}
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
-            {visibleProducts.map(product => { const qty = availableQuantity(product); const out = qty <= 0; const low = !out && qty <= 5; const count = inCart.get(product.id) || 0; return <button key={product.id} type="button" disabled={out} onClick={() => addProduct(product)} className={`pos-product group ${out ? 'is-out' : ''} ${count ? 'is-in-cart' : ''}`}>{bump?.id === product.id && <span key={bump.n} className="pos-flash" aria-hidden="true" />}{!out && (count ? <span key={count} dir="ltr" className="pos-count" aria-label={`في الفاتورة: ${count}`}>×{count}</span> : <span className="pos-plus" aria-hidden="true"><Plus className="h-4 w-4" /></span>)}{visualCatalog && <div className="pos-thumb">{product.image_path ? <img src={productImageUrl(product.image_path)} alt="" loading="lazy" className="h-full w-full object-cover" /> : <div className="grid h-full place-items-center text-3xl font-bold text-slate-600">{product.name.trim().charAt(0)}</div>}</div>}<div className={`flex items-center gap-2 ${visualCatalog ? '' : 'pl-9'}`}>{!visualCatalog && product.image_path && <img src={productImageUrl(product.image_path)} alt="" loading="lazy" className="h-9 w-9 shrink-0 rounded-lg object-cover" />}<div className={`min-w-0 font-bold text-slate-100 ${visualCatalog ? 'line-clamp-2 min-h-[2.5rem] leading-5' : 'truncate'}`} title={product.name}>{product.name}</div></div><div className="mt-2 text-lg font-extrabold tabular-nums text-emerald-300">{money(unitPrice(product))}</div><span className={`mt-2 inline-block rounded-full px-2 py-0.5 text-xs font-bold ${out ? 'bg-rose-500/15 text-rose-300' : low ? 'bg-amber-500/15 text-amber-300' : 'bg-emerald-500/15 text-emerald-300'}`}>{out ? 'نافد' : `المتوفر: ${qty}`}</span></button>; })}
+          <div className="pos-catalog">
+            {visibleProducts.map(product => { const qty = availableQuantity(product); const out = qty <= 0; const low = !out && qty <= 5; const count = inCart.get(product.id) || 0; return <button key={product.id} type="button" disabled={out} onClick={() => addProduct(product)} className={`pos-product group ${out ? 'is-out' : ''} ${count ? 'is-in-cart' : ''}`}>{bump?.id === product.id && <span key={bump.n} className="pos-flash" aria-hidden="true" />}{!out && (count ? <span key={count} dir="ltr" className="pos-count" aria-label={`في الفاتورة: ${count}`}>×{count}</span> : <span className="pos-plus" aria-hidden="true"><Plus className="h-4 w-4" /></span>)}<div className="flex items-center gap-2 pl-8">
+              {product.image_path && <img src={productImageUrl(product.image_path)} alt="" loading="lazy" className={visualCatalog ? 'pos-thumb' : 'pos-thumb compact'} />}
+              <div className="min-w-0 font-bold text-slate-100 line-clamp-2 leading-5" title={product.name}>{product.name}</div></div><div className="mt-2 text-lg font-extrabold tabular-nums text-emerald-300">{money(unitPrice(product))}</div><span className={`mt-2 inline-block rounded-full px-2 py-0.5 text-xs font-bold ${out ? 'bg-rose-500/15 text-rose-300' : low ? 'bg-amber-500/15 text-amber-300' : 'bg-emerald-500/15 text-emerald-300'}`}>{out ? 'نافد' : `المتوفر: ${qty}`}</span></button>; })}
           </div>
         </section>
 
@@ -396,7 +406,7 @@ export default function InvoicingPage() {
             <div className="flex items-center gap-1.5">{cart.length > 0 && <button type="button" data-sound="custom" onClick={clearCart} title="تفريغ السلة" aria-label="تفريغ السلة" className="pos-icon-btn"><Trash2 className="h-4 w-4" /></button>}<button type="button" onClick={() => setShowSuspended(true)} className="pos-ghost whitespace-nowrap px-3 py-1.5 text-xs font-bold"><ClipboardList className="h-4 w-4" />الفواتير المعلقة{suspended.length > 0 && <span className="pos-dot">{suspended.length}</span>}</button></div>
           </div>
 
-          <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-1">
+          <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-3 pos-scroll overflow-y-auto overscroll-contain px-1">
           <div className="pos-section shrink-0 space-y-2">
             <p className="pos-label"><UserRound className="h-3.5 w-3.5" />الزبون</p>
             <CustomerPicker className="shrink-0" customers={customers} value={customer} onChange={setCustomer} onAddNew={() => phoneInputRef.current?.focus()} />
@@ -407,7 +417,7 @@ export default function InvoicingPage() {
           <div className="relative shrink-0">
             {cart.length === 0 ? <div className="pos-empty"><ScanBarcode className="h-8 w-8 text-slate-600" /><p className="font-bold text-slate-300">السلة فارغة</p><p className="text-xs">اضغط على منتج أو امسح الباركود لإضافته</p></div> : <div className="flex flex-col gap-2"><AnimatePresence initial={false} mode="popLayout">{cart.map(line => <motion.div layout key={line.id} id={`cart-line-${line.id}`} initial={{ opacity: 0, y: -10, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, x: -48, transition: { duration: 0.16 } }} transition={{ type: 'spring', stiffness: 520, damping: 38 }} className="pos-line">
               {bump?.id === line.id && <span key={bump.n} className="pos-flash" aria-hidden="true" />}
-              <div className="flex items-start gap-2">{line.image_path ? <img src={productImageUrl(line.image_path)} alt="" className="h-10 w-10 shrink-0 rounded-lg object-cover" /> : <span className="pos-initial">{line.name.trim().charAt(0)}</span>}<div className="min-w-0 flex-1"><p className="truncate text-sm font-bold" title={line.name}>{line.name}</p><label className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400">سعر القطعة<input type="text" inputMode="decimal" placeholder="0" value={priceDrafts[line.id] ?? String(line.price)} onChange={e => setPriceDrafts({ ...priceDrafts, [line.id]: normalizeDigits(e.target.value) })} onBlur={e => commitPriceDraft(line.id, e.target.value)} className="pos-mini-input w-24 tabular-nums" /></label></div><button type="button" aria-label={`حذف ${line.name}`} data-sound="custom" onClick={() => removeLine(line)} className="pos-icon-btn"><X className="h-4 w-4" /></button></div>
+              <div className="flex items-start gap-2">{line.image_path ? <img src={productImageUrl(line.image_path)} alt="" className="h-10 w-10 shrink-0 rounded-lg object-contain" /> : <span className="pos-initial">{line.name.trim().charAt(0)}</span>}<div className="min-w-0 flex-1"><p className="truncate text-sm font-bold" title={line.name}>{line.name}</p><label className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400">سعر القطعة<input type="text" inputMode="decimal" placeholder="0" value={priceDrafts[line.id] ?? String(line.price)} onChange={e => setPriceDrafts({ ...priceDrafts, [line.id]: normalizeDigits(e.target.value) })} onBlur={e => commitPriceDraft(line.id, e.target.value)} className="pos-mini-input w-24 tabular-nums" /></label></div><button type="button" aria-label={`حذف ${line.name}`} data-sound="custom" onClick={() => removeLine(line)} className="pos-icon-btn"><X className="h-4 w-4" /></button></div>
               <div className="mt-2 flex items-center justify-between gap-2"><div className="pos-stepper"><button type="button" data-sound="custom" aria-label={line.qty <= 1 ? `حذف ${line.name}` : 'إنقاص الكمية'} onClick={() => { if (line.qty <= 1) return removeLine(line); soundEngine.playDelete(); changeQty(line.id, -1); }}>{line.qty <= 1 ? <Trash2 className="h-3.5 w-3.5 text-rose-300" /> : <Minus className="h-3.5 w-3.5" />}</button><input type="text" inputMode="decimal" aria-label="الكمية" value={quantityDrafts[line.id] ?? String(line.qty)} onChange={e => setQuantityDrafts({ ...quantityDrafts, [line.id]: normalizeDigits(e.target.value) })} onBlur={e => commitQtyDraft(line.id, e.target.value)} className="tabular-nums" /><button type="button" data-sound="custom" aria-label="زيادة الكمية" onClick={() => { soundEngine.playAddCart(); changeQty(line.id, 1); }}><Plus className="h-3.5 w-3.5" /></button></div><span className="text-base font-extrabold tabular-nums text-emerald-300">{money(line.price * line.qty)}</span></div>
             </motion.div>)}</AnimatePresence></div>}
           </div>
@@ -415,8 +425,8 @@ export default function InvoicingPage() {
           <div className="shrink-0 space-y-2 text-sm">
             <div className="pos-section space-y-2">
               <p className="pos-label"><Wallet className="h-3.5 w-3.5" />الدفع</p>
-              <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2"><div className="pos-segment text-xs">{([['cash', 'نقدي'], ['credit', 'آجل / دين']] as const).map(([key, label]) => <button type="button" key={key} aria-pressed={payment === key} onClick={() => setPayment(key)} className="px-2.5">{label}</button>)}</div>
-              <div className="pos-segment text-xs">{([['cash', 'كاش'], ['qi_card', 'كي كارد'], ['zain_cash', 'زين كاش'], ['balance', 'رصيد']] as const).map(([key, label]) => <button type="button" key={key} aria-pressed={paymentMethod === key} onClick={() => setPaymentMethod(key)}>{label}</button>)}</div></div>
+              <div className="grid gap-2"><div className="pos-segment text-xs">{([['cash', 'مدفوع'], ['credit', 'آجل / دين']] as const).map(([key, label]) => <button type="button" key={key} aria-pressed={payment === key} onClick={() => setPayment(key)} className="px-2.5">{label}</button>)}</div>
+              <PaymentPicker value={paymentMethod} onChange={setPaymentMethod} /></div>
               {secondCurrency && <div className="pos-segment text-xs" role="group" aria-label="عملة الدفع">{[baseCurrency, secondCurrency].map(code => <button type="button" key={code} aria-pressed={selectedPaymentCurrency === code} onClick={() => { setPaymentCurrency(code); setReceived(''); }}>{CURRENCIES.find(item => item.code === code)?.name || code} {currencySymbol(code)}</button>)}</div>}
               {secondCurrency && <label className="flex items-center gap-2 text-xs text-slate-300"><span className="shrink-0">سعر الصرف اليوم: 1 {currencySymbol(strongCurrency)} =</span><CurrencyInput aria-label="سعر الصرف اليوم" value={rateDraft || String(savedRate)} onValueChange={setRateDraft} onBlur={() => void commitRate()} onKeyDown={event => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur(); }} className="pos-field h-8 min-w-0 flex-1" /><span className="shrink-0">{currencySymbol(weakCurrency)}</span></label>}
             </div>
@@ -438,7 +448,7 @@ export default function InvoicingPage() {
               <div className="grid grid-cols-2 gap-2"><button type="button" disabled={saving} onClick={() => saveInvoice(true)} className="pos-ghost py-2 text-xs font-bold"><Printer className="h-4 w-4" />حفظ وطباعة</button><button type="button" onClick={suspendInvoice} className="pos-ghost py-2 text-xs font-bold"><ClipboardList className="h-4 w-4" />تعليق<span className="pos-kbd-dark">F8</span></button></div>
             </div>
           </div>
-          {showPostSaleModal && postSaleInvoice && createPortal(<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm print:hidden"><motion.div role="dialog" aria-modal="true" initial={{ opacity: 0, scale: 0.94, y: 8 }} animate={{ opacity: 1, scale: 1, y: 0 }} className="w-full max-w-md rounded-2xl p-6 text-center" dir="rtl"><CheckCircle2 className="mx-auto mb-3 h-14 w-14 text-emerald-500" /><h2 className="text-xl font-bold">تم إتمام البيع وحفظ الفاتورة بنجاح</h2><p className="mt-2 text-sm text-slate-400">رقم الفاتورة: <strong>{postSaleInvoice.invoiceNumber}</strong></p><p className="text-lg font-bold text-orange-300">{money(postSaleInvoice.total)}</p><p className="mt-4 font-semibold">هل تريد طباعة الفاتورة؟</p><div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2"><button type="button" data-sound="custom" onClick={() => { setShowPostSaleModal(false); soundEngine.playPrint(); if (postSaleInvoice) void printInvoicePDF(postSaleInvoice, organization); }} className="pos-checkout px-4 py-3">نعم، طباعة الفاتورة (PDF)</button><button type="button" data-sound="custom" onClick={() => { soundEngine.playPrint(); if (postSaleInvoice) shareInvoiceViaWhatsApp(postSaleInvoice, organization); }} className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-3 font-bold text-emerald-300 transition hover:bg-emerald-500/25">إرسال واتساب</button><button type="button" onClick={() => { setShowPostSaleModal(false); setPostSaleInvoice(null); }} className="pos-ghost px-4 py-3 font-bold sm:col-span-2">لا، بيع جديد</button></div></motion.div></div>, document.body)}
+          {showPostSaleModal && postSaleInvoice && createPortal(<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm print:hidden"><motion.div role="dialog" aria-modal="true" initial={{ opacity: 0, scale: 0.94, y: 8 }} animate={{ opacity: 1, scale: 1, y: 0 }} className="w-full max-w-md rounded-2xl p-6 text-center" dir="rtl"><CheckCircle2 className="mx-auto mb-3 h-14 w-14 text-emerald-500" /><h2 className="text-xl font-bold">تم إتمام البيع وحفظ الفاتورة بنجاح</h2><p className="mt-2 text-sm text-slate-400">رقم الفاتورة: <strong>{postSaleInvoice.invoiceNumber}</strong></p><PaymentMark method={postSaleInvoice.paymentMethod} /><p className="text-lg font-bold text-orange-300">{money(postSaleInvoice.total)}</p><p className="mt-4 font-semibold">هل تريد طباعة الفاتورة؟</p><div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2"><button type="button" data-sound="custom" onClick={() => { setShowPostSaleModal(false); soundEngine.playPrint(); if (postSaleInvoice) void printInvoicePDF(postSaleInvoice, organization); }} className="pos-checkout px-4 py-3">نعم، طباعة الفاتورة (PDF)</button><button type="button" data-sound="custom" onClick={() => { soundEngine.playPrint(); if (postSaleInvoice) shareInvoiceViaWhatsApp(postSaleInvoice, organization); }} className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-3 font-bold text-emerald-300 transition hover:bg-emerald-500/25">إرسال واتساب</button><button type="button" onClick={() => { setShowPostSaleModal(false); setPostSaleInvoice(null); }} className="pos-ghost px-4 py-3 font-bold sm:col-span-2">لا، بيع جديد</button></div></motion.div></div>, document.body)}
           {showSuspended && createPortal(<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm print:hidden" onClick={() => setShowSuspended(false)}><div role="dialog" aria-modal="true" className="w-full max-w-2xl rounded-2xl p-5" dir="rtl" onClick={event => event.stopPropagation()}><div className="flex items-center justify-between"><h2 className="text-xl font-bold">الفواتير المعلقة ({suspended.length})</h2><button type="button" aria-label="إغلاق" onClick={() => setShowSuspended(false)} className="pos-icon-btn"><X className="w-5" /></button></div>{suspended.length === 0 ? <p className="py-10 text-center text-slate-400">لا توجد فواتير معلقة</p> : <div className="mt-4 max-h-[60vh] space-y-3 overflow-y-auto">{suspended.map(item => <div key={item.id} className="pos-line"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-bold">{item.customer?.name || 'عميل نقدي'} · {item.invoiceNumber}</p><p className="text-xs text-slate-400">{item.cart?.length || 0} مواد · {money(Number(item.total || 0))} · {new Date(item.savedAt).toLocaleString('en-US')}</p></div><div className="flex gap-2"><button type="button" onClick={() => resumeInvoice(item)} className="pos-checkout px-3 py-2 text-xs">استئناف الفاتورة</button><button type="button" onClick={() => deleteSuspended(item.id)} className="pos-ghost px-3 py-2 text-xs font-bold text-rose-300">حذف</button></div></div></div>)}</div>}</div></div>, document.body)}
         </aside>
       </div>

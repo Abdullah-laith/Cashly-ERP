@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { useOrganization } from '@/components/organization-provider';
+import { PaymentMark } from '@/components/PaymentMethod';
 import { printInvoicePDF, type InvoiceData } from '@/lib/print-engine';
 import {
   Activity, ArrowDownLeft, ArrowUpLeft, FileText,
@@ -39,6 +40,7 @@ type Invoice = {
   shipping_amount?: number | string;
   remaining_debt?: number | string;
   payment_type?: string;
+  payment_method?: string | null;
   status?: string | null;
   payment_status?: string | null;
   created_at: string;
@@ -157,7 +159,7 @@ export default function DashboardPage() {
     else setLoading(true);
     setIsRefreshing(true);
     setLoadError('');
-    const invoiceQuery = supabase.from('invoices').select('id,invoice_number,customer_name,total_amount,subtotal_amount,discount_amount,discount_mode,shipping_amount,remaining_debt,payment_type,status,payment_status,created_at').is('deleted_at', null).neq('status', 'returned').order('created_at', { ascending: false });
+    const invoiceQuery = supabase.from('invoices').select('id,invoice_number,customer_name,total_amount,subtotal_amount,discount_amount,discount_mode,shipping_amount,remaining_debt,payment_type,payment_method,status,payment_status,created_at').is('deleted_at', null).neq('status', 'returned').order('created_at', { ascending: false });
     const purchasesQuery = supabase.from('purchases').select('total_cost');
     const expensesQuery = supabase.from('expenses').select('amount,created_at');
     const expenseVouchersQuery = supabase.from('vouchers').select('amount,created_at').eq('type', 'expense');
@@ -297,7 +299,7 @@ export default function DashboardPage() {
   const comparisonNote = salesChange === null ? '' : ` · ${salesChange >= 0 ? '▲' : '▼'} ${Math.abs(salesChange).toFixed(0)}% عن ${previousLabel[periodSelection.mode]}`;
 
   const printDashboardInvoice = async (invoice: Invoice) => {
-    const invoiceForPrint: InvoiceData = { invoiceNumber: invoice.invoice_number || invoice.id?.slice(0, 8) || '—', createdAt: invoice.created_at, customerName: invoice.customer_name || 'عميل نقدي', customerPhone: undefined, customerType: 'in_store', paymentType: invoice.payment_type === 'credit' || invoice.payment_type === 'آجل' ? 'credit' : 'cash', lines: [], subtotal: Number(invoice.total_amount || 0), discount: 0, discountMode: 'amount', shipping: 0, total: Number(invoice.total_amount || 0), currency: getSystemCurrency() };
+    const invoiceForPrint: InvoiceData = { invoiceNumber: invoice.invoice_number || invoice.id?.slice(0, 8) || '—', createdAt: invoice.created_at, customerName: invoice.customer_name || 'عميل نقدي', customerPhone: undefined, customerType: 'in_store', paymentMethod: invoice.payment_method, paymentType: invoice.payment_type === 'credit' || invoice.payment_type === 'آجل' ? 'credit' : 'cash', lines: [], subtotal: Number(invoice.total_amount || 0), discount: 0, discountMode: 'amount', shipping: 0, total: Number(invoice.total_amount || 0), currency: getSystemCurrency() };
     soundEngine.playPrint();
     await printInvoicePDF(invoiceForPrint, organization);
   };
@@ -382,6 +384,6 @@ export default function DashboardPage() {
         </li>)}</ol> : <p className="py-8 text-center text-sm text-slate-400">لا توجد مبيعات في هذه الفترة</p>}
       </CardContent></Card>
     </section>
-    <Card className="activity-card rounded-2xl border border-white/[0.07] bg-[#141417] shadow-lg"><CardContent className="p-4 sm:p-5"><div className="activity-header mb-5 flex flex-wrap items-center justify-between gap-3"><div><p className="activity-kicker">آخر عمليات البيع</p><h2 className="mt-1 text-lg font-semibold">{viewingToday ? 'حركة اليوم' : `حركة ${periodName}`}</h2></div><div className="flex items-center gap-2"><span className="activity-count">{periodInvoices.length} عمليات</span><Button variant="ghost" size="sm" onClick={() => router.push('/dashboard/sales')}>عرض الكل <ArrowUpLeft className="mr-1 h-4 w-4" /></Button></div></div>{recentInvoices.length ? <div className="activity-table"><div className="activity-columns" aria-hidden="true"><span>الفاتورة</span><span>العميل</span><span>الوقت</span><span>طريقة الدفع</span><span>المبلغ</span><span /></div>{recentInvoices.map(invoice => <div key={invoice.id || invoice.created_at} className="activity-row"><span className="activity-invoice"><span className="activity-invoice-icon"><Receipt className="h-4 w-4" /></span>{invoice.invoice_number || 'فاتورة بيع'}</span><span className="activity-customer">{invoice.customer_name || 'عميل نقدي'}</span><span className="activity-time"><span className="block">{formatBaghdadDateTime(invoice.created_at).date}</span><span className="mt-0.5 flex items-center gap-1 text-xs text-slate-400"><Clock className="h-3 w-3" />{formatBaghdadDateTime(invoice.created_at).time}</span></span><span className={`activity-payment ${invoice.payment_type === 'credit' || invoice.payment_type === 'آجل' ? 'is-credit' : ''}`}>{invoice.payment_type === 'credit' || invoice.payment_type === 'آجل' ? 'آجل' : 'نقدي'}</span><strong className="activity-amount">{money(Number(invoice.total_amount || 0))}</strong><button type="button" onClick={() => void printDashboardInvoice(invoice)} aria-label="طباعة الفاتورة"><Printer className="h-4 w-4" /></button></div>)}</div> : <EmptyState title={viewingToday ? 'لا توجد فواتير اليوم بعد' : `لا توجد فواتير في ${periodName}`} description={viewingToday ? 'أنشئ أول فاتورة اليوم لتظهر حركة البيع هنا.' : 'اختر فترة أخرى من أعلى الصفحة، أو أنشئ فاتورة جديدة.'} actionLabel="إنشاء أول فاتورة" onAction={() => router.push('/dashboard/invoicing')} />}</CardContent></Card>
+    <Card className="activity-card rounded-2xl border border-white/[0.07] bg-[#141417] shadow-lg"><CardContent className="p-4 sm:p-5"><div className="activity-header mb-5 flex flex-wrap items-center justify-between gap-3"><div><p className="activity-kicker">آخر عمليات البيع</p><h2 className="mt-1 text-lg font-semibold">{viewingToday ? 'حركة اليوم' : `حركة ${periodName}`}</h2></div><div className="flex items-center gap-2"><span className="activity-count">{periodInvoices.length} عمليات</span><Button variant="ghost" size="sm" onClick={() => router.push('/dashboard/sales')}>عرض الكل <ArrowUpLeft className="mr-1 h-4 w-4" /></Button></div></div>{recentInvoices.length ? <div className="activity-table"><div className="activity-columns" aria-hidden="true"><span>الفاتورة</span><span>العميل</span><span>الوقت</span><span>طريقة الدفع</span><span>المبلغ</span><span /></div>{recentInvoices.map(invoice => <div key={invoice.id || invoice.created_at} className="activity-row"><span className="activity-invoice"><span className="activity-invoice-icon"><Receipt className="h-4 w-4" /></span>{invoice.invoice_number || 'فاتورة بيع'}</span><span className="activity-customer">{invoice.customer_name || 'عميل نقدي'}</span><span className="activity-time"><span className="block">{formatBaghdadDateTime(invoice.created_at).date}</span><span className="mt-0.5 flex items-center gap-1 text-xs text-slate-400"><Clock className="h-3 w-3" />{formatBaghdadDateTime(invoice.created_at).time}</span></span><span className={`activity-payment ${invoice.payment_type === 'credit' || invoice.payment_type === 'آجل' ? 'is-credit' : ''}`}>{invoice.payment_type === 'credit' || invoice.payment_type === 'آجل' ? 'آجل' : <PaymentMark method={invoice.payment_method} />}</span><strong className="activity-amount">{money(Number(invoice.total_amount || 0))}</strong><button type="button" onClick={() => void printDashboardInvoice(invoice)} aria-label="طباعة الفاتورة"><Printer className="h-4 w-4" /></button></div>)}</div> : <EmptyState title={viewingToday ? 'لا توجد فواتير اليوم بعد' : `لا توجد فواتير في ${periodName}`} description={viewingToday ? 'أنشئ أول فاتورة اليوم لتظهر حركة البيع هنا.' : 'اختر فترة أخرى من أعلى الصفحة، أو أنشئ فاتورة جديدة.'} actionLabel="إنشاء أول فاتورة" onAction={() => router.push('/dashboard/invoicing')} />}</CardContent></Card>
   </div>;
 }
