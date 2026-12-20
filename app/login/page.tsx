@@ -33,15 +33,17 @@ export default function LoginPage() {
       return;
     }
     const { data: { user } } = await supabase.auth.getUser();
+    let destination='/dashboard';
     if (user) {
       const { data: staffProfile } = await supabase.from('user_profiles').select('role').eq('id', user.id).maybeSingle();
       const isStaff = Boolean(staffProfile?.role) && staffProfile?.role !== 'owner' && staffProfile?.role !== 'admin';
+      if(isStaff) destination='/dashboard/shift';
       const { data: settings } = isStaff ? { data: { user_id: user.id } } : await supabase.from('organization_settings').select('user_id').eq('user_id', user.id).maybeSingle();
       if (!settings) await saveOrganizationSettings(user.id, { default_currency: 'IQD', onboarding_completed: false, trial_starts_at: new Date().toISOString(), trial_ends_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(), subscription_status: 'trial' });
     }
     soundEngine.playSuccess();
     setMessage({ type: 'success', text: 'تم تسجيل الدخول، جاري التحويل...' });
-    window.location.href = '/dashboard';
+    window.location.href = destination;
   };
 
   const loginError = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '').get('error');

@@ -53,7 +53,7 @@ const customerTypeLabel = (type?: string | null) => type === 'online' ? 'أون�
 
 export default function ReturnsPage() {
   useCurrencySubscription();
-  const { organization } = useOrganization();
+  const { organization, organizationId, user } = useOrganization();
   const { showToast } = useToast();
   const [periodSelection, setPeriodSelection] = useSharedPeriod();
   const [invoices, setInvoices] = useState<ReturnInvoice[]>([]);
@@ -70,7 +70,7 @@ export default function ReturnsPage() {
   const loadSeq = useRef(0);
   const loadData = useCallback(async () => {
     const seq = ++loadSeq.current;
-    const cacheKey = `returns:${startDateIso}:${endDateIso}`;
+    const cacheKey = `returns:${organizationId}:${user?.id}:${startDateIso}:${endDateIso}`;
     const cached = getCached<{ invoices: ReturnInvoice[]; totalPeriodInvoices: number }>(cacheKey);
     if (cached) { setInvoices(cached.invoices); setTotalPeriodInvoices(cached.totalPeriodInvoices); setLoading(false); }
     else setLoading(true);
@@ -105,7 +105,7 @@ export default function ReturnsPage() {
     } finally {
       setLoading(false);
     }
-  }, [endDateIso, showToast, startDateIso]);
+  }, [endDateIso, showToast, startDateIso, organizationId, user?.id]);
 
   useEffect(() => { void loadData(); }, [loadData]);
 

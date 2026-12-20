@@ -1,10 +1,10 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { setSystemCurrency } from '@/lib/currency';
-import { hasPermission, type Permission, type StaffProfile } from '@/lib/permissions';
+import { effectivePermissions, hasPermission, type Permission, type StaffProfile } from '@/lib/staff-access';
 import { periodRange } from '@/lib/month-selection';
 import { useSharedPeriod } from '@/lib/use-shared-period';
 
@@ -31,9 +31,13 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   const [organization, setOrganization] = useState<OrganizationSettings>(defaults); const [loading, setLoading] = useState(true);
   const [role, setRole] = useState<string | null>(null); const [organizationId, setOrganizationId] = useState<string | null>(null);
   const [returnedCount, setReturnedCount] = useState(0); const [trashCount, setTrashCount] = useState(0);
+  const request = useRef(0);
   const refreshOrganization = useCallback(async () => {
-    const { data: { user: currentUser } } = await supabase.auth.getUser(); setUser(currentUser);
-    if (!currentUser) { setLoading(false); return; }
+    const seq = ++request.current;
+    const { data: { user: currentUser } } = await supabase.auth.getUser();
+    if (seq !== request.current) return;
+    setUser(currentUser);
+    if (!currentUser) { setProfile(null); setRole(null); setOrganizationId(null); setLoading(false); return; }
     const [{ data: ownSettings, error }, profileResult, orgResult] = await Promise.all([
       supabase.from('organization_settings').select('*').eq('user_id', currentUser.id).maybeSingle(),
       supabase.from('user_profiles').select('*').eq('id', currentUser.id).maybeSingle(),
@@ -41,6 +45,10 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     ]);
     if (error) console.error('Failed to load organization settings:', error.message);
     const nextProfile = (profileResult.data || null) as Record<string, unknown> | null;
+    const grants = nextProfile?.permissions as Record<string, boolean> | undefined;
+    if (nextProfile && grants && !nextProfile.is_super_admin && nextProfile.role !== 'owner' && nextProfile.role !== 'admin') {
+      nextProfile.permissions = effectivePermissions(grants);
+    }
     const nextRole = (nextProfile?.role as string | undefined) || null;
     const nextOrganizationId = (orgResult.data as string | null) || (nextProfile?.organization_id as string | undefined) || (ownSettings?.organization_id as string | undefined) || null;
     let settings = ownSettings;
@@ -51,16 +59,21 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       if (!settings && org?.owner_id) settings = (await supabase.from('organization_settings').select('*').eq('user_id', org.owner_id).maybeSingle()).data;
       if (org) resolvedSettings = { ...settings, ...org, organization_id: nextOrganizationId };
     }
+    if (seq !== request.current) return;
     if (resolvedSettings) { const normalized = { ...defaults, ...resolvedSettings, business_name: resolvedSettings.business_name || resolvedSettings.org_name || resolvedSettings.name || 'Cashly', business_address: resolvedSettings.business_address || resolvedSettings.address || '' } as OrganizationSettings; setSystemCurrency(normalized.default_currency || normalized.currency || 'IQD'); setOrganization(normalized); }
-    setOrganizationId(nextOrganizationId); setProfile(nextProfile || (settings as Record<string, unknown> | null)); setRole(nextRole);
+    setOrganizationId(nextOrganizationId); setProfile(nextProfile); setRole(nextRole);
+    if (!hasPermission(nextProfile, 'delete_records')) {
+      setTrashCount(0); setLoading(false); return;
+    }
     const tables = ['invoices', 'products', 'customers', 'purchases', 'suppliers'];
     const trashCounts = await Promise.all(tables.map(table => supabase.from(table).select('id', { count: 'exact', head: true }).not('deleted_at', 'is', null)));
+    if (seq !== request.current) return;
     setTrashCount(trashCounts.reduce((sum, result) => sum + (result.count || 0), 0)); setLoading(false);
   }, []);
   // The sidebar's returns badge follows the shared period, like the returns page (by returned_at).
   const [period] = useSharedPeriod();
   useEffect(() => {
-    if (!user) return;
+    if (!user || !hasPermission(profile, 'manage_returns')) { setReturnedCount(0); return; }
     let stale = false;
     const range = periodRange(period);
     let query = supabase.from('invoices').select('id', { count: 'exact', head: true }).eq('status', 'returned').is('deleted_at', null);
@@ -68,8 +81,16 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     if (range) query = query.gte('returned_at', range.start.toISOString()).lte('returned_at', range.end.toISOString());
     void query.then(({ count }) => { if (!stale) setReturnedCount(count || 0); });
     return () => { stale = true; };
-  }, [user, organizationId, period]);
-  useEffect(() => { void refreshOrganization(); const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => { setUser(session?.user || null); void refreshOrganization(); }); return () => listener.subscription.unsubscribe(); }, [refreshOrganization]);
+  }, [user, organizationId, period, profile]);
+  useEffect(() => { void refreshOrganization(); const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'SIGNED_OUT') {
+      ++request.current;
+      setUser(null); setProfile(null); setRole(null); setOrganizationId(null); setOrganization(defaults); setLoading(false);
+      return;
+    }
+    setUser(session?.user || null);
+    void refreshOrganization();
+  }); return () => listener.subscription.unsubscribe(); }, [refreshOrganization]);
   const isSuperAdmin = profile?.is_super_admin === true;
   const isOwner = isSuperAdmin || role === 'owner' || role === 'admin';
   const isAccountActive = profile?.is_active !== false;

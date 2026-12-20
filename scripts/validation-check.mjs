@@ -16,6 +16,10 @@ assert.ok(ok(staffCreateSchema, { ...staff, password: 'x'.repeat(128) }));
 assert.ok(!ok(staffCreateSchema, { ...staff, full_name: '   ' }));
 assert.ok(!ok(staffCreateSchema, { ...staff, permissions: { pos: 'yes' } }));
 assert.ok(!ok(staffCreateSchema, null));
+for (const role of ['owner', 'admin', 'unknown', '', null]) {
+  assert.ok(!ok(staffCreateSchema, { ...staff, role }));
+  assert.ok(!ok(staffUpdateSchema, { id, role }));
+}
 
 assert.ok(ok(staffUpdateSchema, { id, is_active: false }));
 assert.ok(!ok(staffUpdateSchema, { id: 'nope', is_active: false }));

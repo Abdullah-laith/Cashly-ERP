@@ -3,7 +3,7 @@ import { friendlyError } from '@/lib/friendly-error';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
-import { hasPermission, type Permission } from '@/lib/permissions';
+import { hasPermission, type Permission } from '@/lib/staff-access';
 
 export async function getStaffRequestContext(request: NextRequest, permission: Permission) {
   const response = NextResponse.next();

@@ -5,6 +5,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { FileText, Plus, Printer, Search, Trash2, X } from 'lucide-react';
 import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
+import { cashDays } from '@/lib/cash-drawer';
 import { getVouchers } from '@/lib/finance';
 import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
@@ -51,11 +52,17 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
   const isExpenses = mode === 'expenses';
   useCurrencySubscription();
   const searchParams = useSearchParams();
-  const { organizationId, organization } = useOrganization();
+  const { organizationId, organization, can } = useOrganization();
+  const canCustomers = can('manage_customers');
+  const canSuppliers = can('manage_purchases');
+  const summaryOnly = !can('view_sales') || !can('view_cost_prices') || !canSuppliers;
+  const [summarized, setSummarized] = useState(false);
   const today = localDateKey(new Date());
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
   const [treasuries, setTreasuries] = useState<any[]>([]);
-  const [parties, setParties] = useState<any[]>([]);
+  const [loadedParties, setParties] = useState<any[]>([]);
+  const parties = useMemo(() => loadedParties.filter(p => p.partyType === 'customer' ? canCustomers : canSuppliers),
+    [loadedParties, canCustomers, canSuppliers]);
   const [partyType, setPartyType] = useState<'customer' | 'supplier'>('customer');
   const [partyId, setPartyId] = useState('');
   const [treasuryId, setTreasuryId] = useState('');
@@ -70,17 +77,21 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
   const loadVouchers = useCallback(async () => {
     try {
       const [expenseRows, receiptRows, legacyRows, treasuryRows, customerRows, supplierRows] = await Promise.all([
-        getVouchers('expense'), getVouchers('receipt'), supabase.from('expenses').select('id,title,amount,created_at').order('created_at', { ascending: false }), supabase.from('treasuries').select('id, name, is_default').order('is_default', { ascending: false }).order('name'), supabase.from('customers').select('id, name').is('deleted_at', null).order('name'), supabase.from('suppliers').select('id, name').is('deleted_at', null).order('name'),
+        getVouchers('expense'), getVouchers('receipt'), supabase.from('expenses').select('id,title,amount,created_at').order('created_at', { ascending: false }), supabase.from('treasuries').select('id, name, is_default').order('is_default', { ascending: false }).order('name'),
+        canCustomers ? supabase.from('customers').select('id, name').is('deleted_at', null).order('name') : { data: [] },
+        canSuppliers ? supabase.from('suppliers').select('id, name').is('deleted_at', null).order('name') : { data: [] },
       ]);
       // Older operating expenses live in the legacy `expenses` table; the dashboard already counts them, so list them too.
       const legacy: Voucher[] = (legacyRows.data || []).map(row => ({ source: 'legacy' as const, id: row.id, type: 'expense' as const, amount: row.amount, description: row.title, category: 'مصروف تشغيلي', payment_method: 'نقدي', transaction_date: null, created_at: row.created_at }));
       // Cash box view: drawer cash sales come in, cash refunds go out (same rule as the closing page).
       let sales: Voucher[] = [];
       if (!isExpenses) {
+        const days = summaryOnly ? await cashDays() : null;
+        setSummarized(days !== null);
         const [{ data: invoiceRows }, { data: outflowRows }, { data: purchaseRows }] = await Promise.all([
-          supabase.from('invoices').select('id, invoice_number, total_amount, refunded_amount, payment_type, payment_method, status, returned_at, created_at').is('deleted_at', null).eq('payment_type', 'cash'),
+          days ? { data: [] } : supabase.from('invoices').select('id, invoice_number, total_amount, refunded_amount, payment_type, payment_method, status, returned_at, created_at').is('deleted_at', null).eq('payment_type', 'cash'),
           supabase.from('vouchers').select('*').in('type', ['refund', 'supplier_payment']).order('created_at', { ascending: false }),
-          supabase.from('purchases').select('id, supplier_name, product_name, total_cost, created_at').eq('payment_type', 'cash').eq('money_applied', true).is('deleted_at', null),
+          days ? { data: [] } : supabase.from('purchases').select('id, supplier_name, product_name, total_cost, created_at').eq('payment_type', 'cash').eq('money_applied', true).is('deleted_at', null),
         ]);
         const drawer = (invoiceRows || []).filter(row => !row.payment_method || row.payment_method === 'cash');
         // Partial refunds and supplier payments are their own vouchers; show them as money out.
@@ -88,14 +99,24 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
         const purchases = (purchaseRows || []).map((row): Voucher => ({ source: 'sale' as const, id: `purchase-${row.id}`, type: 'expense' as const, amount: row.total_cost, description: [row.product_name, row.supplier_name].filter(Boolean).join(' · '), category: 'مشتريات نقدية', payment_method: 'نقداً', transaction_date: null, created_at: row.created_at }));
         sales = drawer.map((row): Voucher => ({ source: 'sale' as const, id: `sale-${row.id}`, type: 'receipt' as const, amount: Number(row.total_amount || 0) + Number(row.refunded_amount || 0), description: row.invoice_number, category: 'مبيعات نقدية', payment_method: 'نقداً', transaction_date: null, created_at: row.created_at }))
           .concat(drawer.filter(row => row.status === 'returned' && row.returned_at).map((row): Voucher => ({ source: 'sale' as const, id: `refund-${row.id}`, type: 'expense' as const, amount: row.total_amount, description: row.invoice_number, category: 'مرتجع نقدي', payment_method: 'نقداً', transaction_date: null, created_at: row.returned_at as string }))).concat(outflows, purchases);
+        if (days) {
+          for (const day of days) {
+            for (const [key, category] of [['cash', 'مبيعات نقدية'], ['refunds', 'مرتجع نقدي'], ['purchases', 'مشتريات نقدية']] as const) {
+              if (!day[key]) continue;
+              sales.push({ source: 'sale', id: key + day.d, type: key === 'cash' ? 'receipt' : 'expense',
+                amount: day[key], description: 'مجموع اليوم', category, payment_method: 'نقداً',
+                transaction_date: day.d, created_at: day.d + 'T12:00:00+03:00' });
+            }
+          }
+        }
       }
       // Cash box view lists only money that really moves the box (same rule as voucher_cash_sign in the DB); the expenses page keeps every method.
       const inBox = (v: { payment_method?: string | null }) => isExpenses || !v.payment_method?.trim() || ['نقداً', 'نقدي', 'نقدا', 'cash'].includes(v.payment_method.trim());
       setVouchers([...expenseRows, ...receiptRows, ...legacy, ...sales].filter(inBox) as Voucher[]);
       setTreasuries(treasuryRows.data || []); setTreasuryId(current => current || treasuryRows.data?.[0]?.id || '');
       setParties((customerRows.data || []).map(item => ({ ...item, partyType: 'customer' })).concat((supplierRows.data || []).map(item => ({ ...item, partyType: 'supplier' }))));
-    } catch (loadError) { setError(friendlyError(loadError, 'تعذر تحميل السندات')); soundEngine.playError(); }
-  }, [isExpenses]);
+    } catch (loadError) { setVouchers([]); setParties([]); setError(friendlyError(loadError, 'تعذر تحميل السندات')); soundEngine.playError(); }
+  }, [isExpenses, summaryOnly, organizationId, canCustomers, canSuppliers]);
 
   useEffect(() => {
     void loadVouchers();
@@ -117,13 +138,17 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
   const endKey = range ? localDateKey(range.end) : '';
   const partyName = useCallback((v: Voucher) => parties.find(party => party.id === v.account_id)?.name || (isDebtPayment(v) ? v.description?.slice(DEBT_NOTE_PREFIX.length).trim() : '') || '', [parties]);
   const treasuryName = useCallback((v: Voucher) => treasuries.find(item => item.id === v.treasury_id)?.name || '', [treasuries]);
-  const filteredVouchers = useMemo(() => vouchers.filter(voucher => {
+  const filteredVouchers = useMemo(() => vouchers.map(v => {
+    if (!canCustomers && isDebtPayment(v)) return { ...v, description: DEBT_NOTE_PREFIX };
+    if (!canSuppliers && v.category === 'تسديد مورد') return { ...v, description: null };
+    return v;
+  }).filter(voucher => {
     const date = valueDateKey(voucher.transaction_date || voucher.created_at);
     const inPeriod = !range || (date >= startKey && date <= endKey);
     const typeMatches = isExpenses ? voucher.type === 'expense' : viewFilter === 'all' || (viewFilter === 'debt' ? isDebtPayment(voucher) : voucher.type === viewFilter);
     const query = `${voucher.id} ${categoryLabel(voucher)} ${partyName(voucher)} ${voucher.description || ''} ${voucher.payment_method || ''}`.toLowerCase();
     return inPeriod && typeMatches && query.includes(search.trim().toLowerCase());
-  }).sort((a, b) => new Date(b.transaction_date || b.created_at).getTime() - new Date(a.transaction_date || a.created_at).getTime()), [endKey, isExpenses, partyName, range, search, startKey, viewFilter, vouchers]);
+  }).sort((a, b) => new Date(b.transaction_date || b.created_at).getTime() - new Date(a.transaction_date || a.created_at).getTime()), [endKey, isExpenses, partyName, range, search, startKey, viewFilter, vouchers, canCustomers, canSuppliers]);
   const receipts = filteredVouchers.filter(voucher => voucher.type === 'receipt');
   const expenses = filteredVouchers.filter(voucher => voucher.type === 'expense');
   const receiptTotal = receipts.reduce((sum, voucher) => sum + Number(voucher.amount || 0), 0);
@@ -136,6 +161,11 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
 
   const saveVoucher = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); if (isSubmitting) return;
+    if (partyId && !parties.some(p => p.id === partyId && p.partyType === partyType)) {
+      setPartyId('');
+      setError('الطرف المختار لم يعد متاحاً. راجع السند قبل الحفظ.');
+      return;
+    }
     const amount = parseAmount(form.amount); if (amount <= 0) { setError('أدخل مبلغاً صحيحاً أكبر من صفر'); soundEngine.playError(); return; }
     setIsSubmitting(true); setError('');
     const payload: Record<string, unknown> = { type: form.type, amount, description: form.description.trim() || form.category, category: form.category, payment_method: form.paymentMethod, transaction_date: form.date, treasury_id: treasuryId || null, account_id: partyId || null };
@@ -182,6 +212,7 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
     document.body.appendChild(frame);
   };
   const deleteVoucher = async (voucher: Voucher) => {
+    if (!can('delete_records') || voucher.source === 'sale') return;
     if (!window.confirm('هل أنت متأكد من حذف هذا السند؟')) return;
     const { error: deleteError } = await supabase.from(voucher.source === 'legacy' ? 'expenses' : 'vouchers').delete().eq('id', voucher.id);
     if (deleteError) { setError(friendlyError(deleteError, 'تعذر حذف السند')); soundEngine.playError(); return; }
@@ -190,6 +221,7 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
 
   return <div dir="rtl" className="space-y-5 text-slate-100">
     <header className="flex flex-wrap items-end justify-between gap-4"><div><p className="mb-1 text-sm font-bold text-orange-400">المالية والحسابات</p><h1 className="text-3xl font-bold">{isExpenses ? 'المصاريف' : 'حركة الصندوق'}</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">{isExpenses ? 'سجّل وتابع مصاريف المحل والترويج والإعلانات حسب الفترة' : 'كل النقد الداخل والخارج من الصندوق: المبيعات النقدية، التحصيل، المصاريف والمرتجعات'}</p></div><div className="flex flex-wrap gap-2">{!isExpenses && <Button type="button" onClick={() => { setError(''); setForm(initialForm('receipt', 'إيداع')); setShowForm(true); }} className="bg-emerald-600 text-white hover:bg-emerald-500"><Plus className="ml-2 h-4 w-4" /> قبض مبلغ (داخل)</Button>}<Button type="button" onClick={() => { setError(''); setForm(initialForm('expense')); setShowForm(true); }} className="bg-orange-500 text-white hover:bg-orange-400"><Plus className="ml-2 h-4 w-4" /> {isExpenses ? 'تسجيل مصروف' : 'صرف مبلغ (خارج)'}</Button></div></header>
+    {summarized && !isExpenses && <p className="text-sm text-orange-300">حركة البيع والمرتجعات والمشتريات معروضة كمجاميع يومية حسب صلاحياتك.</p>}
     {error && !showForm && <p role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/15 p-3 text-sm text-rose-300">{error}</p>}
     <PeriodNavigator className="p-2" value={period} onChange={setPeriod} />
     {!isExpenses && <section className="grid gap-4 md:grid-cols-3" aria-label="ملخص الفترة"><div className="rounded-2xl border border-emerald-500/25 bg-[#141417] p-5 shadow-[0_2px_12px_-3px_rgba(0,0,0,0.3)]"><p className="text-sm text-slate-400">إجمالي المقبوضات</p><p className="mt-2 text-2xl font-bold tabular-nums text-emerald-400">+{numberLabel(receiptTotal)} <span className="text-sm">{currencySymbol()}</span></p><p className="mt-1 text-xs text-slate-400">{receipts.length.toLocaleString('en-US')} سند قبض</p></div><div className="rounded-2xl border border-rose-500/25 bg-[#141417] p-5 shadow-[0_2px_12px_-3px_rgba(0,0,0,0.3)]"><p className="text-sm text-slate-400">إجمالي المصروفات والمدفوعات</p><p className="mt-2 text-2xl font-bold tabular-nums text-rose-400">-{numberLabel(expenseTotal)} <span className="text-sm">{currencySymbol()}</span></p><p className="mt-1 text-xs text-slate-400">{expenses.length.toLocaleString('en-US')} سند صرف</p></div><div className="rounded-2xl border border-white/[0.07] bg-[#141417] p-5 shadow-[0_2px_12px_-3px_rgba(0,0,0,0.3)]"><p className="text-sm text-slate-400">صافي الحركة</p><p className={`mt-2 text-2xl font-bold tabular-nums ${netTotal >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{netTotal >= 0 ? '+' : '-'}{numberLabel(Math.abs(netTotal))} <span className="text-sm">{currencySymbol()}</span></p><p className="mt-1 text-xs text-slate-400">{filteredVouchers.length.toLocaleString('en-US')} حركة ظاهرة</p></div></section>}
@@ -211,11 +243,11 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
           <td className="whitespace-nowrap px-4 py-3.5"><span className="block text-slate-200">{voucher.payment_method || 'نقدي'}</span>{treasury && <span className="mt-0.5 block text-xs text-slate-400">{treasury}</span>}</td>
           <td className="whitespace-nowrap px-4 py-3.5"><span className="block tabular-nums text-slate-100">{dateLabel(voucher.transaction_date || voucher.created_at)}</span><span className="mt-0.5 block font-mono text-[11px] text-slate-500">{shortVoucherId(voucher.id)}</span></td>
           <td className={`whitespace-nowrap px-4 py-3.5 text-base font-semibold tabular-nums ${voucher.type === 'receipt' ? 'text-emerald-400' : 'text-rose-400'}`}>{voucher.type === 'receipt' ? '+' : '-'}{numberLabel(Number(voucher.amount || 0))} <span className="text-xs font-normal text-slate-400">{currencySymbol()}</span></td>
-          <td className="px-4 py-3.5"><div className="flex gap-1.5"><Button type="button" variant="ghost" size="icon" aria-label="طباعة السند" title="طباعة" onClick={() => printVoucher(voucher)}><Printer className="h-4 w-4" /></Button>{voucher.source !== 'sale' && <Button type="button" variant="ghost" size="icon" aria-label="حذف السند" title="حذف" onClick={() => void deleteVoucher(voucher)}><Trash2 className="h-4 w-4" /></Button>}</div></td>
+          <td className="px-4 py-3.5"><div className="flex gap-1.5"><Button type="button" variant="ghost" size="icon" aria-label="طباعة السند" title="طباعة" onClick={() => printVoucher(voucher)}><Printer className="h-4 w-4" /></Button>{can('delete_records') && voucher.source !== 'sale' && <Button type="button" variant="ghost" size="icon" aria-label="حذف السند" title="حذف" onClick={() => void deleteVoucher(voucher)}><Trash2 className="h-4 w-4" /></Button>}</div></td>
         </tr>; })}</tbody>
         <tfoot><tr className="bg-[#18181B] font-semibold text-slate-100"><td colSpan={isExpenses ? 4 : 5} className="px-4 py-3">إجمالي السجلات الظاهرة</td><td colSpan={2} className="px-4 py-3 tabular-nums">{!isExpenses && <><span className="text-emerald-400">+{numberLabel(receiptTotal)}</span> <span className="text-slate-500">/</span> </>}<span className="text-rose-400">-{numberLabel(expenseTotal)}</span> <span className="text-xs font-normal text-slate-400">{currencySymbol()}</span></td></tr></tfoot>
       </table></div>}
     </section>
-    {showForm && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4"><form onSubmit={saveVoucher} className="w-full max-w-2xl space-y-5 rounded-2xl border border-white/[0.07] bg-[#141417] p-6 shadow-2xl"><div className="flex items-center justify-between"><h2 className="text-xl font-bold">{form.type === 'receipt' ? 'قبض مبلغ (داخل)' : isExpenses ? 'تسجيل مصروف جديد' : 'صرف مبلغ (خارج)'}</h2><Button type="button" variant="ghost" size="icon" aria-label="إغلاق" onClick={() => { setError(''); setShowForm(false); }}><X className="h-4 w-4" /></Button></div><div className="grid gap-4 md:grid-cols-2"><label className="space-y-1 text-sm font-semibold">التصنيف<select className="h-10 w-full rounded-xl border border-white/[0.07] bg-[#18181B] px-3 font-normal" value={form.category} onChange={event => setForm({ ...form, category: event.target.value })}>{categoriesFor(form.type).map(category => <option key={category}>{category}</option>)}</select></label><label className="space-y-1 text-sm font-semibold">المبلغ ({currencySymbol()})<CurrencyInput placeholder="مثال: ١٥٠٬٠٠٠" value={form.amount} onValueChange={value => setForm({ ...form, amount: value })} required /></label><label className="space-y-1 text-sm font-semibold">التاريخ<Input type="date" value={form.date} onChange={event => setForm({ ...form, date: event.target.value })} required /></label><label className="space-y-1 text-sm font-semibold">الطرف المرتبط<select className="h-10 w-full rounded-xl border border-white/[0.07] bg-[#18181B] px-3 font-normal" value={`${partyType}:${partyId}`} onChange={event => { const [nextType, nextId] = event.target.value.split(':'); setPartyType(nextType as 'customer' | 'supplier'); setPartyId(nextId || ''); }}><option value="customer:">بدون طرف مرتبط</option>{parties.map(party => <option key={`${party.partyType}:${party.id}`} value={`${party.partyType}:${party.id}`}>{party.partyType === 'customer' ? 'عميل' : 'مورد'} · {party.name}</option>)}</select></label><label className="space-y-1 text-sm font-semibold">طريقة الدفع<select className="h-10 w-full rounded-xl border border-white/[0.07] bg-[#18181B] px-3 font-normal" value={form.paymentMethod} onChange={event => setForm({ ...form, paymentMethod: event.target.value })}>{paymentMethods.map(method => <option key={method}>{method}</option>)}</select></label><label className="space-y-1 text-sm font-semibold md:col-span-2">البيان / الملاحظات<textarea className="min-h-24 w-full rounded-xl border border-white/[0.07] bg-[#18181B] p-3 font-normal" placeholder="اكتب تفاصيل الحركة..." value={form.description} onChange={event => setForm({ ...form, description: event.target.value })} /></label></div>{error && <p role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/15 p-3 text-sm font-semibold text-rose-300">{error}</p>}<Button type="submit" disabled={isSubmitting} className={`w-full text-white ${form.type === 'receipt' ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-orange-500 hover:bg-orange-400'}`}>{isSubmitting ? 'جارٍ الحفظ...' : form.type === 'receipt' ? 'حفظ القبض' : isExpenses ? 'حفظ المصروف' : 'حفظ الصرف'}</Button></form></div>}
+    {showForm && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4"><form onSubmit={saveVoucher} className="w-full max-w-2xl space-y-5 rounded-2xl border border-white/[0.07] bg-[#141417] p-6 shadow-2xl"><div className="flex items-center justify-between"><h2 className="text-xl font-bold">{form.type === 'receipt' ? 'قبض مبلغ (داخل)' : isExpenses ? 'تسجيل مصروف جديد' : 'صرف مبلغ (خارج)'}</h2><Button type="button" variant="ghost" size="icon" aria-label="إغلاق" onClick={() => { setError(''); setShowForm(false); }}><X className="h-4 w-4" /></Button></div><div className="grid gap-4 md:grid-cols-2"><label className="space-y-1 text-sm font-semibold">التصنيف<select className="h-10 w-full rounded-xl border border-white/[0.07] bg-[#18181B] px-3 font-normal" value={form.category} onChange={event => setForm({ ...form, category: event.target.value })}>{categoriesFor(form.type).map(category => <option key={category}>{category}</option>)}</select></label><label className="space-y-1 text-sm font-semibold">المبلغ ({currencySymbol()})<CurrencyInput placeholder="مثال: ١٥٠٬٠٠٠" value={form.amount} onValueChange={value => setForm({ ...form, amount: value })} required /></label><label className="space-y-1 text-sm font-semibold">التاريخ<Input type="date" value={form.date} onChange={event => setForm({ ...form, date: event.target.value })} required /></label>{(canCustomers || canSuppliers) && <label className="space-y-1 text-sm font-semibold">الطرف المرتبط<select className="h-10 w-full rounded-xl border border-white/[0.07] bg-[#18181B] px-3 font-normal" value={`${partyType}:${partyId}`} onChange={event => { const [nextType, nextId] = event.target.value.split(':'); setPartyType(nextType as 'customer' | 'supplier'); setPartyId(nextId || ''); }}><option value="customer:">بدون طرف مرتبط</option>{parties.map(party => <option key={`${party.partyType}:${party.id}`} value={`${party.partyType}:${party.id}`}>{party.partyType === 'customer' ? 'عميل' : 'مورد'} · {party.name}</option>)}</select></label>}<label className="space-y-1 text-sm font-semibold">طريقة الدفع<select className="h-10 w-full rounded-xl border border-white/[0.07] bg-[#18181B] px-3 font-normal" value={form.paymentMethod} onChange={event => setForm({ ...form, paymentMethod: event.target.value })}>{paymentMethods.map(method => <option key={method}>{method}</option>)}</select></label><label className="space-y-1 text-sm font-semibold md:col-span-2">البيان / الملاحظات<textarea className="min-h-24 w-full rounded-xl border border-white/[0.07] bg-[#18181B] p-3 font-normal" placeholder="اكتب تفاصيل الحركة..." value={form.description} onChange={event => setForm({ ...form, description: event.target.value })} /></label></div>{error && <p role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/15 p-3 text-sm font-semibold text-rose-300">{error}</p>}<Button type="submit" disabled={isSubmitting} className={`w-full text-white ${form.type === 'receipt' ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-orange-500 hover:bg-orange-400'}`}>{isSubmitting ? 'جارٍ الحفظ...' : form.type === 'receipt' ? 'حفظ القبض' : isExpenses ? 'حفظ المصروف' : 'حفظ الصرف'}</Button></form></div>}
   </div>;
 }

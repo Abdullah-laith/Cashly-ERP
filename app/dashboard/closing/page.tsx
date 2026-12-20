@@ -17,7 +17,7 @@ const numberValue = (value: string) => Number(value.replace(/[٠-٩]/g, digit =>
 
 export default function CashClosingPage() {
   useCurrencySubscription();
-  const { organization, organizationId } = useOrganization();
+  const { organization, organizationId, can } = useOrganization();
   const { toast } = useToast();
   const [report, setReport] = useState<DrawerReport>(emptyDrawerReport);
   const [actual, setActual] = useState('');
@@ -33,14 +33,22 @@ export default function CashClosingPage() {
   const differenceLabel = actual === '' ? 'بانتظار الجرد' : difference === 0 ? 'مطابق 100%' : difference > 0 ? 'زيادة في الصندوق' : 'عجز في الصندوق';
   const differenceClass = actual === '' ? 'border-white/[0.07] bg-[#18181B] text-slate-300' : difference === 0 ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300' : difference > 0 ? 'border-blue-200 bg-[#18181B]0/15 text-slate-300' : 'border-rose-500/40 bg-rose-500/15 text-rose-300';
 
+  const [unavailable, setUnavailable] = useState(false);
+  const summaryOnly = !can('view_cost_prices') || !can('view_sales') || !can('manage_purchases');
   const loadData = async () => {
     setLoading(true);
-    const { report: next, history: closings } = await loadDrawerReport();
-    setReport(next);
-    setHistory(closings);
-    setLoading(false);
+    try {
+      const { report: next, history: closings } = await loadDrawerReport(summaryOnly);
+      setReport(next);
+      setHistory(closings);
+      setUnavailable(false);
+    } catch {
+      setUnavailable(true);
+    } finally {
+      setLoading(false);
+    }
   };
-  useEffect(() => { void loadData(); }, [organizationId]);
+  useEffect(() => { void loadData(); }, [organizationId, summaryOnly]);
 
   const cards = useMemo(() => [
     { label: 'الرصيد الافتتاحي', value: report.openingBalance, icon: Landmark, className: 'text-slate-300 bg-[#18181B]' },
@@ -50,7 +58,7 @@ export default function CashClosingPage() {
   ], [report]);
   const printReport = () => void printReportPDF({ title: 'تقرير تقفيل الصندوق (Z-Report)', period: new Date().toLocaleDateString('ar-IQ-u-nu-latn'), organization, columns: [{ label: 'البند', key: 'label' }, { label: 'المبلغ', key: 'value', align: 'left' }], rows: [{ label: 'الرصيد الافتتاحي', value: money(report.openingBalance) }, { label: 'مبيعات نقدية', value: money(report.cashSales) }, { label: 'مبيعات آجلة / دين', value: money(report.creditSales) }, { label: 'تحويل إلكتروني', value: money(report.electronicSales) }, { label: 'تسديدات ديون نقدية', value: money(report.debtPayments) }, { label: 'مرتجعات نقدية', value: money(report.returns) }, { label: 'مصروفات تشغيلية', value: money(report.expenses) }, { label: 'مشتريات وتسديد موردين نقداً', value: money(report.purchases) }], totalLabel: 'الرصيد المتوقع', totalValue: money(expected) });
   const confirmClosing = async () => {
-    if (actual === '' || saving) return;
+    if (loading || unavailable || actual === '' || saving) return;
     setSaving(true);
     const employeeName = organization.business_name ? `${organization.business_name} / الكاشير` : 'الكاشير';
     const { data, error } = await supabase.from('cash_closings').insert({ organization_id: organizationId, employee_name: employeeName, expected_balance: expected, actual_balance: actualValue, difference, notes: notes.trim() || null }).select().single();
@@ -62,7 +70,7 @@ export default function CashClosingPage() {
 
   return <div dir="rtl" className="min-h-screen space-y-6 bg-[#09090B] p-4 text-slate-100 md:p-8 print:bg-[#141417]">
     <div className="flex flex-wrap items-start justify-between gap-4 print:hidden"><div><p className="text-sm font-medium text-orange-300">المالية / الصندوق</p><h1 className="mt-1 text-3xl font-black">تقفيل الصندوق</h1><p className="mt-2 text-sm text-slate-400">راجع حركة اليوم، طابق النقد الفعلي، وأصدر تقرير Z-Report واضحاً.</p></div><Button variant="outline" onClick={() => void loadData()} disabled={loading}><RefreshCw className="ml-2 h-4 w-4" /> تحديث البيانات</Button></div>
-    {loading ? <div className="rounded-2xl border border-white/[0.07] bg-[#141417] p-10 text-center text-slate-400">جاري تحميل حركة الصندوق...</div> : <>
+    {unavailable && !loading ? <p role="alert">تعذر التحقق من رصيد الصندوق. حدّث البيانات قبل التقفيل.</p> : loading ? <div className="rounded-2xl border border-white/[0.07] bg-[#141417] p-10 text-center text-slate-400">جاري تحميل حركة الصندوق...</div> : <>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">{cards.map(card => <Card key={card.label} className="border-white/[0.07] bg-[#141417] shadow-sm"><CardContent className="flex items-center justify-between p-5"><div><p className="text-sm text-slate-400">{card.label}</p><p className="mt-2 text-2xl font-black">{money(card.value)}</p></div><span className={`rounded-2xl p-3 ${card.className}`}><card.icon className="h-6 w-6" /></span></CardContent></Card>)}</div>
       <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
         <Card className="border-white/[0.07] bg-[#141417] shadow-sm"><CardHeader><CardTitle>ملخص الوردية / اليوم</CardTitle></CardHeader><CardContent className="space-y-3"><div className="grid gap-3 sm:grid-cols-3"><div className="rounded-xl bg-emerald-500/15 p-4"><p className="text-xs text-emerald-300">نقدي / كاش</p><p className="mt-1 font-bold text-emerald-300">{money(report.cashSales)}</p></div><div className="rounded-xl bg-orange-500/15 p-4"><p className="text-xs text-orange-300">آجل / دين</p><p className="mt-1 font-bold text-amber-800">{money(report.creditSales)}</p></div><div className="rounded-xl bg-orange-500/15 p-4"><p className="text-xs text-orange-300">تحويل إلكتروني</p><p className="mt-1 font-bold text-orange-200">{money(report.electronicSales)}</p></div></div><div className="divide-y divide-slate-100 rounded-xl border border-white/[0.07]"><div className="flex justify-between p-3"><span>المرتجعات النقدية</span><strong className="text-rose-300">- {money(report.returns)}</strong></div><div className="flex justify-between p-3"><span>المصروفات التشغيلية</span><strong className="text-rose-300">- {money(report.expenses)}</strong></div><div className="flex justify-between p-3"><span>مشتريات وتسديد موردين نقداً</span><strong className="text-rose-300">- {money(report.purchases)}</strong></div><div className="flex justify-between p-4 text-lg"><span className="font-bold">الرصيد المتوقع في الصندوق</span><strong className="text-emerald-300">{money(expected)}</strong></div></div></CardContent></Card>
