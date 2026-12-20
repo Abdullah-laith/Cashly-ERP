@@ -11,6 +11,15 @@ const actors = {
   finance: { role: 'custom', permissions: { manage_finance: true } },
   reports: { role: 'custom', permissions: { view_reports: true } },
 };
+for (const actor of [actors.owner, { role: 'admin' }, { is_super_admin: true }]) {
+  assert.equal(canAccessRoute(actor, '/dashboard/shift/'), false);
+  assert.equal(canAccessRoute(actor, '/dashboard'), true);
+}
+for (const actor of [actors.cashier, actors.manager, actors.accountant, actors.inventory, actors.finance]) {
+  assert.equal(canAccessRoute(actor, '/dashboard/shift'), true);
+  assert.equal(canAccessRoute({ ...actor, is_active: false }, '/dashboard/shift'), false);
+}
+assert.equal(canAccessRoute(actors.custom, '/dashboard/shift'), false);
 const sales = ['invoicing', 'sales', 'customers'];
 const finance = ['accounts', 'closing', 'finance'];
 const reports = ['reports', 'reports/accounting/profit', 'reports/inventory/valuation'];

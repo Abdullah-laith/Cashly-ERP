@@ -1,8 +1,8 @@
 'use client';
 
 import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
-import { AlertTriangle, ArrowRight, Bell, ChevronDown, CreditCard, Copy, LogOut, Menu, Settings, ShieldCheck, User, UserRound } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { AlertTriangle, ArrowRight, Bell, FilePenLine, ChevronDown, CreditCard, Copy, LogOut, Menu, Settings, ShieldCheck, User, UserRound } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
@@ -10,36 +10,60 @@ import SoundToggle from '@/components/sound-toggle';
 import { SectionPicker } from './SectionPicker';
 import InstallButton from '@/components/pwa/InstallButton';
 import { useDashboard } from '@/src/context/DashboardContext';
-import { ROLE_LABELS } from '@/lib/permissions';
+import { invoiceAccess, ROLE_LABELS } from '@/lib/permissions';
 import { getWhatsAppUrl, INSTAGRAM_URL } from '@/lib/support';
 import { InstagramIcon } from '@/components/ui/InstagramIcon';
 
-type Notice = { id: string; text: string; href: string; kind: 'stock' | 'debt' };
+type Notice = { id: string; text: string; href: string; kind: 'stock' | 'debt' | 'review' };
 
 export default function Topbar({ onMenuClick, desktopActions }: { onMenuClick?: () => void; desktopActions?: React.ReactNode }) {
   useCurrencySubscription();
   const router = useRouter();
   const pathname = usePathname();
-  const { organization, role: dashboardRole, user, isSuperAdmin, can, subscriptionDaysRemaining } = useDashboard();
+  const { organization, organizationId, profile, isOwner, role: dashboardRole, user, isSuperAdmin, can, subscriptionDaysRemaining } = useDashboard();
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [noticeData, setNotices] = useState<{ scope: string; items: Notice[] }>();
   const stock = can('manage_inventory');
   const finance = can('manage_finance') && can('view_sales') && can('manage_customers');
-  const scope = [user?.id, organization.organization_id, stock, finance].join(':');
-  const notices = noticeData?.scope === scope ? noticeData.items : [];
+  const ownerReview = isOwner && invoiceAccess(profile, user?.id).review;
+  const scope = [user?.id, organizationId, stock, finance, ownerReview].join(':');
+  const [pending, setPending] = useState<{ scope: string; count: number }>();
+  const notices = noticeData?.scope === scope ? [...noticeData.items] : [];
+  if (ownerReview && pending?.scope === scope && pending.count > 0) {
+    notices.unshift({ id: 'reviews', kind: 'review', href: '/dashboard', text: 'طلبات تعديل الفواتير بانتظارك · ' + pending.count });
+  }
+
+  useEffect(() => {
+    if (!ownerReview || !organizationId) return;
+    let latest = 0;
+    const reload = async () => {
+      const seq = ++latest;
+      const { count, error } = await supabase.from('invoice_corrections')
+        .select('id', { count: 'exact', head: true })
+        .eq('organization_id', organizationId).eq('state', 'pending');
+      if (latest === seq && !error) setPending({ scope, count: count ?? 0 });
+    };
+    void reload();
+    const events = ['focus', 'online', 'invoice-correction-saved', 'check-invoice-reviews'];
+    events.forEach(event => window.addEventListener(event, reload));
+    return () => {
+      latest++;
+      events.forEach(event => window.removeEventListener(event, reload));
+    };
+  }, [scope, organizationId, ownerReview]);
   const [name, setName] = useState('');
   const noticeBox = useRef<HTMLDivElement>(null);
   const accountBox = useRef<HTMLDivElement>(null);
 
-  const loadNotices = async () => {
+  const loadNotices = useCallback(async () => {
     const list: Notice[] = [];
     const { data: prods } = stock ? await supabase.from('products').select('id,name,quantity,min_quantity') : { data: [] };
     for (const p of prods || []) if (Number(p.quantity) <= Number(p.min_quantity ?? 5)) list.push({ id: 'p' + p.id, kind: 'stock', href: '/dashboard/inventory', text: `مخزون منخفض: ${p.name} (${p.quantity} متبقي)` });
     const { data: debts } = finance ? await supabase.from('invoices').select('remaining_debt').is('deleted_at', null).neq('status', 'returned').gt('remaining_debt', 0) : { data: [] };
     if (debts?.length) { const total = debts.reduce((a, d) => a + Number(d.remaining_debt), 0); list.push({ id: 'debts', kind: 'debt', href: '/dashboard/debts', text: `${debts.length} فاتورة غير مسددة بإجمالي ${total.toLocaleString('en-US')} ${currencySymbol()}` }); }
     setNotices({ scope, items: list });
-  };
+  }, [scope, stock, finance]);
 
   useEffect(() => {
     void loadNotices();
@@ -53,7 +77,7 @@ export default function Topbar({ onMenuClick, desktopActions }: { onMenuClick?: 
     document.addEventListener('mousedown', close);
     document.addEventListener('keydown', escape);
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', escape); };
-  }, [user, scope]);
+  }, [user, loadNotices]);
 
   const displayName = name || 'المستخدم';
   const roleLabel = isSuperAdmin ? 'مدير النظام' : ROLE_LABELS[dashboardRole || ''] || dashboardRole || 'موظف';
@@ -109,8 +133,16 @@ export default function Topbar({ onMenuClick, desktopActions }: { onMenuClick?: 
           <SoundToggle />
 
           <div className="relative" ref={noticeBox}>
-            <button type="button" aria-label="الإشعارات" title="الإشعارات" aria-expanded={noticeOpen} onClick={() => { if (!noticeOpen) void loadNotices(); setNoticeOpen((value) => !value); }} className="icon-button relative"><Bell className="h-5 w-5" />{notices.length > 0 && <span className="absolute right-1 top-1 min-w-4 rounded-full bg-rose-500 px-1 text-center text-[10px] leading-4 text-white">{notices.length}</span>}</button>
-            {noticeOpen && <div className="glass-popover absolute left-0 z-50 mt-2 max-h-96 w-80 overflow-y-auto rounded-2xl"><div className="border-b border-white/[0.07] px-4 py-3 text-sm font-bold">الإشعارات</div>{notices.length === 0 && <div className="px-4 py-6 text-center text-sm text-slate-400">لا توجد إشعارات</div>}{notices.map((n) => <Link key={n.id} href={n.href} onClick={() => setNoticeOpen(false)} className="flex w-full items-start gap-3 border-b border-white/[0.07] px-4 py-3 text-right text-sm text-slate-100 last:border-0 hover:bg-orange-500/15">{n.kind === 'stock' ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" /> : <CreditCard className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />}<span>{n.text}</span></Link>)}</div>}
+            <button type="button" aria-label="الإشعارات" title="الإشعارات" aria-expanded={noticeOpen} onClick={() => { if (!noticeOpen) { void loadNotices(); window.dispatchEvent(new Event('check-invoice-reviews')); } setNoticeOpen((value) => !value); }} className="icon-button relative"><Bell className="h-5 w-5" />{notices.length > 0 && <span className="absolute right-1 top-1 min-w-4 rounded-full bg-rose-500 px-1 text-center text-[10px] leading-4 text-white">{notices.length}</span>}</button>
+            {noticeOpen && <div className="glass-popover absolute left-0 z-50 mt-2 max-h-96 w-80 overflow-y-auto rounded-2xl"><div className="border-b border-white/[0.07] px-4 py-3 text-sm font-bold">الإشعارات</div>{notices.length === 0 && <div className="px-4 py-6 text-center text-sm text-slate-400">لا توجد إشعارات</div>}{notices.map((n) => <Link key={n.id} href={n.href} onClick={(event) => {
+                setNoticeOpen(false);
+                if (n.kind === 'review' && pathname === '/dashboard') {
+                  event.preventDefault();
+                  const queue = document.getElementById('invoice-reviews');
+                  queue?.focus({ preventScroll: true });
+                  queue?.scrollIntoView({ block: 'start' });
+                }
+              }} className="flex w-full items-start gap-3 border-b border-white/[0.07] px-4 py-3 text-right text-sm text-slate-100 last:border-0 hover:bg-orange-500/15">{n.kind === 'review' ? <FilePenLine className="mt-0.5 h-4 w-4 shrink-0 text-orange-400" /> : n.kind === 'stock' ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" /> : <CreditCard className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />}<span>{n.text}</span></Link>)}</div>}
           </div>
         </div>
       </div>
