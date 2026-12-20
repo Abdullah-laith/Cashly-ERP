@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Trash2, RotateCcw, ShieldAlert } from 'lucide-react';
-import { useUserRole, isAdminRole } from '@/lib/permissions';
+import { useUserRole } from '@/lib/permissions';
 import { soundEngine } from '@/lib/sound-engine';
 import { toast } from 'sonner';
 import { formatMoney } from '@/lib/currency';
@@ -22,7 +22,8 @@ const tabs: { id: Tab; label: string; table: string; select: string }[] = [
 ];
 
 export default function TrashPage() {
-  const { role, loading: roleLoading } = useUserRole();
+  const { can, loading: roleLoading } = useUserRole();
+  const allowed = can('delete_records');
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState<Tab>('invoices');
   const [rows, setRows] = useState<TrashRow[]>([]);
@@ -45,7 +46,7 @@ export default function TrashPage() {
     })();
   }, []);
   if (roleLoading) return <div dir="rtl" className="p-8 text-slate-400">جارٍ التحقق من الصلاحية...</div>;
-  if (!isAdminRole(role)) return <div dir="rtl" className="p-8"><Card><CardContent className="flex items-center gap-3 p-8 text-rose-300"><ShieldAlert /> هذه الصفحة متاحة للمدير فقط.</CardContent></Card></div>;
+  if (!allowed) return <div dir="rtl" className="p-8"><Card><CardContent className="flex items-center gap-3 p-8 text-rose-300"><ShieldAlert /> هذه الصفحة متاحة للمدير فقط.</CardContent></Card></div>;
 
   const restore = async (row: TrashRow) => {
     const result = active.id === 'invoices'

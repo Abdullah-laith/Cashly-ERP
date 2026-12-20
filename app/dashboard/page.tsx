@@ -117,7 +117,7 @@ export default function DashboardPage() {
   useCurrencySubscription();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { organization, organizationId, can } = useOrganization();
+  const { organization, organizationId, can, user } = useOrganization();
   const [periodSelection, setPeriodSelection] = useSharedPeriod();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [stats, setStats] = useState({ purchases: 0, expenses: 0, receivables: 0, cogs: 0, netSales: 0, cashIn: 0, previousSales: null as number | null, drawerCash: 0, debtorCount: 0 });
@@ -153,7 +153,7 @@ export default function DashboardPage() {
   const fetchDashboard = useCallback(async () => {
     const seq = ++fetchSeq.current;
     const range = periodRange(periodSelection);
-    const cacheKey = `dashboard:${organizationId || 'default'}:${range?.start.toISOString() || 'all'}:${range?.end.toISOString() || 'all'}`;
+    const cacheKey = `dashboard:${user?.id}:${organizationId || 'default'}:${range?.start.toISOString() || 'all'}:${range?.end.toISOString() || 'all'}`;
     const cached = getCached<{ invoices: Invoice[]; invoiceItems: InvoiceItem[]; stats: typeof stats; lowStock: LowStockProduct[]; debtors: ReceivableCustomer[] }>(cacheKey);
     if (cached) { setInvoices(cached.invoices); setInvoiceItems(cached.invoiceItems); setStats(cached.stats); setLowStock(cached.lowStock); setDebtors(cached.debtors); setLoading(false); }
     else setLoading(true);
@@ -217,7 +217,7 @@ export default function DashboardPage() {
     setLastUpdated(new Date());
     setLoading(false);
     setIsRefreshing(false);
-  }, [organizationId, periodSelection]);
+  }, [organizationId, periodSelection, user?.id]);
 
   useEffect(() => {
     setNow(new Date());

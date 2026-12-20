@@ -12,6 +12,7 @@ import { useOrganization } from '@/components/organization-provider';
 import { useUserRole, type Permission } from '@/lib/permissions';
 
 const menuItems = [
+  { name: 'مساحة العمل', path: '/dashboard/shift', icon: ActivityIcon },
   { name: 'لوحة التحكم', path: '/dashboard', icon: LayoutDashboard },
   {
     name: 'المبيعات', icon: Receipt, children: [
@@ -48,6 +49,7 @@ const menuItems = [
 
 // Icon tones use only the dashboard's own palette: copper, emerald, amber, rose and warm grey.
 const navTone: Record<string, string> = {
+  'مساحة العمل': '#ff9249',
   'لوحة التحكم': '#E08A52',
   'المبيعات': '#34D399',
   'العملاء': '#E8B04B',
@@ -89,7 +91,9 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
     if (path.startsWith('/dashboard/settings')) return 'manage_settings';
     return null;
   };
-  const visibleMenuItems = menuItems.map(item => item.children ? { ...item, children: item.children.filter(child => { const permission = menuPermission(child.path); return !permission || can(permission); }) } : item).filter(item => !item.children || item.children.length > 0).filter(item => { const permission = item.path ? menuPermission(item.path) : null; return !permission || can(permission); });
+  const visibleMenuItems = menuItems.map(item => item.children ? { ...item, children: item.children.filter(child => { if (child.path === '/dashboard/debts' && (!can('manage_customers') || !can('view_sales'))) return false;
+    if (child.path === '/dashboard/returns' && !can('view_sales')) return false;
+    const permission = menuPermission(child.path); return !permission || can(permission); }) } : item).filter(item => !item.children || item.children.length > 0).filter(item => { const permission = item.path ? menuPermission(item.path) : null; return !permission || can(permission); });
 
   const toggleAccordion = (name: string) => {
     setOpenItems(prev => prev.includes(name) ? prev.filter(i => i !== name) : [...prev, name]);

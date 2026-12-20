@@ -49,7 +49,7 @@ const numberValue = (value: string) => Number(normalizeDigits(value)) || 0;
 
 export default function InvoicingPage() {
   useCurrencySubscription();
-  const { organization, organizationId, can, refreshOrganization } = useOrganization();
+  const { organization, organizationId, role, can, refreshOrganization } = useOrganization();
   const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [warehouses, setWarehouses] = useState<any[]>([]);
@@ -144,7 +144,8 @@ export default function InvoicingPage() {
   }).sort((a, b) => Number((quantities.get(a.id) ?? 0) <= 0) - Number((quantities.get(b.id) ?? 0) <= 0)),
     [products, category, query, quantities]);
   const subtotal = cart.reduce((sum, line) => sum + line.price * line.qty, 0);
-  const discountNumber = numberValue(discount);
+  const allowDiscount = can('apply_discounts');
+  const discountNumber = allowDiscount ? numberValue(discount) : 0;
   const shippingNumber = delivery ? numberValue(shipping) : 0;
   const receivedNumber = numberValue(received);
   const baseCurrency = organization.default_currency || 'IQD';
@@ -218,7 +219,7 @@ export default function InvoicingPage() {
   };
   const updatePrice = (id: string, value: string) => setCart(cart.map(line => line.id === id ? { ...line, price: Math.max(0, numberValue(value)) } : line));
   const commitQtyDraft = (id: string, value: string) => { updateQty(id, numberValue(value)); setQuantityDrafts(({ [id]: _removed, ...rest }) => rest); };
-  const commitPriceDraft = (id: string, value: string) => { updatePrice(id, value); setPriceDrafts(({ [id]: _removed, ...rest }) => rest); };
+  const commitPriceDraft = (id: string, value: string) => { if (!allowDiscount) return; updatePrice(id, value); setPriceDrafts(({ [id]: _removed, ...rest }) => rest); };
   const unitPrice = (product: Product) => Number(priceMode === 'wholesale' ? product.wholesale_price || product.sell_price || 0 : product.sell_price || 0);
   const inCart = new Map(cart.map(line => [line.id, line.qty]));
   const units = cart.reduce((sum, line) => sum + line.qty, 0);
@@ -350,12 +351,19 @@ export default function InvoicingPage() {
   };
 
   const resumeInvoice = (item: any) => {
+    if (!allowDiscount && (numberValue(item.discount || '') > 0 || item.cart?.some((line: CartLine) => {
+      const product = products.find(p => p.id === line.id);
+      return !product || (line.price !== Number(product.sell_price) && line.price !== Number(product.wholesale_price || product.sell_price));
+    }))) {
+      toast.error('الفاتورة المعلّقة فيها خصم أو سعر مختلف. اطلب مراجعة المسؤول قبل استعادتها.');
+      return;
+    }
     setInvoiceNumber(item.invoiceNumber || newInvoiceNumber());
     setCart(item.cart || []); setCustomer(item.customer || { name: '', phone: '', address: '' });
     setCustomerType(item.customerType || 'in_store');
     setPaymentMethod(methodKeys.includes(item.paymentMethod) ? item.paymentMethod : 'cash');
     setPaymentCurrency(item.paymentCurrency || '');
-    setPayment(item.payment || 'cash'); setDiscount(item.discount || ''); setDiscountMode(item.discountMode || 'amount');
+    setPayment(item.payment || 'cash'); setDiscount(allowDiscount ? item.discount || '' : ''); setDiscountMode(item.discountMode || 'amount');
     setShipping(item.shipping || ''); setReceived(item.received || ''); setNotes(item.notes || '');
     if (item.warehouseId) setWarehouseId(item.warehouseId);
     if (item.treasuryId) setTreasuryId(item.treasuryId);
@@ -375,7 +383,12 @@ export default function InvoicingPage() {
     <MotionConfig reducedMotion="user">
     <div className="min-h-full p-4 lg:p-6 text-slate-100 print:bg-[#141417] print:text-slate-100">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <div><p className="text-sm text-slate-400">المبيعات / نقطة البيع</p><h1 className="text-2xl font-bold">نقطة البيع (POS)</h1></div>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-xl font-bold">نقطة البيع</h1>
+          {role === 'cashier' && <span className="pos-chip-static">كاشير</span>}
+          {!allowDiscount && <span className="text-xs text-slate-400">الأسعار حسب قائمة المتجر</span>}
+          {cart.length > 0 && <span aria-live="polite" className="rounded-lg bg-orange-500/10 px-2 py-1 text-xs text-orange-300">عدد القطع · {cart.reduce((sum, line) => sum + line.qty, 0)}</span>}
+        </div>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="pos-chip-static"><Receipt className="h-4 w-4 text-[var(--accent-ink)]" /><span className="text-slate-400">الفاتورة</span><b dir="ltr" className="tabular-nums">{invoiceNumber}</b></span>
           <label className="pos-chip-static"><CalendarDays className="h-4 w-4 text-slate-400" /><input type="date" aria-label="تاريخ الفاتورة" value={invoiceDate} onChange={e => setInvoiceDate(e.target.value)} className="bg-transparent outline-none [color-scheme:dark]" /></label>
@@ -417,7 +430,7 @@ export default function InvoicingPage() {
           <div className="relative shrink-0">
             {cart.length === 0 ? <div className="pos-empty"><ScanBarcode className="h-8 w-8 text-slate-600" /><p className="font-bold text-slate-300">السلة فارغة</p><p className="text-xs">اضغط على منتج أو امسح الباركود لإضافته</p></div> : <div className="flex flex-col gap-2"><AnimatePresence initial={false} mode="popLayout">{cart.map(line => <motion.div layout key={line.id} id={`cart-line-${line.id}`} initial={{ opacity: 0, y: -10, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, x: -48, transition: { duration: 0.16 } }} transition={{ type: 'spring', stiffness: 520, damping: 38 }} className="pos-line">
               {bump?.id === line.id && <span key={bump.n} className="pos-flash" aria-hidden="true" />}
-              <div className="flex items-start gap-2">{line.image_path ? <img src={productImageUrl(line.image_path)} alt="" className="h-10 w-10 shrink-0 rounded-lg object-contain" /> : <span className="pos-initial">{line.name.trim().charAt(0)}</span>}<div className="min-w-0 flex-1"><p className="truncate text-sm font-bold" title={line.name}>{line.name}</p><label className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400">سعر القطعة<input type="text" inputMode="decimal" placeholder="0" value={priceDrafts[line.id] ?? String(line.price)} onChange={e => setPriceDrafts({ ...priceDrafts, [line.id]: normalizeDigits(e.target.value) })} onBlur={e => commitPriceDraft(line.id, e.target.value)} className="pos-mini-input w-24 tabular-nums" /></label></div><button type="button" aria-label={`حذف ${line.name}`} data-sound="custom" onClick={() => removeLine(line)} className="pos-icon-btn"><X className="h-4 w-4" /></button></div>
+              <div className="flex items-start gap-2">{line.image_path ? <img src={productImageUrl(line.image_path)} alt="" className="h-10 w-10 shrink-0 rounded-lg object-contain" /> : <span className="pos-initial">{line.name.trim().charAt(0)}</span>}<div className="min-w-0 flex-1"><p className="truncate text-sm font-bold" title={line.name}>{line.name}</p><label className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400">سعر القطعة<input type="text" inputMode="decimal" placeholder="0" readOnly={!allowDiscount} title={allowDiscount ? "سعر الوحدة" : "السعر حسب قائمة المتجر"} value={priceDrafts[line.id] ?? String(line.price)} onChange={e => setPriceDrafts({ ...priceDrafts, [line.id]: normalizeDigits(e.target.value) })} onBlur={e => commitPriceDraft(line.id, e.target.value)} className="pos-mini-input w-24 tabular-nums" /></label></div><button type="button" aria-label={`حذف ${line.name}`} data-sound="custom" onClick={() => removeLine(line)} className="pos-icon-btn"><X className="h-4 w-4" /></button></div>
               <div className="mt-2 flex items-center justify-between gap-2"><div className="pos-stepper"><button type="button" data-sound="custom" aria-label={line.qty <= 1 ? `حذف ${line.name}` : 'إنقاص الكمية'} onClick={() => { if (line.qty <= 1) return removeLine(line); soundEngine.playDelete(); changeQty(line.id, -1); }}>{line.qty <= 1 ? <Trash2 className="h-3.5 w-3.5 text-rose-300" /> : <Minus className="h-3.5 w-3.5" />}</button><input type="text" inputMode="decimal" aria-label="الكمية" value={quantityDrafts[line.id] ?? String(line.qty)} onChange={e => setQuantityDrafts({ ...quantityDrafts, [line.id]: normalizeDigits(e.target.value) })} onBlur={e => commitQtyDraft(line.id, e.target.value)} className="tabular-nums" /><button type="button" data-sound="custom" aria-label="زيادة الكمية" onClick={() => { soundEngine.playAddCart(); changeQty(line.id, 1); }}><Plus className="h-3.5 w-3.5" /></button></div><span className="text-base font-extrabold tabular-nums text-emerald-300">{money(line.price * line.qty)}</span></div>
             </motion.div>)}</AnimatePresence></div>}
           </div>

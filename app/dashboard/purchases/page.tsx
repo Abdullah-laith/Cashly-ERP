@@ -2,6 +2,7 @@
 
 import { friendlyError } from '@/lib/friendly-error';
 import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
+import { useOrganization } from '@/components/organization-provider';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
@@ -34,6 +35,8 @@ const getSupabaseErrorMessage = (error: unknown, fallback: string) => {
 };
 
 export default function PurchasesPage() {
+  const { organizationId, user } = useOrganization();
+  const cacheKey = ['purchases', organizationId, user?.id].join(':');
   useCurrencySubscription();
   const [products, setProducts] = useState<Product[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -59,7 +62,7 @@ export default function PurchasesPage() {
   }, [purchases, period]);
 
   const loadData = async () => {
-    const cached = getCached<{ products: Product[]; suppliers: Supplier[]; warehouses: Warehouse[]; purchases: Purchase[] }>('purchases');
+    const cached = getCached<{ products: Product[]; suppliers: Supplier[]; warehouses: Warehouse[]; purchases: Purchase[] }>(cacheKey);
     if (cached) { setProducts(cached.products); setSuppliers(cached.suppliers); setWarehouses(cached.warehouses); setPurchases(cached.purchases); }
     const [{ data: productData, error: productError }, supplierResult, warehouseResult, purchaseResult] = await Promise.all([
       supabase.from('products_costed').select('*').is('deleted_at', null).order('name'),
@@ -95,11 +98,11 @@ export default function PurchasesPage() {
     setSuppliers((supplierResult.data || []) as Supplier[]);
     setWarehouses((warehouseResult.data || []) as Warehouse[]);
     setForm((current) => current.warehouseId || !warehouseResult.data?.length ? current : { ...current, warehouseId: (warehouseResult.data.find(warehouse => warehouse.is_default) || warehouseResult.data[0]).id });
-    setCached('purchases', { products: (productData || []) as Product[], suppliers: (supplierResult.data || []) as Supplier[], warehouses: (warehouseResult.data || []) as Warehouse[], purchases: purchasesWithNames as Purchase[] });
+    setCached(cacheKey, { products: (productData || []) as Product[], suppliers: (supplierResult.data || []) as Supplier[], warehouses: (warehouseResult.data || []) as Warehouse[], purchases: purchasesWithNames as Purchase[] });
     setPurchases(purchasesWithNames as Purchase[]);
   };
 
-  useEffect(() => { void loadData().catch((error) => { const message = friendlyError(error, 'تعذر تحميل سجل المشتريات'); console.error('Failed to load purchases page:', message); setMessage({ type: 'error', text: message }); }); }, []);
+  useEffect(() => { void loadData().catch((error) => { const message = friendlyError(error, 'تعذر تحميل سجل المشتريات'); console.error('Failed to load purchases page:', message); setMessage({ type: 'error', text: message }); }); }, [cacheKey]);
 
   const total = useMemo(() => {
     const quantity = Number(form.quantity) || 0;

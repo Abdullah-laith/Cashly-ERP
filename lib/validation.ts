@@ -5,7 +5,7 @@ export const email = z.string().trim().toLowerCase().pipe(z.email().max(254));
 export const password = z.string().min(8).max(128);
 const id = z.uuid();
 const fullName = z.string().trim().min(1).max(100);
-const role = z.string().max(32);
+const role = z.enum(['cashier', 'inventory', 'accountant', 'manager', 'custom']);
 // Keys are whitelisted against PERMISSIONS in the route; stale keys from older profiles must not block an edit.
 const permissions = z.record(z.string().max(64), z.boolean()).refine((map) => Object.keys(map).length <= 100);
 

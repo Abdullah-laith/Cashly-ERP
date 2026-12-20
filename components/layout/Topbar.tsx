@@ -23,18 +23,22 @@ export default function Topbar({ onMenuClick, desktopActions }: { onMenuClick?: 
   const { organization, role: dashboardRole, user, isSuperAdmin, can, subscriptionDaysRemaining } = useDashboard();
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [notices, setNotices] = useState<Notice[]>([]);
+  const [noticeData, setNotices] = useState<{ scope: string; items: Notice[] }>();
+  const stock = can('manage_inventory');
+  const finance = can('manage_finance') && can('view_sales') && can('manage_customers');
+  const scope = [user?.id, organization.organization_id, stock, finance].join(':');
+  const notices = noticeData?.scope === scope ? noticeData.items : [];
   const [name, setName] = useState('');
   const noticeBox = useRef<HTMLDivElement>(null);
   const accountBox = useRef<HTMLDivElement>(null);
 
   const loadNotices = async () => {
     const list: Notice[] = [];
-    const { data: prods } = await supabase.from('products').select('id,name,quantity,min_quantity');
+    const { data: prods } = stock ? await supabase.from('products').select('id,name,quantity,min_quantity') : { data: [] };
     for (const p of prods || []) if (Number(p.quantity) <= Number(p.min_quantity ?? 5)) list.push({ id: 'p' + p.id, kind: 'stock', href: '/dashboard/inventory', text: `مخزون منخفض: ${p.name} (${p.quantity} متبقي)` });
-    const { data: debts } = await supabase.from('invoices').select('remaining_debt').is('deleted_at', null).neq('status', 'returned').gt('remaining_debt', 0);
+    const { data: debts } = finance ? await supabase.from('invoices').select('remaining_debt').is('deleted_at', null).neq('status', 'returned').gt('remaining_debt', 0) : { data: [] };
     if (debts?.length) { const total = debts.reduce((a, d) => a + Number(d.remaining_debt), 0); list.push({ id: 'debts', kind: 'debt', href: '/dashboard/debts', text: `${debts.length} فاتورة غير مسددة بإجمالي ${total.toLocaleString('en-US')} ${currencySymbol()}` }); }
-    setNotices(list);
+    setNotices({ scope, items: list });
   };
 
   useEffect(() => {
@@ -49,7 +53,7 @@ export default function Topbar({ onMenuClick, desktopActions }: { onMenuClick?: 
     document.addEventListener('mousedown', close);
     document.addEventListener('keydown', escape);
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', escape); };
-  }, [user]);
+  }, [user, scope]);
 
   const displayName = name || 'المستخدم';
   const roleLabel = isSuperAdmin ? 'مدير النظام' : ROLE_LABELS[dashboardRole || ''] || dashboardRole || 'موظف';

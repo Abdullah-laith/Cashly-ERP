@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Search, Activity, ChevronLeft, ChevronRight } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { useUserRole, isAdminRole } from '@/lib/permissions';
+import { useUserRole } from '@/lib/permissions';
 import { formatBaghdadDateTime } from '@/lib/date-format';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -16,7 +16,8 @@ const colors: Record<string, string> = { create_sale: 'bg-emerald-500/15 text-em
 type Log = { id: string; user_id: string | null; user_name: string; action: string; entity_type: string; entity_id: string | null; details: Record<string, unknown>; created_at: string };
 
 export default function AuditLogPage() {
-  const { role, loading: roleLoading } = useUserRole();
+  const { can, loading: roleLoading } = useUserRole();
+  const allowed = can('view_audit_logs');
   const [logs, setLogs] = useState<Log[]>([]);
   // Names come from the profile behind the DB-stamped user_id; the stored user_name is whatever the member called themselves.
   const [members, setMembers] = useState<Record<string, string>>({});
@@ -32,12 +33,12 @@ export default function AuditLogPage() {
     setMembers(Object.fromEntries((profiles || []).map(profile => [profile.id, [profile.full_name, profile.email].filter(Boolean).join(' · ')])));
     setLogs((data || []) as Log[]);
   }, [page]);
-  useEffect(() => { if (isAdminRole(role)) void load(); }, [load, role]);
+  useEffect(() => { if (allowed) void load(); }, [load, allowed]);
   const memberName = useCallback((log: Log) => (log.user_id && members[log.user_id]) || log.user_name, [members]);
   const visible = useMemo(() => logs.filter(log => (action === 'all' || log.action === action) && `${memberName(log)} ${log.action} ${JSON.stringify(log.details)}`.toLowerCase().includes(search.toLowerCase())), [action, logs, memberName, search]);
   const actions = Array.from(new Set(logs.map(log => log.action)));
   if (roleLoading) return <div className="p-8" dir="rtl">جاري التحقق...</div>;
-  if (!isAdminRole(role)) return <div className="p-8 text-center" dir="rtl">ليس لديك صلاحية للوصول لهذه الصفحة</div>;
+  if (!allowed) return <div className="p-8 text-center" dir="rtl">ليس لديك صلاحية للوصول لهذه الصفحة</div>;
   return <div dir="rtl" className="min-h-screen space-y-6 bg-[#09090B] p-4 text-slate-100 sm:p-8">
     <div className="flex items-center gap-3"><div className="rounded-2xl bg-orange-500/15 p-3 text-orange-300"><Activity /></div><div><h1 className="text-2xl font-bold">سجل الحركات</h1><p className="mt-1 text-sm text-slate-400">تتبع العمليات الحساسة التي نفذها فريقك.</p></div></div>
     <div className="flex flex-wrap gap-3"><div className="relative min-w-64 flex-1"><Search className="absolute right-3 top-3 h-4 w-4 text-slate-400" /><Input value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} placeholder="بحث باسم الموظف أو التفاصيل..." className="bg-[#141417] pr-10" /></div><select value={action} onChange={e => { setAction(e.target.value); setPage(1); }} className="rounded-xl border border-white/[0.07] bg-[#141417] px-4 py-2 text-sm"><option value="all">كل الحركات</option>{actions.map(item => <option key={item} value={item}>{labels[item] || item}</option>)}</select></div>
