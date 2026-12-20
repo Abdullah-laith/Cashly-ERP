@@ -77,7 +77,7 @@ export function canAccessRoute(profile: StaffProfile, pathname: string) {
   pathname = pathname.replace(/\/+$/, '');
   if (pathname === '/dashboard/debts' && (!hasPermission(profile, 'view_sales') || !hasPermission(profile, 'manage_customers'))) return false;
   if (pathname === '/dashboard/returns' && !hasPermission(profile, 'view_sales')) return false;
-  if (pathname === '/dashboard/shift') return PERMISSIONS.some(key=>hasPermission(profile,key));
+  if (pathname === '/dashboard/shift') return !profile.is_super_admin && profile.role !== 'owner' && profile.role !== 'admin' && PERMISSIONS.some(key => hasPermission(profile, key));
   if (pathname === '/dashboard/account') return true;
   if (pathname === '/dashboard/admin') return profile.is_super_admin === true;
   if (pathname === '/dashboard') return hasPermission(profile, 'view_dashboard_profits');

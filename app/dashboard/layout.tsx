@@ -38,7 +38,9 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
 
   const actor = user && profile?.id === user.id ? { ...profile, role, is_super_admin: isSuperAdmin, is_active: isAccountActive } : null;
   const accessDenied = canAccessRoute(actor, pathname) ? null : firstAllowedRoute(actor) || '/login';
-  const redirect = pathname === '/dashboard' && actor && isAccountActive ? (accessDenied && canAccessRoute(actor, '/dashboard/shift') ? '/dashboard/shift' : accessDenied) : null;
+  const redirect = pathname === '/dashboard/shift' && accessDenied && canAccessRoute(actor, '/dashboard')
+    ? '/dashboard'
+    : pathname === '/dashboard' && actor && isAccountActive ? (accessDenied && canAccessRoute(actor, '/dashboard/shift') ? '/dashboard/shift' : accessDenied) : null;
   useEffect(() => {
     if (!loading && !checkingOnboarding && redirect) window.location.replace(redirect);
   }, [loading, checkingOnboarding, redirect]);

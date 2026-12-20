@@ -203,17 +203,20 @@ export function CorrectionDialog({
   );
 }
 export function ReviewQueue({ saved }: { saved: () => void }) {
-  const { profile, user, organizationId } = useOrganization();
+  const { profile, user, organizationId, isOwner } = useOrganization();
   const uid = user?.id;
   const { review, request } = invoiceAccess(profile, uid);
   const enabled = !!organizationId && (review || request);
   const [items, set] = useState<Request[]>([]);
+  const [total, setTotal] = useState<number | null>(null);
   const [version, refresh] = useState(0);
   useEffect(() => {
     const reload = () => refresh((v) => v + 1);
-    window.addEventListener("invoice-correction-saved", reload);
-    return () => window.removeEventListener("invoice-correction-saved", reload);
-  }, []);
+    const events = ["invoice-correction-saved"];
+    if (isOwner) events.push("focus", "online", "check-invoice-reviews");
+    events.forEach(event => window.addEventListener(event, reload));
+    return () => events.forEach(event => window.removeEventListener(event, reload));
+  }, [isOwner]);
   const [busy, lock] = useState(false);
   const [note, say] = useState("");
   useEffect(() => {
@@ -221,15 +224,16 @@ export function ReviewQueue({ saved }: { saved: () => void }) {
     let active = true;
     let q = supabase
       .from("invoice_corrections")
-      .select("id,original,proposed,reason,state,requested_by,requested_name")
+      .select("id,original,proposed,reason,state,requested_by,requested_name", review ? { count: "exact" } : {})
       .eq("organization_id", organizationId)
       .order("created_at", { ascending: false })
       .limit(30);
     q = review ? q.eq("state", "pending") : q.eq("requested_by", uid);
-    void q.then(({ data, error }) => {
+    void q.then(({ data, error, count }) => {
       if (active) {
         set(data || []);
-        if (error) say("تعذّر تحميل طلبات التصحيح");
+        setTotal(error ? null : count ?? data?.length ?? 0);
+        say(previous => error ? "تعذّر تحميل طلبات التصحيح" : previous === "تعذّر تحميل طلبات التصحيح" ? "" : previous);
       }
     });
     return () => {
@@ -254,27 +258,29 @@ export function ReviewQueue({ saved }: { saved: () => void }) {
         return;
       }
       say(accept ? "تم اعتماد التصحيح" : "تم رفض الطلب");
-      refresh((n) => n + 1);
+      window.dispatchEvent(new Event("invoice-correction-saved"));
       saved();
     } finally {
       lock(false);
     }
   }
   return (
-    <section className="mb-4 rounded-xl border border-white/10 bg-zinc-900 p-3 text-sm">
+    <section id="invoice-reviews" tabIndex={-1} className="scroll-mt-24 mb-4 rounded-xl border border-white/10 bg-zinc-900 p-3 text-sm">
       <div className="flex items-center justify-between">
-        <b>طلبات التصحيح · {items.length}</b>
+        <b>{isOwner ? "طلبات تعديل الفواتير" : "طلبات التصحيح"} · {total ?? "…"}</b>
         <button
           disabled={busy}
           onClick={() => {
             say("");
-            refresh((n) => n + 1);
+            if (isOwner) window.dispatchEvent(new Event("check-invoice-reviews"));
+            else refresh((n) => n + 1);
           }}
         >
           تحديث الطلبات
         </button>
       </div>
       {note && <p role="status">{note}</p>}
+      {total != null && total > items.length && <p>تظهر أحدث {items.length} طلبات</p>}
       {items.map(
         ({
           id,

@@ -76,7 +76,7 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
     if (activeGroup) setOpenItems([activeGroup.name]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname]);
-  const { role, can } = useUserRole();
+  const { role, can, isOwner } = useUserRole();
   const menuPermission = (path: string): Permission | null => {
     if (path === '/dashboard') return 'view_dashboard_profits';
     if (path.startsWith('/dashboard/invoicing')) return 'pos_sell';
@@ -91,7 +91,7 @@ export default function Sidebar({ settings, onNavigate }: { settings?: any; onNa
     if (path.startsWith('/dashboard/settings')) return 'manage_settings';
     return null;
   };
-  const visibleMenuItems = menuItems.map(item => item.children ? { ...item, children: item.children.filter(child => { if (child.path === '/dashboard/debts' && (!can('manage_customers') || !can('view_sales'))) return false;
+  const visibleMenuItems = menuItems.filter(item => !isOwner || item.path !== '/dashboard/shift').map(item => item.children ? { ...item, children: item.children.filter(child => { if (child.path === '/dashboard/debts' && (!can('manage_customers') || !can('view_sales'))) return false;
     if (child.path === '/dashboard/returns' && !can('view_sales')) return false;
     const permission = menuPermission(child.path); return !permission || can(permission); }) } : item).filter(item => !item.children || item.children.length > 0).filter(item => { const permission = item.path ? menuPermission(item.path) : null; return !permission || can(permission); });
 

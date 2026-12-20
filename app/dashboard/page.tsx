@@ -7,6 +7,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import { ReviewQueue } from '@/components/invoices/Corrections';
 import { useOrganization } from '@/components/organization-provider';
 import { PaymentMark } from '@/components/PaymentMethod';
 import { printInvoicePDF, type InvoiceData } from '@/lib/print-engine';
@@ -117,7 +118,7 @@ export default function DashboardPage() {
   useCurrencySubscription();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { organization, organizationId, can, user } = useOrganization();
+  const { organization, organizationId, can, user, isOwner } = useOrganization();
   const [periodSelection, setPeriodSelection] = useSharedPeriod();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [stats, setStats] = useState({ purchases: 0, expenses: 0, receivables: 0, cogs: 0, netSales: 0, cashIn: 0, previousSales: null as number | null, drawerCash: 0, debtorCount: 0 });
@@ -349,6 +350,7 @@ export default function DashboardPage() {
         <PeriodNavigator value={periodSelection} onChange={updatePeriodSelection} />
       </div>
     </section>
+    {isOwner && <ReviewQueue key={user?.id + ':' + organizationId} saved={fetchDashboard} />}
     {loading ? <CardSkeleton /> : <section className="grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label="مؤشرات الأداء">{kpiCards.map(({ title, value, href, icon: Icon, tone, note, spark }, index) => <Link key={title} href={href} className="group block min-w-0 cursor-pointer rounded-2xl" aria-label={`${title}: ${money(value)}`} style={{ animationDelay: `${index * 70}ms` }}>
       <Card className={`card-3d kpi-card tone-${tone} h-full border border-white/[0.07] bg-[#141417] shadow-lg rounded-2xl transition-all duration-300 group-hover:-translate-y-1 group-hover:border-[#3F3F46] group-hover:shadow-md group-active:scale-[0.985]`}>
         <CardContent className="kpi-row flex items-start gap-3 p-3 sm:p-4">
