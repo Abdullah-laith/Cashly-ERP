@@ -1,5 +1,6 @@
 'use client';
 
+import {Exchange} from '@/components/invoices/Exchange';
 import {CorrectionDialog, ReviewQueue} from '@/components/invoices/Corrections';
 import { friendlyError } from '@/lib/friendly-error';
 import { currencySymbol, getSystemCurrency, useCurrencySubscription } from '@/lib/currency';
@@ -82,6 +83,7 @@ export default function SalesHistoryPage() {
   const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
   const [loading, setLoading] = useState(true);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [exchange,swap]=useState<Invoice|null>(null);
   const [confirmReturn, setConfirmReturn] = useState<string | null>(null);
   const [returning, setReturning] = useState(false);
   const [returnReason, setReturnReason] = useState('الزبون لم يرد / مغلق');
@@ -399,6 +401,7 @@ export default function SalesHistoryPage() {
                           <DropdownMenuItem onClick={async () => { const lines = await loadInvoiceLines(inv); shareInvoiceViaWhatsApp({ invoiceNumber: inv.invoice_number || inv.id.slice(0, 8), createdAt: inv.created_at, customerName: inv.customer_name || 'عميل نقدي', customerPhone: inv.customer_phone || undefined, customerType: inv.customer_type || 'in_store', paymentMethod: inv.payment_method, paymentType: inv.payment_type === 'آجل' ? 'credit' : 'cash', lines: lines.length ? lines : (inv.items || []).map(item => ({ name: item.name, qty: Number(item.quantity || 0), price: Number(item.price || 0) })), subtotal: Number(inv.subtotal_amount ?? inv.total_amount ?? 0), discount: Number(inv.discount_amount || 0), discountMode: inv.discount_mode || 'amount', shipping: Number(inv.shipping_amount || 0), total: Number(inv.total_amount || 0), currency: getSystemCurrency(), paymentCurrency: inv.payment_currency, exchangeRate: inv.exchange_rate, rateCurrency: organization.secondary_currency }, organization); }}><MessageCircle className="h-4 w-4" /> إرسال واتساب</DropdownMenuItem>
                           {canCorrect(inv) && <DropdownMenuItem onClick={()=>correct(inv)}><Pencil className="h-4 w-4" /> {direct?'تعديل فاتورتي':'طلب تصحيح'}</DropdownMenuItem>}
                           {fullEdit && inv.status !== 'returned' && <DropdownMenuItem onClick={() => void openEdit(inv)}><Pencil className="h-4 w-4" /> تعديل الفاتورة</DropdownMenuItem>}
+                          {canReturn && can('pos_sell') && inv.payment_type==='نقدي' && !Number(inv.remaining_debt) && inv.status!=='returned' && inv.warehouse_id && <DropdownMenuItem onClick={()=>swap(inv)}><RotateCcw className="h-4 w-4"/> استبدال منتج</DropdownMenuItem>}
                           {canReturn && inv.status !== 'returned' && <DropdownMenuItem onClick={() => { setConfirmReturn(inv.id); setReturnReason('الزبون لم يرد / مغلق'); setRestoreStock(true); void loadReturnItems(inv.id); }}><RotateCcw className="h-4 w-4" /> إرجاع الفاتورة</DropdownMenuItem>}
                           {canDelete && <><DropdownMenuSeparator /><DropdownMenuItem variant="destructive" onClick={() => setConfirmDelete(inv.id)} className="text-rose-300"><Trash2 className="h-4 w-4" /> حذف الفاتورة</DropdownMenuItem></>}
                         </DropdownMenuContent>
@@ -417,6 +420,12 @@ export default function SalesHistoryPage() {
 
       {previewInvoice && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" onClick={() => setPreviewInvoice(null)}><Card className="w-full max-w-md bg-[#141417] p-6" dir="rtl" onClick={e => e.stopPropagation()}><h3 className="mb-4 text-lg font-bold">فاتورة {previewInvoice.invoice_number || previewInvoice.id.slice(0, 8)}</h3><dl className="space-y-2 text-sm tabular-nums">{([['العميل', previewInvoice.customer_name || 'عميل نقدي'], ['الهاتف', previewInvoice.customer_phone || '—'], ['التاريخ', `${formatBaghdadDateTime(previewInvoice.created_at).date} ${formatBaghdadDateTime(previewInvoice.created_at).time}`], ['نوع الدفع', previewInvoice.payment_type === 'آجل' ? 'آجل' : 'نقدي'], ['طريقة الدفع', <PaymentMark key="method" method={previewInvoice.payment_method} />], ['المخزن', previewInvoice.warehouse_name || 'غير محدد'], ['المتبقي', `${Number(previewInvoice.remaining_debt || 0).toLocaleString('en-US')} ${currencySymbol()}`], ['الإجمالي', `${Number(previewInvoice.total_amount || 0).toLocaleString('en-US')} ${currencySymbol()}`]] as const).map(([k, v]) => <div key={k} className="flex justify-between border-b border-white/[0.07] pb-1"><dt className="text-slate-400">{k}</dt><dd className="font-semibold">{v}</dd></div>)}</dl><div className="mt-5 flex justify-end gap-2"><Button variant="outline" onClick={() => void printSingleInvoice(previewInvoice)}><Printer className="h-4 w-4" /> طباعة</Button><Button variant="ghost" onClick={() => setPreviewInvoice(null)}>إغلاق</Button></div></Card></div>}
 
+      {exchange&&canReturn&&can('pos_sell')&&<Exchange invoice={exchange} close={()=>swap(null)} saved={message=>{
+        swap(null); showToast(message);
+        for(const key of ['sales','products','dashboard','customers'])invalidateCache(key);
+        window.dispatchEvent(new Event('cashly-data-changed'));
+        void fetchInvoices();
+      }}/>}
       {confirmReturn && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#18181B]/30 p-4 backdrop-blur-sm">
           <Card className="w-full max-w-lg border-rose-100 bg-[#141417] p-6 shadow-2xl" dir="rtl">

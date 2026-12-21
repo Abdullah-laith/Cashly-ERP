@@ -1,7 +1,7 @@
 import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import { paymentMethodLabel, exchangeRows, type InvoiceData, type InvoiceOrganization } from '@/lib/print-engine';
 
-const normalizeIraqiPhone = (phone?: string) => {
+export const normalizeIraqiPhone = (phone?: string) => {
   const digits = (phone || '').replace(/\D/g, '');
   if (!digits) return '';
   if (digits.startsWith('00964')) return digits.slice(2);

@@ -1,4 +1,5 @@
 'use client';
+import {DrawerShifts} from '@/components/StoreControls';
 
 import { useEffect, useMemo, useState } from 'react';
 import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
@@ -70,6 +71,7 @@ export default function CashClosingPage() {
 
   return <div dir="rtl" className="min-h-screen space-y-6 bg-[#09090B] p-4 text-slate-100 md:p-8 print:bg-[#141417]">
     <div className="flex flex-wrap items-start justify-between gap-4 print:hidden"><div><p className="text-sm font-medium text-orange-300">المالية / الصندوق</p><h1 className="mt-1 text-3xl font-black">تقفيل الصندوق</h1><p className="mt-2 text-sm text-slate-400">راجع حركة اليوم، طابق النقد الفعلي، وأصدر تقرير Z-Report واضحاً.</p></div><Button variant="outline" onClick={() => void loadData()} disabled={loading}><RefreshCw className="ml-2 h-4 w-4" /> تحديث البيانات</Button></div>
+    <DrawerShifts key={organizationId} />
     {unavailable && !loading ? <p role="alert">تعذر التحقق من رصيد الصندوق. حدّث البيانات قبل التقفيل.</p> : loading ? <div className="rounded-2xl border border-white/[0.07] bg-[#141417] p-10 text-center text-slate-400">جاري تحميل حركة الصندوق...</div> : <>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">{cards.map(card => <Card key={card.label} className="border-white/[0.07] bg-[#141417] shadow-sm"><CardContent className="flex items-center justify-between p-5"><div><p className="text-sm text-slate-400">{card.label}</p><p className="mt-2 text-2xl font-black">{money(card.value)}</p></div><span className={`rounded-2xl p-3 ${card.className}`}><card.icon className="h-6 w-6" /></span></CardContent></Card>)}</div>
       <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">

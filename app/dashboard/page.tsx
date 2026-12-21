@@ -1,5 +1,7 @@
 'use client';
+import {SaleRequests} from '@/components/StoreControls';
 
+import {Setup, EndDay} from '@/components/OwnerTools';
 import { currencySymbol, formatMoney, getSystemCurrency, useCurrencySubscription } from '@/lib/currency';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -53,6 +55,7 @@ type Point = { key: string; label: string; amount: number; profit: number; invoi
 const BAGHDAD_TIME_ZONE = 'Asia/Baghdad';
 const IQD = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 const money = (value: number) => formatMoney(value);
+const merchandise = (invoice: Invoice) => Math.max(0, Number(invoice.total_amount) - Number(invoice.shipping_amount || 0));
 const compactMoney = money;
 const compactAxisMoney = (value: number) => {
   const absolute = Math.abs(value);
@@ -121,6 +124,7 @@ export default function DashboardPage() {
   const { organization, organizationId, can, user, isOwner } = useOrganization();
   const [periodSelection, setPeriodSelection] = useSharedPeriod();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [dayIncomplete, setDayIncomplete] = useState(false);
   const [stats, setStats] = useState({ purchases: 0, expenses: 0, receivables: 0, cogs: 0, netSales: 0, cashIn: 0, previousSales: null as number | null, drawerCash: 0, debtorCount: 0 });
   const [lowStock, setLowStock] = useState<LowStockProduct[]>([]);
   const [debtors, setDebtors] = useState<ReceivableCustomer[]>([]);
@@ -193,17 +197,15 @@ export default function DashboardPage() {
       setIsRefreshing(false);
       return;
     }
+    setDayIncomplete([invoiceResult, itemsResult, expensesResult, expenseVouchersResult].some(r=>(r.data?.length||0)>=1000));
     const activeInvoices = (invoiceResult.data || []).filter(invoice => invoice.status !== 'returned');
     // Returned invoices are excluded from sales, so their lines must not count toward cost either.
     const activeIds = new Set(activeInvoices.map(invoice => invoice.id));
     const rows = ((itemsResult.data || []) as unknown as InvoiceItem[]).filter(item => activeIds.has(item.invoice_id));
     const sum = (values: Array<unknown>): number => values.reduce<number>((total, value) => total + Number(value || 0), 0);
     const cogs = rows.reduce((total, item) => total + Number(item.quantity || 0) * (Number(item.cost_price || 0) || Number(item.products?.cost_price || item.products?.buy_price || 0)), 0);
-    const netSales = activeInvoices.reduce((total, invoice) => {
-      const subtotal = Number(invoice.subtotal_amount || 0) || Number(invoice.total_amount || 0) - Number(invoice.shipping_amount || 0);
-      const discount = invoice.discount_mode === 'percent' ? subtotal * Number(invoice.discount_amount || 0) / 100 : Number(invoice.discount_amount || 0);
-      return total + Math.max(0, subtotal - discount);
-    }, 0);
+    // The posted total already includes any fixed or percentage discount.
+    const netSales = activeInvoices.reduce((total, invoice) => total + merchandise(invoice), 0);
     const cashSales = activeInvoices.filter(invoice => invoice.payment_type === 'cash' || invoice.payment_type === 'نقدي').reduce((total, invoice) => total + Number(invoice.total_amount || 0), 0);
     setInvoices(activeInvoices);
     setInvoiceItems(rows);
@@ -258,7 +260,7 @@ export default function DashboardPage() {
       const amount = matching.reduce((sum, invoice) => sum + Number(invoice.total_amount || 0), 0);
       const invoiceIds = new Set(matching.map(invoice => invoice.id));
       const pointCogs = invoiceItems.filter(item => invoiceIds.has(item.invoice_id)).reduce((sum, item) => sum + Number(item.quantity || 0) * (Number(item.cost_price || 0) || Number(item.products?.cost_price || item.products?.buy_price || 0)), 0);
-      const pointNetSales = matching.reduce((sum, invoice) => { const subtotal = Number(invoice.subtotal_amount || 0) || Number(invoice.total_amount || 0) - Number(invoice.shipping_amount || 0); const discount = invoice.discount_mode === 'percent' ? subtotal * Number(invoice.discount_amount || 0) / 100 : Number(invoice.discount_amount || 0); return sum + Math.max(0, subtotal - discount); }, 0);
+      const pointNetSales = matching.reduce((sum, invoice) => sum + merchandise(invoice), 0);
       const labelStep = period === 'today' ? 3 : period === 'year' || period === 'all' ? 1 : Math.max(1, Math.ceil(count / 7));
       const shouldShowLabel = period === 'year' || period === 'all' || index === 0 || index === count - 1 || index % labelStep === 0;
       const label = period === 'today' ? `${String(index).padStart(2, '0')}:00` : period === 'year' || period === 'all' ? date.toLocaleDateString('ar-IQ-u-nu-latn', { month: 'short', timeZone: 'Asia/Baghdad' }) : baghdadDateKey(date).slice(5).split('-').reverse().join('/');
@@ -350,6 +352,9 @@ export default function DashboardPage() {
         <PeriodNavigator value={periodSelection} onChange={updatePeriodSelection} />
       </div>
     </section>
+    {isOwner && organizationId && <Setup key={organizationId+organization.default_currency} store={organizationId} base={organization.default_currency||'IQD'}/>}
+    {isOwner && organizationId && period==='today' && !loading && !isRefreshing && !loadError && (dayIncomplete?<p role="alert">تجاوزت البيانات حد تقرير اليوم المختصر، راجع السجلات قبل التقفيل.</p>:<EndDay key={organizationId+periodSelection.date} store={organizationId} date={periodSelection.date} sales={stats.netSales} expenses={stats.expenses} profit={profit}/>)}
+    {isOwner && <SaleRequests key={'limits:' + user?.id + ':' + organizationId} />}
     {isOwner && <ReviewQueue key={user?.id + ':' + organizationId} saved={fetchDashboard} />}
     {loading ? <CardSkeleton /> : <section className="grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label="مؤشرات الأداء">{kpiCards.map(({ title, value, href, icon: Icon, tone, note, spark }, index) => <Link key={title} href={href} className="group block min-w-0 cursor-pointer rounded-2xl" aria-label={`${title}: ${money(value)}`} style={{ animationDelay: `${index * 70}ms` }}>
       <Card className={`card-3d kpi-card tone-${tone} h-full border border-white/[0.07] bg-[#141417] shadow-lg rounded-2xl transition-all duration-300 group-hover:-translate-y-1 group-hover:border-[#3F3F46] group-hover:shadow-md group-active:scale-[0.985]`}>

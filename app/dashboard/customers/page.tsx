@@ -1,4 +1,5 @@
 'use client';
+import {SaleLimit} from '@/components/StoreControls';
 import { friendlyError } from '@/lib/friendly-error';
 import { formatMoney, useCurrencySubscription } from '@/lib/currency';
 import { useState, useEffect, useMemo } from 'react';
@@ -151,6 +152,7 @@ export default function CustomersPage() {
         <div><p className="customers-kicker">دليل العملاء</p><h1>إدارة العملاء</h1><p>تابع بيانات زبائنك ورتّبها حسب مكان وطريقة التواصل.</p></div>
         {canAdd && <Button onClick={() => router.push('/dashboard/customers/new')} className="customers-add-button"><Plus className="ml-2 w-4 h-4" /> إضافة عميل جديد</Button>}
       </div>
+      <SaleLimit key={organizationId} kind="credit" items={customers.map(c=>({id:c.id,name:c.name+(c.phone?" · "+c.phone:"")}))} />
       <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">{([
         ['عدد العملاء', customers.length.toLocaleString('en-US'), 'text-slate-100', 'all'],
         ['عملاء عليهم دين', debtors.length.toLocaleString('en-US'), 'text-orange-300', 'debt'],
