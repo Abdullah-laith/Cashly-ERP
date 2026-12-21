@@ -1,5 +1,6 @@
 'use client';
 
+import { useRegistrations } from './useRegistrations';
 import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import { AlertTriangle, ArrowRight, Bell, FilePenLine, ChevronDown, CreditCard, Copy, LogOut, Menu, Settings, ShieldCheck, User, UserRound } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -14,7 +15,7 @@ import { invoiceAccess, ROLE_LABELS } from '@/lib/permissions';
 import { getWhatsAppUrl, INSTAGRAM_URL } from '@/lib/support';
 import { InstagramIcon } from '@/components/ui/InstagramIcon';
 
-type Notice = { id: string; text: string; href: string; kind: 'stock' | 'debt' | 'review' };
+type Notice = { id: string; text: string; href: string; kind: 'stock' | 'debt' | 'review' | 'signup' };
 
 export default function Topbar({ onMenuClick, desktopActions }: { onMenuClick?: () => void; desktopActions?: React.ReactNode }) {
   useCurrencySubscription();
@@ -26,32 +27,52 @@ export default function Topbar({ onMenuClick, desktopActions }: { onMenuClick?: 
   const [noticeData, setNotices] = useState<{ scope: string; items: Notice[] }>();
   const stock = can('manage_inventory');
   const finance = can('manage_finance') && can('view_sales') && can('manage_customers');
-  const ownerReview = isOwner && invoiceAccess(profile, user?.id).review;
-  const scope = [user?.id, organizationId, stock, finance, ownerReview].join(':');
-  const [pending, setPending] = useState<{ scope: string; count: number }>();
+  const review = invoiceAccess(profile, user?.id).review;
+  const limits = isOwner || (dashboardRole === 'manager' && can('approve_invoice_edits') && can('view_sales'));
+  const scope = [user?.id, organizationId, stock, finance, review, limits].join(':');
+  const [pending, setPending] = useState<{ scope: string; invoices: number; sales: number }>();
+  const registrations = useRegistrations(isSuperAdmin ? user?.id : undefined);
   const notices = noticeData?.scope === scope ? [...noticeData.items] : [];
-  if (ownerReview && pending?.scope === scope && pending.count > 0) {
-    notices.unshift({ id: 'reviews', kind: 'review', href: '/dashboard', text: 'طلبات تعديل الفواتير بانتظارك · ' + pending.count });
+  const href = isOwner ? '/dashboard' : '/dashboard/shift';
+  if (registrations.count) notices.unshift({ id: 'registrations', kind: 'signup', href: '/dashboard/admin',
+    text: 'حسابات جديدة · ' + (registrations.count > 50 ? 'أكثر من 50' : registrations.count) });
+  if (pending?.scope === scope) {
+    if (review && pending.invoices) notices.unshift({ id: 'invoice-reviews', kind: 'review', href, text: 'طلبات تعديل الفواتير بانتظارك · ' + pending.invoices });
+    if (limits && pending.sales) notices.unshift({ id: 'sale-reviews', kind: 'review', href, text: 'طلبات تجاوز حد الخصم أو الدين · ' + pending.sales });
   }
 
   useEffect(() => {
-    if (!ownerReview || !organizationId) return;
+    if ((!review && !limits) || !organizationId) return;
     let latest = 0;
     const reload = async () => {
+      if (document.hidden || !navigator.onLine) return;
       const seq = ++latest;
-      const { count, error } = await supabase.from('invoice_corrections')
-        .select('id', { count: 'exact', head: true })
+      const query = (table: string) => supabase.from(table).select('id', { count: 'exact', head: true })
         .eq('organization_id', organizationId).eq('state', 'pending');
-      if (latest === seq && !error) setPending({ scope, count: count ?? 0 });
+      const [a, b] = await Promise.all([
+        review ? query('invoice_corrections') : null,
+        limits ? query('sale_exceptions').gt('created_at', new Date(Date.now() - 1800000).toISOString()) : null
+      ]);
+      if (latest !== seq) return;
+      setPending(old => ({
+        scope,
+        invoices: a?.count ?? (old?.scope === scope ? old.invoices : 0),
+        sales: b?.count ?? (old?.scope === scope ? old.sales : 0),
+      }));
+      window.dispatchEvent(new CustomEvent('cashly-review-counts', {detail: { invoices: a?.count, sales: b?.count }}));
     };
     void reload();
+    const timer = window.setInterval(reload, 60000);
     const events = ['focus', 'online', 'invoice-correction-saved', 'check-invoice-reviews'];
+    document.addEventListener('visibilitychange', reload);
     events.forEach(event => window.addEventListener(event, reload));
     return () => {
       latest++;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', reload);
       events.forEach(event => window.removeEventListener(event, reload));
     };
-  }, [scope, organizationId, ownerReview]);
+  }, [scope, organizationId, review, limits]);
   const [name, setName] = useState('');
   const noticeBox = useRef<HTMLDivElement>(null);
   const accountBox = useRef<HTMLDivElement>(null);
@@ -136,13 +157,14 @@ export default function Topbar({ onMenuClick, desktopActions }: { onMenuClick?: 
             <button type="button" aria-label="الإشعارات" title="الإشعارات" aria-expanded={noticeOpen} onClick={() => { if (!noticeOpen) { void loadNotices(); window.dispatchEvent(new Event('check-invoice-reviews')); } setNoticeOpen((value) => !value); }} className="icon-button relative"><Bell className="h-5 w-5" />{notices.length > 0 && <span className="absolute right-1 top-1 min-w-4 rounded-full bg-rose-500 px-1 text-center text-[10px] leading-4 text-white">{notices.length}</span>}</button>
             {noticeOpen && <div className="glass-popover absolute left-0 z-50 mt-2 max-h-96 w-80 overflow-y-auto rounded-2xl"><div className="border-b border-white/[0.07] px-4 py-3 text-sm font-bold">الإشعارات</div>{notices.length === 0 && <div className="px-4 py-6 text-center text-sm text-slate-400">لا توجد إشعارات</div>}{notices.map((n) => <Link key={n.id} href={n.href} onClick={(event) => {
                 setNoticeOpen(false);
-                if (n.kind === 'review' && pathname === '/dashboard') {
+                if (n.kind === 'signup') registrations.markSeen();
+                if (n.kind === 'review' && pathname === n.href) {
                   event.preventDefault();
-                  const queue = document.getElementById('invoice-reviews');
+                  const queue = document.getElementById(n.id);
                   queue?.focus({ preventScroll: true });
                   queue?.scrollIntoView({ block: 'start' });
                 }
-              }} className="flex w-full items-start gap-3 border-b border-white/[0.07] px-4 py-3 text-right text-sm text-slate-100 last:border-0 hover:bg-orange-500/15">{n.kind === 'review' ? <FilePenLine className="mt-0.5 h-4 w-4 shrink-0 text-orange-400" /> : n.kind === 'stock' ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" /> : <CreditCard className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />}<span>{n.text}</span></Link>)}</div>}
+              }} className="flex w-full items-start gap-3 border-b border-white/[0.07] px-4 py-3 text-right text-sm text-slate-100 last:border-0 hover:bg-orange-500/15">{n.kind === 'signup' ? <UserRound className="h-5 w-5 text-orange-400" /> : n.kind === 'review' ? <FilePenLine className="mt-0.5 h-4 w-4 shrink-0 text-orange-400" /> : n.kind === 'stock' ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" /> : <CreditCard className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />}<span>{n.text}</span></Link>)}</div>}
           </div>
         </div>
       </div>

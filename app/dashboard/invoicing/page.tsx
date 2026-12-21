@@ -1,4 +1,5 @@
 'use client';
+import HelpTip from '@/components/HelpTip';
 
 import { friendlyError } from '@/lib/friendly-error';
 import { CURRENCIES, currencyDecimals, currencySymbol, formatMoney, rateLabel, strongWeak, unitsPer, useCurrencySubscription } from '@/lib/currency';
@@ -405,7 +406,7 @@ export default function InvoicingPage() {
     <div className="min-h-full p-4 lg:p-6 text-slate-100 print:bg-[#141417] print:text-slate-100">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-xl font-bold">نقطة البيع</h1>
+          <div className="flex items-center gap-1"><h1 className="text-xl font-bold">نقطة البيع</h1><HelpTip title="نقطة البيع">اختر المخزن ثم أضف المنتج بالضغط عليه أو بمسح الباركود. اختر طريقة الدفع الفعلية وراجع الإجمالي. تعليق الفاتورة يحفظها لإكمالها لاحقاً ولا يسجّل بيعاً.</HelpTip></div>
           {role === 'cashier' && <span className="pos-chip-static">كاشير</span>}
           {!allowDiscount && <span className="text-xs text-slate-400">الأسعار حسب قائمة المتجر</span>}
           {cart.length > 0 && <span aria-live="polite" className="rounded-lg bg-orange-500/10 px-2 py-1 text-xs text-orange-300">عدد القطع · {cart.reduce((sum, line) => sum + line.qty, 0)}</span>}

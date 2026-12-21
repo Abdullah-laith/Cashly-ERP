@@ -1,4 +1,5 @@
 'use client';
+import HelpTip from '@/components/HelpTip';
 
 import { friendlyError } from '@/lib/friendly-error';
 import Link from 'next/link';
@@ -218,7 +219,7 @@ export default function DebtsPage() {
   };
 
   return <div dir="rtl" className="min-h-screen space-y-6 bg-[#09090B] p-4 text-slate-100 md:p-8">
-    <header className="flex flex-wrap items-end justify-between gap-4"><div><p className="mb-1 text-sm font-bold text-orange-400">المالية والتحصيل</p><h1 className="text-3xl font-bold">مركز الديون والتحصيل</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">تابع الأرصدة المتبقية، سجّل الدفعات، وراجع وصولات التحصيل من مكان واحد.</p></div><Link href="/dashboard/invoicing" className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#F97316] px-4 text-sm font-bold text-white"><Plus className="h-4 w-4" /> إنشاء فاتورة جديدة</Link></header>
+    <header className="flex flex-wrap items-end justify-between gap-4"><div><p className="mb-1 text-sm font-bold text-orange-400">المالية والتحصيل</p><div className="flex items-center gap-1"><h1 className="text-3xl font-bold">مركز الديون والتحصيل</h1><HelpTip title="مركز الديون والتحصيل">اختر الزبون وراجع الفواتير غير المسدّدة. عند استلام دفعة، سجّل المبلغ وطريقة الدفع مرة واحدة ثم راجع الرصيد المتبقي. سقف الدين يحدد مقدار الدين المسموح للزبون.</HelpTip></div><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">تابع الأرصدة المتبقية، سجّل الدفعات، وراجع وصولات التحصيل من مكان واحد.</p></div><Link href="/dashboard/invoicing" className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#F97316] px-4 text-sm font-bold text-white"><Plus className="h-4 w-4" /> إنشاء فاتورة جديدة</Link></header>
     {error && <p role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/15 p-3 text-sm text-rose-300">{error}</p>}
     <section className="grid gap-4 md:grid-cols-3" aria-label="ملخص الديون"><Summary label="إجمالي الديون لنا" value={totalCustomerDebt} tone="orange" detail={`${customers.length.toLocaleString('en-US')} زبون مدين`} /><Summary label="إجمالي الديون علينا" value={totalSupplierDebt} tone="rose" detail={`${suppliers.length.toLocaleString('en-US')} مورد مستحق`} /><Summary label={`المحصّل — ${periodSelectionLabel(period)}`} value={collectedThisMonth} tone="emerald" detail="سندات قبض مسجلة" /></section>
     <section className="overflow-hidden rounded-2xl border border-white/[0.07] bg-[#141417]"><div className="flex flex-wrap items-center gap-2 border-b border-white/[0.07] p-3"><TabButton active={tab === 'customers'} onClick={() => { setTab('customers'); setSearch(''); }}>ديون العملاء</TabButton><TabButton active={tab === 'suppliers'} onClick={() => { setTab('suppliers'); setSearch(''); }}>ديون الموردين</TabButton><TabButton active={tab === 'history'} onClick={() => { setTab('history'); setSearch(''); }}>سجل التحصيلات والديون المسدّدة</TabButton></div>

@@ -1,4 +1,5 @@
 'use client';
+import HelpTip from '@/components/HelpTip';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useOrganization } from '@/components/organization-provider';
@@ -103,6 +104,7 @@ export function DrawerShifts() {
       }}
     >
       <summary className="cursor-pointer font-bold">استلام وتسليم الصندوق</summary>
+      <div>الوردية<HelpTip title="الوردية">عند بداية العمل عدّ النقد وسجّل مبلغ الاستلام. عند التسليم عدّه مجدداً، وراجع الفرق بين المبلغ الفعلي والمتوقع قبل التأكيد.</HelpTip></div>
       <p className="text-slate-400">
         تأكد من صندوق الفاتورة، خصوصاً عند استعادة فاتورة معلّقة. تُحتسب كل حركات الصندوق خلال الوردية، حتى حركات
         موظف آخر. أكمل مزامنة الأجهزة قبل التسليم.
@@ -237,6 +239,9 @@ export function SaleLimit({ kind, items }: { kind: 'credit' | 'discount'; items:
       <summary className="cursor-pointer font-bold">
         {credit ? 'سقف الدين لكل زبون' : 'سقف الخصم لكل موظف'}
       </summary>
+      <div className="flex items-center">طريقة تطبيق الحد
+        <HelpTip title={credit ? 'سقف الدين' : 'سقف الخصم'}>{credit ? 'مثلاً إذا كان الحد 100 ألف والزبون عليه 80 ألف، فبيع آجل بأكثر من 20 ألف يحتاج موافقة. إلغاء السقف لا يلغي الديون السابقة.' : 'إذا كان الحد 10% وطلب الموظف خصماً 15%، ينتظر الموافقة قبل إتمام البيع. لا تمنح هذه الخانة صلاحية الخصم للموظف.'}</HelpTip>
+      </div>
       <p className="text-slate-400">
         {credit
           ? 'يُحسب الدين السابق مع المتبقي الجديد. صفر يمنع زيادة الدين دون موافقة.'
@@ -310,6 +315,16 @@ export function SaleRequests() {
     [busy, wait] = useState(false),
     [revision, refresh] = useState(0);
   const allowed = isOwner || (role === 'manager' && can('approve_invoice_edits') && can('view_sales'));
+  const hasRows = rows.length > 0;
+  useEffect(() => {
+    if (!allowed) return;
+    const update = (event: Event) => {
+      const count = (event as CustomEvent).detail.sales;
+      if (count || (count === 0 && hasRows)) refresh(n => n + 1);
+    };
+    window.addEventListener('cashly-review-counts', update);
+    return () => window.removeEventListener('cashly-review-counts', update);
+  }, [allowed, hasRows]);
   useEffect(() => {
     if (!allowed || !organizationId) return;
     let live = true;
@@ -324,40 +339,35 @@ export function SaleRequests() {
         .limit(50)
         .then(({ data, error }) => {
           if (live) {
-            set((data || []) as Request[]);
+            if (!error) set((data || []) as Request[]);
             say(error ? msg(error) : '');
           }
         });
     }
     load();
-    window.addEventListener('focus', load);
-    return () => {
-      live = false;
-      window.removeEventListener('focus', load);
-    };
+    return () => { live = false; };
   }, [allowed, organizationId, revision]);
-  if (!allowed) return null;
+  if (!allowed || !rows.length) return null;
   async function decide(id: string, approve: boolean) {
     wait(true);
     try {
       const { error } = await supabase.rpc('decide_sale_exception', { p_id: id, p_approve: approve });
       if (error) return say(msg(error));
       refresh((x) => x + 1);
+      window.dispatchEvent(new Event('check-invoice-reviews'));
     } finally {
       wait(false);
     }
   }
   return (
-    <div className={panel}>
-      <div className="flex flex-wrap items-center justify-between">
-        <strong>طلبات تجاوز السقف · {rows.length}</strong>
-        <button className="text-orange-300" onClick={() => refresh((x) => x + 1)}>
-          تحديث الطلبات
-        </button>
+    <div id="sale-reviews" tabIndex={-1} className={panel + ' scroll-mt-24'}>
+      <div className="flex flex-wrap items-center">
+        <strong>طلبات تجاوز حد الخصم أو الدين · {rows.length}</strong>
+        <HelpTip title="تجاوز حد الخصم أو الدين">طلب الموظف خصماً أعلى من المسموح، أو بيعاً يزيد دين الزبون فوق حدّه. راجع السبب والمبلغ. الموافقة تخص هذه الفاتورة فقط، والرفض يبقي الحد كما هو.</HelpTip>
       </div>
       {rows.length > 0 && (
         <p className="text-slate-400">
-          تنتهي الموافقة بعد 30 دقيقة من إرسال الطلب. بعد الموافقة أعد إتمام نفس الفاتورة.
+          تنتهي الموافقة بعد 30 دقيقة من إرسال الطلب. بعد الموافقة، يكمل الموظف نفس الفاتورة.
         </p>
       )}
       {status && <p role="alert">{status}</p>}

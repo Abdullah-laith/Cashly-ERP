@@ -10,6 +10,13 @@ export async function GET(request: NextRequest) {
   if ('error' in auth) return auth.error;
   try {
     const { admin } = auth;
+    if (request.nextUrl.searchParams.get('registrations') === 'recent') {
+      const { data, error } = await admin.from('user_profiles').select('created_at')
+        .order('created_at', { ascending: false, nullsFirst: false }).limit(51);
+      if (error) throw error;
+      return NextResponse.json({ registrations: data.map(row => row.created_at).filter(Boolean) },
+        { headers: { 'Cache-Control': 'private, no-store' } });
+    }
     const [{ data: organizations, error: orgError }, { data: profiles, error: profileError }, { data: settings, error: settingsError }, usersResult] = await Promise.all([
       admin.from('organizations').select('*').order('created_at', { ascending: false }),
       admin.from('user_profiles').select('id,email,full_name,organization_id,role,is_super_admin,is_active'),
