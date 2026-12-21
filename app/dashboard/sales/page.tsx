@@ -1,4 +1,5 @@
 'use client';
+import HelpTip from '@/components/HelpTip';
 
 import {Exchange} from '@/components/invoices/Exchange';
 import {CorrectionDialog, ReviewQueue} from '@/components/invoices/Corrections';
@@ -343,7 +344,7 @@ export default function SalesHistoryPage() {
       <ReviewQueue saved={fetchInvoices}/>
       {correctionAllowed && correction && <CorrectionDialog key={String(direct)} invoice={correction} direct={direct} close={()=>correct(null)} saved={fetchInvoices}/>}
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div><h1 className="text-2xl font-bold text-slate-100">سجل المبيعات</h1><p className="mt-1 text-sm text-slate-400">كل الفواتير والحركات في شاشة واحدة واسعة.</p></div>
+        <div><div className="flex items-center gap-1"><h1 className="text-2xl font-bold text-slate-100">سجل المبيعات</h1><HelpTip title="سجل المبيعات">افتح قائمة الفاتورة لاختيار التعديل أو الاستبدال أو الإرجاع حسب صلاحيتك. إذا تطلّب التعديل موافقة، تبقى الفاتورة الأصلية كما هي لحين اعتماد الطلب.</HelpTip></div><p className="mt-1 text-sm text-slate-400">كل الفواتير والحركات في شاشة واحدة واسعة.</p></div>
         <div className="flex flex-wrap items-center gap-2"><Button variant="outline" onClick={exportSales}><Download className="w-4 h-4" /> تصدير Excel</Button><Button variant="outline" onClick={exportToPDF}><FileText className="w-4 h-4" /> تحميل PDF</Button></div>
         <select value={methodFilter} onChange={e => setMethodFilter(e.target.value)} aria-label="طريقة الدفع" className="h-9 rounded-xl border border-white/[0.07] bg-[#141417] px-3 text-sm text-slate-200"><option value="all">طريقة الدفع: الكل</option>{methodKeys.map(key => <option key={key} value={key}>{paymentMethodLabel(key)}</option>)}</select>
         <div className="relative w-full sm:w-72">

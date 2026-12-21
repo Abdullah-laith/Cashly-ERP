@@ -1,4 +1,5 @@
 "use client";
+import HelpTip from '@/components/HelpTip';
 import { useEffect, useState, useRef } from "react";
 import { useOrganization } from "@/components/organization-provider";
 import { invoiceAccess } from "@/lib/staff-access";
@@ -210,13 +211,24 @@ export function ReviewQueue({ saved }: { saved: () => void }) {
   const [items, set] = useState<Request[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [version, refresh] = useState(0);
+  const hasItems = items.length > 0;
   useEffect(() => {
+    if (!enabled) return;
     const reload = () => refresh((v) => v + 1);
-    const events = ["invoice-correction-saved"];
-    if (isOwner) events.push("focus", "online", "check-invoice-reviews");
-    events.forEach(event => window.addEventListener(event, reload));
-    return () => events.forEach(event => window.removeEventListener(event, reload));
-  }, [isOwner]);
+    const update = (event: Event) => {
+      const count = (event as CustomEvent).detail.invoices;
+      if (count || (count === 0 && hasItems)) reload();
+    };
+    window.addEventListener("invoice-correction-saved", reload);
+    if (review) window.addEventListener("cashly-review-counts", update);
+    const check = () => { if (!document.hidden && navigator.onLine) reload(); };
+    const timer = review ? undefined : window.setInterval(check, 60000);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("invoice-correction-saved", reload);
+      window.removeEventListener("cashly-review-counts", update);
+    };
+  }, [enabled, review, hasItems]);
   const [busy, lock] = useState(false);
   const [note, say] = useState("");
   useEffect(() => {
@@ -231,7 +243,7 @@ export function ReviewQueue({ saved }: { saved: () => void }) {
     q = review ? q.eq("state", "pending") : q.eq("requested_by", uid);
     void q.then(({ data, error, count }) => {
       if (active) {
-        set(data || []);
+        if (!error) set(data || []);
         setTotal(error ? null : count ?? data?.length ?? 0);
         say(previous => error ? "تعذّر تحميل طلبات التصحيح" : previous === "تعذّر تحميل طلبات التصحيح" ? "" : previous);
       }
@@ -241,6 +253,7 @@ export function ReviewQueue({ saved }: { saved: () => void }) {
     };
   }, [version, organizationId, uid, enabled, review]);
   if (!enabled) return null;
+  if (!hasItems) return note ? <p role="status">{note}</p> : null;
   async function decide(id: string, accept: boolean) {
     if (busy) return;
     lock(true);
@@ -268,16 +281,7 @@ export function ReviewQueue({ saved }: { saved: () => void }) {
     <section id="invoice-reviews" tabIndex={-1} className="scroll-mt-24 mb-4 rounded-xl border border-white/10 bg-zinc-900 p-3 text-sm">
       <div className="flex items-center justify-between">
         <b>{isOwner ? "طلبات تعديل الفواتير" : "طلبات التصحيح"} · {total ?? "…"}</b>
-        <button
-          disabled={busy}
-          onClick={() => {
-            say("");
-            if (isOwner) window.dispatchEvent(new Event("check-invoice-reviews"));
-            else refresh((n) => n + 1);
-          }}
-        >
-          تحديث الطلبات
-        </button>
+        <HelpTip title="تعديل الفواتير">قارن بيانات الفاتورة الأصلية بالتعديل المطلوب وراجع السبب. عند الموافقة يُطبّق التعديل، وعند الرفض تبقى الفاتورة كما هي.</HelpTip>
       </div>
       {note && <p role="status">{note}</p>}
       {total != null && total > items.length && <p>تظهر أحدث {items.length} طلبات</p>}

@@ -1,5 +1,7 @@
 'use client';
+import HelpTip from '@/components/HelpTip';
 
+import { Setup } from '@/components/OwnerTools';
 import { friendlyError } from '@/lib/friendly-error';
 import { ChangeEvent, useEffect, useState } from 'react';
 import { Building2, Coins, Image as ImageIcon, Save, Upload } from 'lucide-react';
@@ -18,7 +20,7 @@ const channels = [{ value: 'online', label: 'متجر إلكتروني' }, { val
 const inputClass = 'bg-[#141417] border-white/[0.07] text-slate-100';
 
 export default function SettingsPage() {
-  const { organization, loading: organizationLoading, refreshOrganization, isOwner } = useOrganization();
+  const { organization, organizationId, loading: organizationLoading, refreshOrganization, isOwner } = useOrganization();
   const [settings, setSettings] = useState<OrganizationSettings>(organization);
   const [logo, setLogo] = useState<File | null>(null);
   const [preview, setPreview] = useState('');
@@ -70,6 +72,10 @@ export default function SettingsPage() {
   if (organizationLoading) return <div className="p-8 text-slate-100">جاري تحميل بيانات المشروع...</div>;
   return <div className="mx-auto max-w-4xl space-y-8 p-4 md:p-8" dir="rtl">
     <div className="border-b border-white/[0.07] pb-6"><h1 className="text-2xl font-bold text-slate-100">إعدادات المشروع</h1><p className="mt-1 text-sm text-slate-400">حدّث هوية مشروعك وبياناتها التي تظهر في النظام والفواتير.</p></div>
+    {isOwner && organizationId && <div className="rounded-xl border border-white/10 bg-[#141417] p-4">
+      <div className="mb-2 flex items-center font-bold">إعدادات البيع<HelpTip title="إعدادات البيع">اختر المخزن الذي تُخصم منه البضاعة والصندوق الذي يستلم النقد للفواتير الجديدة. إذا كان للجهاز أو الوردية صندوق محدد، تُستخدم إعداداته أولاً.</HelpTip></div>
+      <Setup key={organizationId+organization.default_currency} store={organizationId} base={organization.default_currency || 'IQD'} />
+    </div>}
     <Card className="rounded-xl border border-white/[0.07] bg-[#141417] text-slate-100 shadow-md"><CardHeader className="border-b border-white/[0.07]"><CardTitle className="flex items-center gap-2 text-slate-100"><Building2 className="h-5 w-5 text-emerald-400" /> معلومات المشروع</CardTitle></CardHeader><CardContent className="space-y-6 p-6">
       <div className="grid gap-6 md:grid-cols-[180px_1fr]"><div><Label className="mb-2 block text-slate-400">شعار المشروع</Label><label className="flex h-40 cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-slate-600 bg-[#141417] p-3 text-center"><input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogo} className="hidden" />{preview || settings.logo_url ? <img src={preview || settings.logo_url} alt="شعار المشروع" className="h-24 w-24 rounded-xl object-cover" /> : <ImageIcon className="h-10 w-10 text-emerald-400" />}<span className="mt-2 flex items-center gap-1 text-xs text-slate-400"><Upload className="h-3 w-3" /> تغيير الشعار</span></label></div><div className="grid gap-5 sm:grid-cols-2"><div className="space-y-2 sm:col-span-2"><Label className="text-slate-400">اسم المشروع / البراند</Label><Input value={settings.business_name} onChange={(e) => update('business_name', e.target.value)} className={inputClass} /></div><div className="space-y-2"><Label className="text-slate-400">نوع البيع</Label><select value={settings.sales_channel} onChange={(e) => update('sales_channel', e.target.value)} className={`${inputClass} w-full rounded-md px-3 py-2`}>{channels.map((channel) => <option key={channel.value} value={channel.value}>{channel.label}</option>)}</select></div><div className="space-y-2"><Label className="text-slate-400">مجال العمل</Label><select value={settings.business_category} onChange={(e) => update('business_category', e.target.value)} className={`${inputClass} w-full rounded-md px-3 py-2`}><option value="">اختر المجال</option>{categories.map((category) => <option key={category} value={category}>{category}</option>)}</select></div></div></div>
       <div className="grid gap-5 sm:grid-cols-2"><div className="space-y-2"><Label className="text-slate-400">هاتف المشروع</Label><Input value={settings.business_phone} onChange={(e) => update('business_phone', e.target.value)} className={inputClass} /></div><div className="space-y-2"><Label className="text-slate-400">العملة الأساسية للنظام</Label><div className={`${inputClass} rounded-md border px-3 py-2`}>{CURRENCIES.find(item => item.code === base)?.name || base} ({currencySymbol(base)})</div></div><div className="space-y-2 sm:col-span-2"><Label className="text-slate-400">عنوان المشروع</Label><Input value={settings.business_address} onChange={(e) => update('business_address', e.target.value)} className={inputClass} /></div></div>
