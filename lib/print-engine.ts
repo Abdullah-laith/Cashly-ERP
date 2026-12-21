@@ -1,4 +1,5 @@
 'use client';
+import { paperSize } from './receipt-paper';
 import { paymentLogo } from './payment-logos';
 import { paymentMethodLabel } from './payment-methods';
 import { currencySymbol, formatMoney, rateLabel, unitsPer } from '@/lib/currency';
@@ -30,6 +31,9 @@ export type InvoiceData = {
   returnedAt?: string;
   paymentMethod?: string | null;
   paid?: number;
+  cashTendered?:number;
+  cashChange?:number;
+  receiptStatus?:string;
   remaining?: number;
   notes?: string;
   paymentCurrency?: string | null;
@@ -165,10 +169,10 @@ const waitForAssets = (iframe: HTMLIFrameElement, timeout = 1800) => new Promise
   window.setTimeout(finish, timeout);
 });
 
-export const printHtml = async (html: string, title: string) => {
+export const printHtml = async (html: string, title: string, width = "0") => {
   const iframe = document.createElement('iframe');
   iframe.title = title;
-  Object.assign(iframe.style, { position: 'fixed', width: '0', height: '0', border: '0', opacity: '0', pointerEvents: 'none', left: '-9999px', top: '-9999px' });
+  Object.assign(iframe.style, { position: 'fixed', width, height: '0', border: '0', opacity: '0', pointerEvents: 'none', left: '-9999px', top: '-9999px' });
   document.body.appendChild(iframe);
   const frameDocument = iframe.contentDocument;
   if (!frameDocument) { iframe.remove(); return; }
@@ -193,9 +197,30 @@ export async function printInvoicePDF(invoice: InvoiceData, organization: Invoic
   const date = new Date(invoice.createdAt);
   const discountLabel = invoice.discountMode === 'percent' ? `الخصم (${formatPrintNumber(invoice.discount)}%)` : 'الخصم';
   const lines = invoice.lines.length ? invoice.lines : [{ name: 'مبيعات عامة', qty: 1, price: invoice.total, total: invoice.total }];
+  const paper=paperSize();
+  if(paper!=='A4'){
+    const esc=escapeHtml;
+    const money=(n:number)=>ltr(formatPrintMoney(n,invoice.currency));
+    const row=(label:string,n:number)=>'<div><span>'+esc(label)+'</span><b>'+money(n)+'</b></div>';
+    const body=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+    <title>${esc(invoice.invoiceNumber)}</title><style>
+    @page{size:auto;margin:0}*{box-sizing:border-box}body{color:#000;background:white;width:${paper==='58'?48:72}mm;max-width:100%;margin:0 auto;padding:3mm 0;font:${paper==='58'?11:13}px/1.55 Tahoma,Arial,sans-serif;overflow-wrap:anywhere}
+    h1{font-size:1.4em;margin:0}header,footer{text-align:center}hr{border:0;border-top:1px dashed black}div{display:flex;justify-content:space-between;flex-wrap:wrap;gap:2px}section,article,header,footer{break-inside:avoid}article{padding:4px 0;border-bottom:1px dotted #999}strong{font-size:1.25em}bdi{unicode-bidi:isolate}footer{padding:3mm 0}
+    </style></head><body><header><h1>${esc(organization.business_name||'Cashly')}</h1>${ltr(organization.business_phone||'')} ${esc(organization.business_address||'')}<br>
+    <b>${invoice.returnReason?'فاتورة مرتجعة':'فاتورة بيع'}</b><br>${ltr(invoice.invoiceNumber)}<br>${ltr(date.toLocaleString('en-GB',{timeZone:'Asia/Baghdad'}))}<br>${esc(invoice.receiptStatus||'')}</header><hr>
+    الزبون · ${esc(invoice.customerName)} ${ltr(invoice.customerPhone||'')}<br>${esc(invoice.customerAddress||'')}
+    <div><span>${invoice.paymentType==='credit'?'آجل':'مدفوع'}</span>${esc(paymentMethodLabel(invoice.paymentMethod))}</div><hr>
+    ${lines.map(l=>`<article><b>${esc(l.name)}</b><div><span>${ltr(formatPrintNumber(l.qty))} × ${money(l.price)}</span><b>${money(l.total??l.qty*l.price)}</b></div></article>`).join('')}
+    <section>${row('المجموع',invoice.subtotal)}${invoice.discount>0?row('الخصم',Math.max(0,invoice.subtotal+invoice.shipping-invoice.total)):''}${invoice.shipping?row('توصيل',invoice.shipping):''}
+    <strong>${row('الإجمالي',invoice.total)}</strong>${invoice.paid!=null?row('المدفوع',invoice.paid):''}${invoice.remaining?row('المتبقي دين',invoice.remaining):''}
+    ${invoice.cashTendered!=null?row('المستلم',invoice.cashTendered)+row('الباقي',invoice.cashChange||0):''}
+    ${exchangeRows(invoice)?esc(exchangeRows(invoice)!.label)+' '+esc(exchangeRows(invoice)!.amount):''}</section>
+    <footer>${esc(invoice.returnReason||'')} ${esc(invoice.notes||'')}<hr>شكراً لتعاملكم معنا</footer></body></html>`;
+    return printHtml(body,'طباعة الوصل',paper+'mm');
+  }
   const rows = lines.map((line, index) => `<tr><td>${ltr(index + 1)}</td><td>${escapeHtml(line.name)}</td><td>${ltr(formatPrintNumber(line.qty))}</td><td>${ltr(formatPrintMoney(line.price, invoice.currency))}</td><td>${ltr(formatPrintMoney(line.total ?? line.price * line.qty, invoice.currency))}</td></tr>`).join('');
   const returnBanner = invoice.returnReason ? `<div class="return-banner">طلب راجع · السبب: ${escapeHtml(invoice.returnReason)}${invoice.returnNote ? ` · ${escapeHtml(invoice.returnNote)}` : ''}${invoice.returnedAt ? ` · وقت الإرجاع: ${ltr(new Date(invoice.returnedAt).toLocaleString('en-US'))}` : ''}</div>` : '';
-  const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${escapeHtml(invoice.invoiceNumber)}</title><style>${printStyles}</style></head><body><main class="page">${organizationHeader(organization, invoice.returnReason ? 'طلب راجع' : 'فاتورة بيع', `<div>رقم الفاتورة: ${ltr(invoice.invoiceNumber)}</div><div>تاريخ الفاتورة: ${ltr(date.toLocaleString('en-US'))}</div>`)}${returnBanner}<h2 class="section-title">بيانات الزبون والدفع</h2><section class="customer-box"><table class="customer-table"><tr><td><div class="customer-cell"><span class="customer-label">اسم الزبون</span><strong class="customer-value">${escapeHtml(invoice.customerName || 'عميل نقدي')}</strong></div></td><td><div class="customer-cell"><span class="customer-label">رقم الهاتف</span><strong class="customer-value">${ltr(invoice.customerPhone || '—')}</strong></div></td></tr><tr><td><div class="customer-cell"><span class="customer-label">العنوان</span><strong class="customer-value">${escapeHtml(invoice.customerAddress || '—')}</strong></div></td><td><div class="customer-cell"><span class="customer-label">نوع الطلب</span><strong class="customer-value">${invoice.customerType === 'online' ? 'أونلاين' : 'داخل المحل'}${invoice.shipping > 0 ? ' + توصيل' : ''}</strong></div></td></tr><tr><td><div class="customer-cell"><span class="customer-label">نوع الدفع</span><strong class="payment ${invoice.paymentType === 'credit' ? 'credit' : ''}">${invoice.paymentType === 'credit' ? 'آجل' : 'مدفوع'}</strong></div></td><td><div class="customer-cell"><span class="customer-label">طريقة الدفع</span><strong class="payment method">${printedMethod(invoice.paymentMethod)}</strong></div></td></tr></table></section><table class="items-table"><thead><tr><th>ت</th><th>المنتج</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>${rows}</tbody></table><table class="summary-table"><tr><td>المجموع الفرعي</td><td>${ltr(formatPrintMoney(invoice.subtotal, invoice.currency))}</td></tr>${invoice.discount > 0 ? `<tr><td>${escapeHtml(discountLabel)}</td><td>${ltr(formatPrintMoney(invoice.discountMode === 'percent' ? invoice.subtotal * invoice.discount / 100 : invoice.discount, invoice.currency))}</td></tr>` : ''}${invoice.shipping > 0 ? `<tr><td>أجور التوصيل</td><td>${ltr(formatPrintMoney(invoice.shipping, invoice.currency))}</td></tr>` : ''}<tr class="grand-total"><td>الإجمالي النهائي الصافي</td><td>${ltr(formatPrintMoney(invoice.total, invoice.currency))}</td></tr>${exchangeRows(invoice) ? `<tr><td>سعر الصرف اليوم</td><td>${ltr(exchangeRows(invoice)!.rate)}</td></tr><tr><td>${escapeHtml(exchangeRows(invoice)!.label)}</td><td>${ltr(exchangeRows(invoice)!.amount)}</td></tr>` : ''}${invoice.paid !== undefined ? `<tr><td>المبلغ المدفوع</td><td>${ltr(formatPrintMoney(invoice.paid, invoice.currency))}</td></tr>` : ''}${invoice.paymentType === 'credit' && invoice.remaining !== undefined ? `<tr><td>المتبقي</td><td>${ltr(formatPrintMoney(invoice.remaining, invoice.currency))}</td></tr>` : ''}</table>${invoice.notes ? `<p class="meta-line" style="margin-top:10px">ملاحظات: <strong>${escapeHtml(invoice.notes)}</strong></p>` : ''}<div class="invoice-footer"><table class="signature-table"><tr><td><strong>ختم وتوقيع الشركة</strong></td><td><strong>توقيع المستلم / الزبون</strong></td></tr></table><p class="thanks">شكراً لتعاملكم معنا، نتمنى لكم تجربة تسوق سعيدة.</p></div></main></body></html>`;
+  const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${escapeHtml(invoice.invoiceNumber)}</title><style>${printStyles}</style></head><body><main class="page">${organizationHeader(organization, invoice.returnReason ? 'طلب راجع' : 'فاتورة بيع', `<div>رقم الفاتورة: ${ltr(invoice.invoiceNumber)}</div><div>تاريخ الفاتورة: ${ltr(date.toLocaleString('en-US'))}</div>`)}${returnBanner}<h2 class="section-title">بيانات الزبون والدفع</h2><section class="customer-box"><table class="customer-table"><tr><td><div class="customer-cell"><span class="customer-label">اسم الزبون</span><strong class="customer-value">${escapeHtml(invoice.customerName || 'عميل نقدي')}</strong></div></td><td><div class="customer-cell"><span class="customer-label">رقم الهاتف</span><strong class="customer-value">${ltr(invoice.customerPhone || '—')}</strong></div></td></tr><tr><td><div class="customer-cell"><span class="customer-label">العنوان</span><strong class="customer-value">${escapeHtml(invoice.customerAddress || '—')}</strong></div></td><td><div class="customer-cell"><span class="customer-label">نوع الطلب</span><strong class="customer-value">${invoice.customerType === 'online' ? 'أونلاين' : 'داخل المحل'}${invoice.shipping > 0 ? ' + توصيل' : ''}</strong></div></td></tr><tr><td><div class="customer-cell"><span class="customer-label">نوع الدفع</span><strong class="payment ${invoice.paymentType === 'credit' ? 'credit' : ''}">${invoice.paymentType === 'credit' ? 'آجل' : 'مدفوع'}</strong></div></td><td><div class="customer-cell"><span class="customer-label">طريقة الدفع</span><strong class="payment method">${printedMethod(invoice.paymentMethod)}</strong></div></td></tr></table></section><table class="items-table"><thead><tr><th>ت</th><th>المنتج</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>${rows}</tbody></table><table class="summary-table"><tr><td>المجموع الفرعي</td><td>${ltr(formatPrintMoney(invoice.subtotal, invoice.currency))}</td></tr>${invoice.discount > 0 ? `<tr><td>${escapeHtml(discountLabel)}</td><td>${ltr(formatPrintMoney(invoice.discountMode === 'percent' ? invoice.subtotal * invoice.discount / 100 : invoice.discount, invoice.currency))}</td></tr>` : ''}${invoice.shipping > 0 ? `<tr><td>أجور التوصيل</td><td>${ltr(formatPrintMoney(invoice.shipping, invoice.currency))}</td></tr>` : ''}<tr class="grand-total"><td>الإجمالي النهائي الصافي</td><td>${ltr(formatPrintMoney(invoice.total, invoice.currency))}</td></tr>${invoice.cashTendered!=null?`<tr><td>المستلم</td><td>${ltr(formatPrintMoney(invoice.cashTendered,invoice.currency))}</td></tr><tr><td>الباقي للزبون</td><td>${ltr(formatPrintMoney(invoice.cashChange||0,invoice.currency))}</td></tr>`:''}${exchangeRows(invoice) ? `<tr><td>سعر الصرف اليوم</td><td>${ltr(exchangeRows(invoice)!.rate)}</td></tr><tr><td>${escapeHtml(exchangeRows(invoice)!.label)}</td><td>${ltr(exchangeRows(invoice)!.amount)}</td></tr>` : ''}${invoice.paid !== undefined ? `<tr><td>المبلغ المدفوع</td><td>${ltr(formatPrintMoney(invoice.paid, invoice.currency))}</td></tr>` : ''}${invoice.paymentType === 'credit' && invoice.remaining !== undefined ? `<tr><td>المتبقي</td><td>${ltr(formatPrintMoney(invoice.remaining, invoice.currency))}</td></tr>` : ''}</table>${invoice.notes ? `<p class="meta-line" style="margin-top:10px">ملاحظات: <strong>${escapeHtml(invoice.notes)}</strong></p>` : ''}<div class="invoice-footer"><table class="signature-table"><tr><td><strong>ختم وتوقيع الشركة</strong></td><td><strong>توقيع المستلم / الزبون</strong></td></tr></table><p class="thanks">شكراً لتعاملكم معنا، نتمنى لكم تجربة تسوق سعيدة.</p></div></main></body></html>`;
   await printHtml(html, 'طباعة الفاتورة');
 }
 

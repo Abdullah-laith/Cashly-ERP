@@ -1,4 +1,5 @@
 "use client";
+import {DrawerShifts,SaleRequests} from "@/components/StoreControls";
 import React, { useState, useEffect } from "react";
 import {
   ReceiptText,
@@ -194,6 +195,7 @@ export default function StaffHome() {
     return (
       <div className="shift">
         <h1>مساحة العمل</h1>
+        {can("pos_sell") && <DrawerShifts />}
         {[
           ["pos_sell", "invoicing", "فاتورة جديدة"],
           ["manage_purchases", "purchases", "المشتريات"],
@@ -503,6 +505,8 @@ function Workspace({ kind, id, profile, role, can, refresh, data, currency }) {
           </div>
         ))}
       </div>
+      {can("pos_sell") && <DrawerShifts />}
+      <SaleRequests />
       <ReviewQueue saved={refresh} />
       <div className="shift-columns">
         <article>
