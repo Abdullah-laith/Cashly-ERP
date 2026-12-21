@@ -1,0 +1,88 @@
+name: Cashly registration alerts
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+    inputs:
+      test:
+        description: Send a single delivery test to the configured administrator
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+
+concurrency:
+  group: cashly-registration-alerts
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      # No checkout or dependencies. Use the existing connection only for a read-only count.
+      - name: Check new accounts and notify the administrator
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          RESEND_API_KEY: ${{ secrets.CASHLY_ALERTS_RESEND }}
+          ALERT_TO: ${{ secrets.CASHLY_ALERTS_TO }}
+          TEST_EMAIL: ${{ inputs.test }}
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { spawnSync } from 'node:child_process';
+          import { createHash } from 'node:crypto';
+          const e = process.env;
+          for (const name of ['GH_TOKEN','SUPABASE_DB_URL','RESEND_API_KEY','ALERT_TO']) {
+            if (!e[name]) throw Error('Missing ' + name);
+          }
+          async function github(path) {
+            const r = await fetch('https://api.github.com/repos/' + e.GITHUB_REPOSITORY + '/actions/' + path, {
+              headers: { Authorization: 'Bearer ' + e.GH_TOKEN }, signal: AbortSignal.timeout(15000)
+            });
+            if (!r.ok) throw Error('Workflow history unavailable: ' + r.status);
+            return r.json();
+          }
+          const run = await github('runs/' + e.GITHUB_RUN_ID);
+          const path = 'workflows/' + run.workflow_id;
+          const history = await github(path + '/runs?branch=main&status=success&per_page=10');
+          // Keep a short grace period for commits. A failed run never advances the cursor.
+          const cutoff = t => new Date(Date.parse(t) - 60000).toISOString();
+          const previous = history.workflow_runs.map(r => cutoff(r.created_at)).sort().at(-1);
+          const since = previous || new Date((await github(path)).created_at).toISOString();
+          const until = cutoff(run.created_at);
+          const test = e.TEST_EMAIL === 'true';
+          if (previous && until <= since) process.exit(0);
+          const result = spawnSync('psql', ['-XAtq', '-d', e.SUPABASE_DB_URL, '-v', 'ON_ERROR_STOP=1'], {
+            env: { PATH: e.PATH, PGCONNECT_TIMEOUT: '15',
+              PGOPTIONS: '-c default_transaction_read_only=on -c statement_timeout=10000' },
+            input: "SELECT count(*) FROM public.user_profiles WHERE created_at >= '" + since +
+              "'::timestamptz AND created_at < '" + until + "'::timestamptz;",
+            encoding: 'utf8', timeout: 30000
+          });
+          if (result.status !== 0 || !/^\d+$/.test(result.stdout.trim())) throw Error('Registration count unavailable');
+          const count = Number(result.stdout);
+          if (!count && !test) process.exit(0);
+          const title = test && !count ? 'اختبار تنبيهات التسجيل في كاشلي' : 'كاشلي | حسابات جديدة · ' + count;
+          const message = test && !count ? 'هذه رسالة اختبار. تنبيهات التسجيل موجهة إلى بريد مدير النظام.' :
+            'عدد الحسابات الجديدة في كاشلي منذ آخر فحص ناجح هو ' + count + '.';
+          const key = createHash('sha256').update(since + '/' + until + '/' + test).digest('hex');
+          const body = JSON.stringify({
+            from: 'Cashly <notifications@alerts.cashlyiq.com>', to: [e.ALERT_TO], subject: title,
+            text: message + '\n\nإدارة الاشتراكات\nhttps://cashlyiq.com/dashboard/admin'
+          });
+          for (let attempt = 0; attempt < 3; attempt++) {
+            const r = await fetch('https://api.resend.com/emails', {
+              method: 'POST', headers: { Authorization: 'Bearer ' + e.RESEND_API_KEY,
+                'Content-Type': 'application/json', 'Idempotency-Key': key }, body,
+              signal: AbortSignal.timeout(20000)
+            }).catch(() => null);
+            if (r?.ok) break;
+            if (attempt === 2 || (r && r.status < 500 && r.status !== 429))
+              throw Error('Email delivery request failed: ' + (r?.status ?? 'timeout'));
+            await new Promise(resolve => setTimeout(resolve, 3000 * (attempt + 1)));
+          }
+          NODE
