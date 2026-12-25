@@ -55,7 +55,7 @@ export const exchangeRows = (invoice: InvoiceData) => {
   };
 };
 
-export { paymentMethodLabel, paymentMethods as paymentMethodLabels } from './payment-methods';
+export { paymentMethodLabel } from './payment-methods';
 
 function printedMethod(method?: string | null) {
   const logo = paymentLogo(method);

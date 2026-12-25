@@ -14,11 +14,8 @@ const floatingIcons = [
 
 export function AuthShowcase() {
   return (
-    <>
     <section className="auth-showcase relative hidden min-h-[34rem] overflow-hidden rounded-[2.5rem] bg-[#141417] p-8 text-white shadow-2xl shadow-orange-900/20 lg:flex lg:flex-col">
       <div className="dot-grid pointer-events-none absolute inset-0 opacity-20" />
-      <div className="auth-blob auth-blob-one" />
-      <div className="auth-blob auth-blob-two" />
       {floatingIcons.map(({ icon, tone, className }, index) => (
         <div key={index} className={`absolute z-10 ${className}`}><Icon3D icon={icon} tone={tone} size="lg" /></div>
       ))}
@@ -37,10 +34,5 @@ export function AuthShowcase() {
         <div className="glass-preview-card flex items-center gap-3 rounded-2xl p-3 text-sm"><span className="grid h-8 w-8 place-items-center rounded-xl bg-emerald-400/20 text-emerald-100">✓</span><span>تم إصدار الفاتورة بنجاح</span></div>
       </div>
     </section>
-    <section className="auth-showcase-mobile relative hidden overflow-hidden bg-[#141417] px-6 py-5 text-white lg:hidden">
-      <div className="dot-grid pointer-events-none absolute inset-0 opacity-20" />
-      <div className="relative z-10 flex w-full items-center justify-between gap-4"><div><div className="mb-2 flex items-center gap-2 text-lg font-black"><img src="/brand/cashly-icon.png" alt="" className="h-8 w-8" /> Cashly</div><h1 className="text-xl font-black">أدِر تجارتك بذكاء وسرعة فائقة</h1><p className="mt-1 text-xs text-slate-300">تجربة مجانية 7 أيام • بدون بطاقة ائتمان</p></div><Icon3D icon={BarChart3} tone="emerald" size="lg" /></div>
-    </section>
-    </>
   );
 }

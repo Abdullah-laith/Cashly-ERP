@@ -23,7 +23,7 @@ async function readFile(file: File) {
   if (!/\.xlsx$/i.test(file.name) || file.size > 2000000) throw Error('اختر ملف xlsx حتى 2 ميجابايت');
   const { Workbook } = (await import('exceljs')).default;
   const book = new Workbook();
-  await book.xlsx.load(await file.arrayBuffer());
+  try { await book.xlsx.load(await file.arrayBuffer()); } catch { throw Error('الملف غير صالح. احفظه بصيغة xlsx ثم أعد المحاولة'); }
   const sheet = book.worksheets[0];
   if (
     !sheet ||
@@ -195,7 +195,8 @@ export function ImportCatalog({
                   invalidateCache('products');
                   invalidateCache('dashboard');
                   say('تم استيراد ' + data + ' منتج');
-                  await reload();
+                  // The import is saved already: a failed refresh must not look like a failed import.
+                  await reload().catch(() => say('تم استيراد ' + data + ' منتج. حدّث الصفحة لعرضها'));
                 })
               }
             >

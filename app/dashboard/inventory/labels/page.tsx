@@ -14,6 +14,8 @@ import { barcodeConflict, productBarcode, randomStoreBarcode } from '@/lib/produ
 import { printBarcodeLabels, type LabelSize } from '@/lib/print-engine';
 import { invalidateCache } from '@/src/lib/fast-cache';
 import { friendlyError } from '@/lib/friendly-error';
+import { catalogPages } from '@/lib/catalog-pages';
+import { normalizeCustomerText } from '@/lib/customer-normalization';
 
 type Product = { id: string; name: string; sku: string | null; code: string | null; sell_price: number | null };
 
@@ -30,13 +32,14 @@ export default function BarcodeLabelsPage() {
   const [busy, setBusy] = useState<string | null>(null);
 
   useEffect(() => {
-    supabase.from('products_costed').select('id, name, sku, code, sell_price').is('deleted_at', null).order('name')
-      .then(({ data, error }) => { if (error) toast.error(friendlyError(error, 'تعذر تحميل المنتجات')); setProducts((data || []) as Product[]); setLoading(false); });
+    catalogPages<Product>((a, b) => supabase.from('products_costed').select('id, name, sku, code, sell_price').is('deleted_at', null).order('name').order('id').range(a, b))
+      .then(({ data, error }) => { if (error) toast.error(friendlyError(error, 'تعذر تحميل المنتجات')); setProducts(data || []); setLoading(false); });
   }, []);
 
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
-    return products.filter(product => `${product.name} ${productBarcode(product)}`.toLowerCase().includes(term));
+    const name = normalizeCustomerText(search);
+    return products.filter(product => normalizeCustomerText(product.name).includes(name) || (productBarcode(product) || '').toLowerCase().includes(term));
   }, [products, search]);
   const total = products.reduce((sum, product) => sum + (productBarcode(product) ? copies[product.id] || 0 : 0), 0);
 

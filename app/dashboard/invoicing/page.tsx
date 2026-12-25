@@ -14,11 +14,11 @@ import { soundEngine } from '@/lib/sound-engine';
 import {PaperPicker,usePicks} from '@/components/PosTools';
 import { CurrencyInput } from '@/components/ui/CurrencyInput';
 import { useOrganization } from '@/components/organization-provider';
-import { printInvoicePDF, type InvoiceData } from '@/lib/print-invoice';
+import { printInvoicePDF, type InvoiceData } from '@/lib/print-engine';
 import { CheckCircle2 } from 'lucide-react';
 import { shareInvoiceViaWhatsApp } from '@/lib/whatsapp-invoice';
 import { invalidateCache } from '@/src/lib/fast-cache';
-import { normalizeCustomerPhone } from '@/lib/customer-normalization';
+import { normalizeCustomerPhone, normalizeCustomerText } from '@/lib/customer-normalization';
 import { findOrCreateCustomer } from '@/lib/customers';
 import { CustomerPicker, type CustomerDraft } from '@/components/invoices/CustomerPicker';
 import { PaymentPicker, PaymentMark } from '@/components/PaymentMethod';
@@ -38,7 +38,7 @@ type Product = Packs & {
   sell_price?: number;
   wholesale_price?: number;
   quantity?: number;
-  min_quantity?: number;
+  min_stock?: number | null;
   image_path?: string | null;
 };
 type WarehouseStock = { product_id: string; warehouse_id: string; quantity: number };
@@ -49,7 +49,7 @@ const money = (value: number) => formatMoney(value);
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Baghdad', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const newInvoiceNumber = () => `INV-${Date.now().toString().slice(-8)}${Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`;
 const normalizeDigits = (value: string) => value.replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
-const numberValue = (value: string) => Number(normalizeDigits(value)) || 0;
+const numberValue = (value: string) => Number(normalizeDigits(value).replace(/[٬،,\s]/g, '').replace('٫', '.')) || 0;
 
 export default function InvoicingPage() {
   useCurrencySubscription();
@@ -69,7 +69,7 @@ export default function InvoicingPage() {
   const [customerType, setCustomerType] = useState<'online' | 'in_store'>('in_store');
   const [postSaleInvoice, setPostSaleInvoice] = useState<InvoiceData | null>(null);
   const [showPostSaleModal, setShowPostSaleModal] = useState(false);
-  const [invoiceDate, setInvoiceDate] = useState('');
+  const [pickedDate, setPickedDate] = useState(''); // empty = now, so a page left open overnight never dates sales to yesterday
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
   const [treasuryId, setTreasuryId] = useState('');
@@ -92,18 +92,20 @@ export default function InvoicingPage() {
   const [showNotes, setShowNotes] = useState(false);
   const visualCatalog = businessProfile(organization.business_category).visual;
   const suspendedStorageKey = `cashly-suspended-invoices:${organization.id || 'default'}`;
+  // Read again before writing: another tab may have suspended or resumed an invoice meanwhile.
+  const readSuspended = (): any[] => { try { return JSON.parse(localStorage.getItem(suspendedStorageKey) || '[]'); } catch { return []; } };
 
   useEffect(() => {
-    setInvoiceDate(today());
     setInvoiceNumber(newInvoiceNumber());
-    try { setSuspended(JSON.parse(localStorage.getItem(suspendedStorageKey) || '[]')); } catch { setSuspended([]); }
+    // Held invoices carry names and phones: a week is long enough on a shared computer.
+    const held = readSuspended(); const recent = held.filter(item => !(Date.now() - Date.parse(item?.savedAt) > 7 * 86400000));
+    if (recent.length !== held.length) localStorage.setItem(suspendedStorageKey, JSON.stringify(recent));
+    setSuspended(recent);
 
     const load = async () => {
-      let customersQuery = supabase.from('customers').select('id, name, phone, address, governorate, customer_type, customer_channel, balance').is('deleted_at', null).order('name');
-      if (organizationId) customersQuery = customersQuery.eq('organization_id', organizationId);
       const [p, c, w, t, s, shift] = await Promise.all([
-        catalogPages((a,b)=>supabase.from('products').select('id, name, sku, code, category, sell_price, wholesale_price, quantity, min_quantity, image_path, dozen_enabled, carton_size, expiry_date').is('deleted_at', null).order('name').order('id').range(a,b)),
-        customersQuery,
+        catalogPages((a,b)=>supabase.from('products').select('id, name, sku, code, category, sell_price, wholesale_price, quantity, min_stock, image_path, dozen_enabled, carton_size, expiry_date').is('deleted_at', null).order('name').order('id').range(a,b)),
+        catalogPages((a,b)=>{const rows=supabase.from('customers').select('id, name, phone, address, governorate, customer_type, customer_channel, balance').is('deleted_at', null);return (organizationId?rows.eq('organization_id',organizationId):rows).order('name').order('id').range(a,b)}),
         supabase.from('warehouses').select('id, name, is_default').order('name'),
         supabase.from('treasuries').select('id, name, currency, is_default').order('name'),
         catalogPages((a,b)=>supabase.from('product_warehouse_stock').select('product_id, warehouse_id, quantity').order('product_id').order('warehouse_id').range(a,b)),
@@ -125,21 +127,18 @@ export default function InvoicingPage() {
   }, [organizationId, user?.id, suspendedStorageKey]);
 
   useEffect(() => {
-    setCart([]);
-  }, [warehouseId]);
-
-  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || saving) return;
       if (event.key!=='Escape' && (showPostSaleModal || showSuspended || document.querySelector('dialog[open],[role="dialog"]'))) return;
       const target = event.target as HTMLElement;
-      const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
+      // After a scan the focus stays in the empty search box; the shortcuts must work from there too.
+      const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) && !(target.id === 'pos-search' && !query.trim());
       if(event.key==='F7' && can('apply_discounts')){event.preventDefault();const field=document.querySelector<HTMLInputElement>('#pos-discount');field?.focus();field?.select();return}
       if (event.key === 'F9' || event.key === 'F2') {
         event.preventDefault();
         if (!typing || target.tagName==='SELECT' || target.id==='cash-received' || target.id==='pos-discount') void saveInvoice(event.key==='F9');
       }
-      else if (event.key === 'F4') { event.preventDefault(); const input = document.querySelector<HTMLInputElement>('input[placeholder*="امسح"]'); input?.focus(); input?.select(); }
+      else if (event.key === 'F4') { event.preventDefault(); const input = document.querySelector<HTMLInputElement>('#pos-search'); input?.focus(); input?.select(); }
       else if (event.key === 'F8') { event.preventDefault(); if (!typing) suspendInvoice(); }
       else if (event.key === 'Escape') { setShowPostSaleModal(false); setShowSuspended(false); }
     };
@@ -152,11 +151,12 @@ export default function InvoicingPage() {
     .map(row => [row.product_id, row.quantity])), [warehouseStocks, warehouseId]);
   const availableQuantity = (product: Product) => quantities.get(product.id) ?? 0;
   const categories = useMemo(() => ['الكل', ...Array.from(new Set(products.map(p => p.category).filter(Boolean))) as string[]], [products]);
+  const searchText = useMemo(() => new Map(products.map(p => [p.id, normalizeCustomerText(`${p.name} ${p.sku || ''} ${p.code || ''}`)])), [products]);
   const visibleProducts = useMemo(() => products.filter(p => {
-    const matchesQuery = !query || `${p.name} ${p.sku || ''} ${p.code || ''}`.toLowerCase().includes(query.toLowerCase());
+    const matchesQuery = !query || searchText.get(p.id)?.includes(normalizeCustomerText(query));
     return matchesQuery && (category === 'الكل' || p.category === category);
   }).sort((a, b) => Number((quantities.get(a.id) ?? 0) <= 0) - Number((quantities.get(b.id) ?? 0) <= 0) || rank(b.id)-rank(a.id)),
-    [products, category, query, quantities,rank]);
+    [products, searchText, category, query, quantities,rank]);
   const subtotal = cart.reduce((sum, line) => sum + line.price * line.qty, 0);
   const allowDiscount = can('apply_discounts');
   const discountNumber = allowDiscount ? numberValue(discount) : 0;
@@ -195,6 +195,7 @@ export default function InvoicingPage() {
   const countCash = payment === 'cash' && paymentMethod === 'cash';
 
   const addProduct = (product: Product) => {
+    if (saving) { soundEngine.playError(); return toast.error('انتظر حفظ الفاتورة الحالية ثم أعد المسح'); }
     const line = cart.find(item => item.id === product.id);
     const available = availableQuantity(product);
     if (available <= 0) { soundEngine.playError(); return toast.error('هذا المنتج نافد من المخزون'); }
@@ -253,6 +254,17 @@ export default function InvoicingPage() {
     toast('تم تفريغ السلة', { action: { label: 'تراجع', onClick: () => setCart(snapshot) } });
   };
 
+  const resetSale = () => {
+    setInvoiceNumber(newInvoiceNumber()); setPickedDate(''); setCart([]); setCustomer({ name: '', phone: '', address: '' }); setReceived('');
+    setDiscount(''); setShipping(''); setNotes(''); setShowNotes(false); setDelivery(false); setPayment('cash');
+  };
+  // Lines still at the list price follow the switch; a price typed by hand stays.
+  const switchPriceMode = (next: 'retail' | 'wholesale') => {
+    const list = (line: CartLine, mode: 'retail' | 'wholesale') => Number(mode === 'wholesale' ? line.wholesale_price || line.sell_price || 0 : line.sell_price || 0);
+    setCart(lines => lines.map(line => line.price === list(line, priceMode) ? { ...line, price: list(line, next) } : line));
+    setPriceMode(next);
+  };
+
   const saveInvoice = async (print = false) => {
     if (saving) return;
     if (!cart.length) { soundEngine.playError(); return toast.error('أضف مادة واحدة على الأقل'); }
@@ -280,12 +292,7 @@ export default function InvoicingPage() {
         customer_name: matchingCustomer?.name || 'عميل نقدي', customer_phone: typedPhone || matchingCustomer?.phone || null,
         total_amount: total, payment_type: payment, payment_currency: selectedPaymentCurrency, exchange_rate: secondCurrency ? exchangeRate : 1, remaining_debt: payment === 'cash' || due <= tolerance ? 0 : due,
         received_amount: payment === 'cash' ? total : receivedInBaseCurrency,
-        created_at: (() => {
-          const selected = invoiceDate ? new Date(`${invoiceDate}T00:00:00+03:00`) : new Date();
-          const current = new Date();
-          if (invoiceDate === today()) selected.setHours(current.getHours(), current.getMinutes(), current.getSeconds(), current.getMilliseconds());
-          return selected.toISOString();
-        })(),
+        created_at: (pickedDate && pickedDate !== today() ? new Date(`${pickedDate}T00:00:00+03:00`) : new Date()).toISOString(),
         notes,
         address: customer.address || null,
         warehouse_id: warehouseId,
@@ -303,8 +310,17 @@ export default function InvoicingPage() {
       if (!warehouseId) throw new Error('اختر المخزن قبل إتمام البيع');
       let { data: invoice, error } = await supabase.rpc('create_sale_atomic', { p_payload: payload });
       if (error?.code === '23505' && error.message.includes('invoice_number')) {
-        payload.invoice_number = newInvoiceNumber();
-        ({ data: invoice, error } = await supabase.rpc('create_sale_atomic', { p_payload: payload }));
+        // The number is random, so "already exists" nearly always means the first try was saved and only its answer was lost.
+        const { data: saved, error: lookupError } = await supabase.from('invoices').select('id, invoice_number, total_amount, user_id').eq('organization_id', organizationId).eq('invoice_number', payload.invoice_number).maybeSingle();
+        if (lookupError) throw lookupError;
+        if (saved?.user_id === user?.id && Math.abs(Number(saved?.total_amount) - total) < 0.01) { invoice = saved; error = null; }
+        else if (saved?.user_id === user?.id) {
+          setInvoiceNumber(newInvoiceNumber());
+          throw new Error(`الفاتورة ${payload.invoice_number} محفوظة مسبقاً بمبلغ ${money(Number(saved?.total_amount))}. راجعها بسجل المبيعات قبل البيع مرة ثانية`);
+        } else {
+          payload.invoice_number = newInvoiceNumber();
+          ({ data: invoice, error } = await supabase.rpc('create_sale_atomic', { p_payload: payload }));
+        }
       }
       if (error?.message.includes('اطلب موافقة قبل البيع')) {
         const approval=await supabase.rpc('request_sale_exception',{p_payload:payload});
@@ -319,9 +335,11 @@ export default function InvoicingPage() {
         console.error('Sale RPC returned no persisted invoice identifier:', invoice);
         throw new Error('لم تُرجع قاعدة البيانات رقم الفاتورة المحفوظة؛ لم يتم تأكيد البيع');
       }
-      // Refresh "المتوفر" on the product cards; the initial load runs only once per page visit.
-      const { data: freshStock } = await catalogPages((a,b)=>supabase.from('product_warehouse_stock').select('product_id, warehouse_id, quantity').order('product_id').order('warehouse_id').range(a,b));
-      if (freshStock) setWarehouseStocks(freshStock.map(stock => ({ ...stock, quantity: Number(stock.quantity || 0) })));
+      // Refresh "المتوفر" for what was sold, in the background: the cashier must not wait for it.
+      const soldIds = cart.map(line => line.id);
+      void supabase.from('product_warehouse_stock').select('product_id, warehouse_id, quantity').in('product_id', soldIds).then(({ data }) => {
+        if (data) setWarehouseStocks(rows => [...rows.filter(row => !soldIds.includes(row.product_id)), ...data.map(stock => ({ ...stock, quantity: Number(stock.quantity || 0) }))]);
+      });
       const invoiceForPrint: InvoiceData = {
         ...(countCash && !paysInSecond && received!=='' ? {cashTendered:receivedNumber,cashChange:change}:{}),
         paymentMethod, paid: payload.received_amount, remaining: payload.remaining_debt, notes: notes || undefined,
@@ -355,24 +373,26 @@ export default function InvoicingPage() {
       } else {
         setShowPostSaleModal(true);
       }
-      setInvoiceNumber(newInvoiceNumber()); setCart([]); setCustomer({ name: '', phone: '', address: '' }); setReceived(''); setDiscount(''); setShipping(''); setNotes(''); setShowNotes(false); setDelivery(false);
+      resetSale();
     } catch (error: any) {
       soundEngine.playError();
       const message = error?.code === 'PGRST202'
-        ? 'قاعدة البيانات لا تحتوي الدالة الذرية لحفظ البيع. طبّق supabase/atomic_transactions.sql ثم أعد المحاولة.'
+        ? 'خدمة حفظ البيع غير متوفرة حالياً. تواصل مع الدعم.'
         : `فشل حفظ الفاتورة: ${friendlyError(error, 'خطأ غير معروف')}`;
       toast.error(message);
     } finally { setSaving(false); }
   };
 
   const suspendInvoice = () => {
+    if (saving) return;
     if (!cart.length) return toast.error('السلة فارغة');
-    const next = [...suspended, { id: `${invoiceNumber}-${Date.now()}`, invoiceNumber, cart, customer, customerType, payment, paymentMethod, paymentCurrency, discount, discountMode, shipping, received, notes, warehouseId, treasuryId, priceMode, delivery, total, savedAt: new Date().toISOString() }];
+    const next = [...readSuspended(), { id: `${invoiceNumber}-${Date.now()}`, invoiceNumber, cart, customer, customerType, payment, paymentMethod, paymentCurrency, discount, discountMode, shipping, received, notes, warehouseId, treasuryId, priceMode, delivery, total, savedAt: new Date().toISOString() }];
     localStorage.setItem(suspendedStorageKey, JSON.stringify(next));
-    setSuspended(next); setCart([]); setReceived("");setInvoiceNumber(newInvoiceNumber()); setShowSuspended(false); toast.success('تم تعليق الفاتورة');
+    setSuspended(next); resetSale(); setShowSuspended(false); toast.success('تم تعليق الفاتورة');
   };
 
   const resumeInvoice = (item: any) => {
+    if (cart.length) return toast.error('علّق السلة الحالية أو فرّغها أولاً');
     if (!allowDiscount && (numberValue(item.discount || '') > 0 || item.cart?.some((line: CartLine) => {
       const product = products.find(p => p.id === line.id);
       return !product || (line.price !== Number(product.sell_price) && line.price !== Number(product.wholesale_price || product.sell_price));
@@ -391,13 +411,13 @@ export default function InvoicingPage() {
     if (item.treasuryId) setTreasuryId(item.treasuryId);
     if (item.priceMode) setPriceMode(item.priceMode);
     setDelivery(item.delivery ?? !!Number(item.shipping || 0)); setShowNotes(!!item.notes);
-    const next = suspended.filter(entry => entry.id !== item.id);
+    const next = readSuspended().filter(entry => entry.id !== item.id);
     localStorage.setItem(suspendedStorageKey, JSON.stringify(next)); setSuspended(next); setShowSuspended(false);
     toast.success('تم استئناف الفاتورة');
   };
 
   const deleteSuspended = (id: string) => {
-    const next = suspended.filter(item => item.id !== id);
+    const next = readSuspended().filter(item => item.id !== id);
     localStorage.setItem(suspendedStorageKey, JSON.stringify(next)); setSuspended(next);
   };
 
@@ -413,7 +433,7 @@ export default function InvoicingPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="pos-chip-static"><Receipt className="h-4 w-4 text-[var(--accent-ink)]" /><span className="text-slate-400">الفاتورة</span><b dir="ltr" className="tabular-nums">{invoiceNumber}</b></span>
-          <label className="pos-chip-static"><CalendarDays className="h-4 w-4 text-slate-400" /><input type="date" aria-label="تاريخ الفاتورة" value={invoiceDate} onChange={e => setInvoiceDate(e.target.value)} className="bg-transparent outline-none [color-scheme:dark]" /></label>
+          <label className="pos-chip-static"><CalendarDays className="h-4 w-4 text-slate-400" /><input type="date" aria-label="تاريخ الفاتورة" value={pickedDate || (invoiceNumber && today())} max={invoiceNumber && today()} disabled={!can('manage_finance')} title={can('manage_finance') ? undefined : 'تاريخ البيع يتغير من المسؤول فقط'} onChange={e => setPickedDate(e.target.value === today() ? '' : e.target.value)} className="bg-transparent outline-none [color-scheme:dark]" /></label>
         </div>
       </div>
 
@@ -421,15 +441,15 @@ export default function InvoicingPage() {
         <section className="min-w-0 space-y-4">
           <div className="pos-panel space-y-3 p-4">
             <div className="flex flex-wrap items-end gap-3">
-              <label className="min-w-[11rem] text-xs font-semibold text-slate-400">المخزن<select value={warehouseId} onChange={e => setWarehouseId(e.target.value)} className="pos-field mt-1 block w-full px-3 py-2 text-sm"><option value="">اختر المخزن</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
-              <div className="min-w-[11rem] text-xs font-semibold text-slate-400">نوع السعر<div className="pos-segment mt-1 text-sm"><button type="button" aria-pressed={priceMode === 'retail'} onClick={() => setPriceMode('retail')}>مفرد</button><button type="button" aria-pressed={priceMode === 'wholesale'} onClick={() => setPriceMode('wholesale')}>جملة</button></div></div>
+              <label className="min-w-[11rem] text-xs font-semibold text-slate-400">المخزن<select value={warehouseId} onChange={e => { setWarehouseId(e.target.value); setCart([]); }} className="pos-field mt-1 block w-full px-3 py-2 text-sm"><option value="">اختر المخزن</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
+              <div className="min-w-[11rem] text-xs font-semibold text-slate-400">نوع السعر<div className="pos-segment mt-1 text-sm"><button type="button" aria-pressed={priceMode === 'retail'} onClick={() => switchPriceMode('retail')}>مفرد</button><button type="button" aria-pressed={priceMode === 'wholesale'} onClick={() => switchPriceMode('wholesale')}>جملة</button></div></div>
             </div>
-            <div className="relative"><Search className="absolute right-3 top-3 w-4 text-slate-400" /><Input autoFocus autoComplete="off" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { const typed = query.trim(); if (e.key !== 'Enter' || !typed) return; const exact = findByBarcode(typed); if (!exact && /^\d+$/.test(normalizeDigits(typed))) { scanProduct(typed); setQuery(''); return; } const pick = exact || visibleProducts[0]; if (pick) { addProduct(pick); setQuery(''); } }} placeholder="ابحث بالاسم أو SKU أو امسح الباركود ثم Enter" className="pos-field h-11 pr-10 pl-12 sm:pl-44" /><span role="status" title={scannerSeen ? 'جهاز الباركود يعمل في هذه الصفحة' : 'امسح أي منتج بجهاز الباركود للتأكد من ربطه'} className={`pointer-events-none absolute left-2 top-1/2 flex -translate-y-1/2 items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-bold ${scannerSeen ? 'bg-emerald-500/15 text-emerald-300' : 'bg-white/[0.04] text-slate-500'}`}><ScanBarcode className="h-4 w-4" /><span className="hidden sm:inline">{scannerSeen ? 'جهاز الباركود مرتبط' : 'امسح منتج لتفعيل الجهاز'}</span></span></div>
+            <div className="relative"><Search className="absolute right-3 top-3 w-4 text-slate-400" /><Input id="pos-search" aria-label="بحث المنتجات" autoFocus autoComplete="off" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { const typed = query.trim(); if (e.key !== 'Enter' || !typed) return; const exact = findByBarcode(typed); if (!exact && /^\d+$/.test(normalizeDigits(typed))) { scanProduct(typed); setQuery(''); return; } const pick = exact || visibleProducts[0]; if (pick) { addProduct(pick); setQuery(''); } }} placeholder="ابحث بالاسم أو SKU أو امسح الباركود ثم Enter" className="pos-field h-11 pr-10 pl-12 sm:pl-44" /><span role="status" title={scannerSeen ? 'جهاز الباركود يعمل في هذه الصفحة' : 'امسح أي منتج بجهاز الباركود للتأكد من ربطه'} className={`pointer-events-none absolute left-2 top-1/2 flex -translate-y-1/2 items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-bold ${scannerSeen ? 'bg-emerald-500/15 text-emerald-300' : 'bg-white/[0.04] text-slate-500'}`}><ScanBarcode className="h-4 w-4" /><span className="hidden sm:inline">{scannerSeen ? 'جهاز الباركود مرتبط' : 'امسح منتج لتفعيل الجهاز'}</span></span></div>
             <div className="flex gap-2 overflow-x-auto pb-1">{categories.map(c => <button key={c} type="button" aria-pressed={category === c} onClick={() => setCategory(c)} className="pos-chip">{c}</button>)}</div>
           </div>
           {products.length > 0 && visibleProducts.length === 0 && <div className="pos-panel p-8 text-center text-sm text-slate-400">لا يوجد منتج بهذا الاسم أو الباركود</div>}
           <div className="pos-catalog">
-            {visibleProducts.slice(0,catalogLimit).map(product => { const qty = availableQuantity(product); const out = qty <= 0; const low = !out && qty <= 5; const count = inCart.get(product.id) || 0; return <div key={product.id} className="relative grid"><button type="button" disabled={out} onClick={() => addProduct(product)} className={`pos-product group ${out ? 'is-out' : ''} ${count ? 'is-in-cart' : ''}`}>{bump?.id === product.id && <span key={bump.n} className="pos-flash" aria-hidden="true" />}{!out && (count ? <span key={count} dir="ltr" className="pos-count" aria-label={`في الفاتورة: ${count}`}>×{count}</span> : <span className="pos-plus" aria-hidden="true"><Plus className="h-4 w-4" /></span>)}<div className="flex items-center gap-2 pl-8">
+            {visibleProducts.slice(0,catalogLimit).map(product => { const qty = availableQuantity(product); const out = qty <= 0; const low = !out && qty <= Number(product.min_stock ?? 5); const count = inCart.get(product.id) || 0; return <div key={product.id} className="relative grid"><button type="button" disabled={out} onClick={() => addProduct(product)} className={`pos-product group ${out ? 'is-out' : ''} ${count ? 'is-in-cart' : ''}`}>{bump?.id === product.id && <span key={bump.n} className="pos-flash" aria-hidden="true" />}{!out && (count ? <span key={count} dir="ltr" className="pos-count" aria-label={`في الفاتورة: ${count}`}>×{count}</span> : <span className="pos-plus" aria-hidden="true"><Plus className="h-4 w-4" /></span>)}<div className="flex items-center gap-2 pl-8">
               {product.image_path && <img src={productImageUrl(product.image_path)} alt="" loading="lazy" className={visualCatalog ? 'pos-thumb' : 'pos-thumb compact'} />}
               <div className="min-w-0 font-bold text-slate-100 line-clamp-2 leading-5" title={product.name}>{product.name}</div><Expiry date={product.expiry_date}/></div><div className="mt-2 text-lg font-extrabold tabular-nums text-emerald-300">{money(unitPrice(product))}</div><span className={`mt-2 inline-block rounded-full px-2 py-0.5 text-xs font-bold ${out ? 'bg-rose-500/15 text-rose-300' : low ? 'bg-amber-500/15 text-amber-300' : 'bg-emerald-500/15 text-emerald-300'}`}>{out ? 'نافد' : `المتوفر: ${qty}`}</span></button>{star(product.id,product.name)}</div>; })}
           </div>
@@ -484,7 +504,7 @@ export default function InvoicingPage() {
             <div className="space-y-2 print:hidden">
               <PaperPicker />
               <button type="button" aria-label="إتمام البيع" disabled={saving} onClick={() => saveInvoice(false)} className="pos-checkout w-full py-3 text-base">{saving ? 'جار الحفظ...' : <><span>إتمام البيع</span>{cart.length > 0 && <span className="tabular-nums opacity-80">· {money(total)}</span>}<span className="pos-kbd">F2</span></>}</button>
-              <div className="grid grid-cols-2 gap-2"><button type="button" disabled={saving} onClick={() => saveInvoice(true)} className="pos-ghost py-2 text-xs font-bold"><Printer className="h-4 w-4" />حفظ وطباعة</button><button type="button" onClick={suspendInvoice} className="pos-ghost py-2 text-xs font-bold"><ClipboardList className="h-4 w-4" />تعليق<span className="pos-kbd-dark">F8</span></button></div>
+              <div className="grid grid-cols-2 gap-2"><button type="button" disabled={saving} onClick={() => saveInvoice(true)} className="pos-ghost py-2 text-xs font-bold"><Printer className="h-4 w-4" />حفظ وطباعة</button><button type="button" disabled={saving} onClick={suspendInvoice} className="pos-ghost py-2 text-xs font-bold"><ClipboardList className="h-4 w-4" />تعليق<span className="pos-kbd-dark">F8</span></button></div>
             </div>
           </div>
           {showPostSaleModal && postSaleInvoice && createPortal(<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm print:hidden"><motion.div role="dialog" aria-modal="true" initial={{ opacity: 0, scale: 0.94, y: 8 }} animate={{ opacity: 1, scale: 1, y: 0 }} className="w-full max-w-md rounded-2xl p-6 text-center" dir="rtl"><CheckCircle2 className="mx-auto mb-3 h-14 w-14 text-emerald-500" /><h2 className="text-xl font-bold">تم إتمام البيع وحفظ الفاتورة بنجاح</h2><p className="mt-2 text-sm text-slate-400">رقم الفاتورة: <strong>{postSaleInvoice.invoiceNumber}</strong></p><PaymentMark method={postSaleInvoice.paymentMethod} /><p className="text-lg font-bold text-orange-300">{money(postSaleInvoice.total)}</p>{postSaleInvoice.cashChange!=null&&<b className="text-emerald-300">الباقي للزبون {money(postSaleInvoice.cashChange)}</b>}<PaperPicker/><p className="mt-4 font-semibold">هل تريد طباعة الفاتورة؟</p><div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2"><button type="button" data-sound="custom" onClick={() => { setShowPostSaleModal(false); soundEngine.playPrint(); if (postSaleInvoice) void printInvoicePDF(postSaleInvoice, organization); }} className="pos-checkout px-4 py-3">طباعة الفاتورة</button><button type="button" data-sound="custom" onClick={() => { soundEngine.playPrint(); if (postSaleInvoice) shareInvoiceViaWhatsApp(postSaleInvoice, organization); }} className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-3 font-bold text-emerald-300 transition hover:bg-emerald-500/25">إرسال واتساب</button><button type="button" onClick={() => { setShowPostSaleModal(false); setPostSaleInvoice(null); }} className="pos-ghost px-4 py-3 font-bold sm:col-span-2">لا، بيع جديد</button></div></motion.div></div>, document.body)}

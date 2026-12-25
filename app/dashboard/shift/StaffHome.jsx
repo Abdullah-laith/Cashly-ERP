@@ -91,7 +91,7 @@ async function load(kind, id, org, uid, profits) {
     };
   let invoices = query(
     "invoices",
-    "id,user_id,invoice_number,customer_name,customer_id,total_amount,payment_method,created_at,status,payment_type,invoice_items(quantity,products(name))",
+    "id,user_id,invoice_number,customer_name,customer_id,total_amount,shipping_amount,payment_method,created_at,status,payment_type,invoice_items(quantity,products(name))",
   )
     .is("deleted_at", null)
     .neq("status", "returned");
@@ -104,7 +104,7 @@ async function load(kind, id, org, uid, profits) {
       ? await read(
           supabase
             .from("invoice_items_costed")
-            .select("quantity,price,cost_price")
+            .select("quantity,cost_price")
             .in(
               "invoice_id",
               bills.map((x) => x.id),
@@ -116,11 +116,14 @@ async function load(kind, id, org, uid, profits) {
     invoices: bills,
     gross:
       profits && lines.every((x) => x.cost_price != null)
-        ? lines.reduce(
-            (acc, x) =>
-              acc +
-              (Number(x.price) - Number(x.cost_price)) * Number(x.quantity),
-            0,
+        ? // Same rule as the reports: the posted total already has the discount, delivery is not goods.
+          lines.reduce(
+            (acc, x) => acc - Number(x.cost_price) * Number(x.quantity),
+            bills.reduce(
+              (acc, x) =>
+                acc + Math.max(0, x.total_amount - (x.shipping_amount || 0)),
+              0,
+            ),
           )
         : null,
   };
@@ -341,8 +344,9 @@ function Workspace({ kind, id, profile, role, can, refresh, data, currency }) {
     ],
     cash: [
       "حركة الصندوق",
-      "سند قبض",
-      "accounts?action=new-receipt",
+      ...(can("view_sales") && can("manage_customers")
+        ? ["تحصيل دفعة", "debts"]
+        : ["سند قبض", "accounts?action=new-receipt"]),
       Plus,
       "آخر السندات",
       "accounts",

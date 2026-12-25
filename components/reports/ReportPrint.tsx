@@ -9,8 +9,8 @@ import { paymentKey, type ReportsData } from '@/lib/reports';
 
 const W = 700;
 const n = (value: number | undefined) => Math.round(Number(value || 0)).toLocaleString('en-US');
-const paymentRows = [['cash', 'نقدي'], ['credit', 'آجل'], ['transfer', 'تحويل']] as const;
-const paymentLabel = (type: string) => paymentRows.find(([key]) => key === paymentKey(type))?.[1] || type;
+const paymentRows = [['cash', 'نقدي'], ['credit', 'آجل'], ['transfer', 'إلكتروني']] as const;
+const paymentLabel = (type: string, method: string | null) => paymentRows.find(([key]) => key === paymentKey(type, method))?.[1] || type;
 
 // Fixed-size SVG with no animation, so the print snapshot never catches an empty or resizing chart.
 function SalesChart({ buckets }: { buckets: Array<{ key: string; label: string; value: number }> }) {
@@ -91,7 +91,7 @@ export function ReportPrint({ data, storeName, periodLabel, start, end, canViewC
       { header: 'رقم الفاتورة', cell: row => row.invoiceNumber },
       { header: 'التاريخ', cell: row => when(row.createdAt) },
       { header: 'العميل', cell: row => row.customerName },
-      { header: 'الدفع', cell: row => paymentLabel(row.paymentType) },
+      { header: 'الدفع', cell: row => paymentLabel(row.paymentType, row.paymentMethod) },
       { header: 'صافي المبيعات', cell: row => n(row.netSales), numeric: true, total: sum(data.invoices, row => row.netSales) },
       { header: 'المتبقي', cell: row => n(row.remainingDebt), numeric: true, total: sum(data.invoices, row => row.remainingDebt) },
       ...(canViewCost ? [{ header: 'التكلفة', cell: (row: ReportsData['invoices'][number]) => n(row.cost), numeric: true, total: sum(data.invoices, row => row.cost) }] : []),

@@ -110,7 +110,6 @@
 .download-card code { display: block; overflow-wrap: anywhere; padding-block: .7rem; }
 
 @media (max-width: 1023px) {
-  .auth-page .auth-showcase-mobile { display: none; }
   .auth-page > .grid { align-content: start; min-height: auto; }
   .auth-page > .grid > section:has(.auth-card) { padding: 1rem; }
   .auth-page .auth-card { min-width: 0; padding: clamp(1rem,4vw,1.6rem); }

@@ -1,6 +1,7 @@
 import { friendlyError } from '@/lib/friendly-error';
 import { supabase } from '@/lib/supabase';
-import { staleWhileRevalidate, invalidateCache } from '@/src/lib/fast-cache';
+import { catalogPages } from '@/lib/catalog-pages';
+import { invalidateCache } from '@/src/lib/fast-cache';
 import { normalizeCustomerPhone } from '@/lib/customer-normalization';
 
 export type Customer = {
@@ -18,14 +19,12 @@ export type Customer = {
 export type CustomerInput = Pick<Customer, 'name' | 'phone' | 'address' | 'governorate' | 'customer_type'>;
 
 export async function getCustomers(): Promise<Customer[]> {
-  return staleWhileRevalidate('customers', async () => {
-    const { data, error } = await supabase.from('customers').select('*').is('deleted_at', null).order('created_at', { ascending: false });
-    if (error) {
-      console.error('Failed to load customers:', error.message);
-      throw new Error(`تعذر تحميل العملاء: ${friendlyError(error)}`);
-    }
-    return data as Customer[];
-  });
+  const { data, error } = await catalogPages<Customer>((start, end) => supabase.from('customers').select('*').is('deleted_at', null).order('created_at', { ascending: false }).order('id').range(start, end));
+  if (error) {
+    console.error('Failed to load customers:', error.message);
+    throw new Error(`تعذر تحميل العملاء: ${friendlyError(error)}`);
+  }
+  return data;
 }
 
 /** Matches within the current store by normalized phone, then name (find_or_create_customer in the DB). */
@@ -49,19 +48,4 @@ export async function addCustomer(customerData: CustomerInput): Promise<Customer
     throw new Error(`يوجد عميل مسجّل مسبقاً ${samePhone ? 'بهذا الرقم' : 'بهذا الاسم'}: ${customer.name}`);
   }
   return customer;
-}
-
-export async function getCustomerById(id: string) {
-  const { data, error } = await supabase.from('customers').select('*').eq('id', id).single();
-  if (error) throw error;
-  return data;
-}
-
-export async function getCustomerTransactions(customerId: string) {
-  const { data, error } = await supabase.from('vouchers')
-    .select('*')
-    .eq('account_id', customerId)
-    .order('created_at', { ascending: true });
-  if (error) throw error;
-  return data;
 }

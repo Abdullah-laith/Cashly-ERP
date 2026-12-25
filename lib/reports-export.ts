@@ -2,7 +2,7 @@
 import { exportWorkbook, type ExcelColumn, type ExcelSheet } from '@/lib/export-excel';
 import { paymentKey, type ReportsData } from '@/lib/reports';
 
-const paymentLabels: Record<string, string> = { cash: 'نقدي', credit: 'آجل', transfer: 'تحويل' };
+const paymentLabels: Record<string, string> = { cash: 'نقدي', credit: 'آجل', transfer: 'إلكتروني' };
 const money = (header: string, key: string): ExcelColumn => ({ header, key, numeric: true });
 
 /** Sheets for the reports page: same rows and totals the page shows for the selected period. */
@@ -22,7 +22,7 @@ export function reportSheets(data: ReportsData, { periodLabel, canViewCost, canV
     {
       sheetName: 'الفواتير', title: `الفواتير — ${periodLabel}`,
       columns: [{ header: 'رقم الفاتورة', key: 'invoiceNumber' }, { header: 'التاريخ', key: 'createdAt', date: true }, { header: 'العميل', key: 'customerName' }, { header: 'الهاتف', key: 'customerPhone' }, { header: 'طريقة الدفع', key: 'payment' }, money('الإجمالي', 'total'), money('صافي المبيعات', 'netSales'), money('المتبقي', 'remainingDebt'), ...(canViewCost ? [money('التكلفة', 'cost')] : []), ...(canViewProfit ? [money('الربح', 'profit')] : [])],
-      rows: data.invoices.map(row => ({ ...row, payment: paymentLabels[paymentKey(row.paymentType)] })),
+      rows: data.invoices.map(row => ({ ...row, payment: paymentLabels[paymentKey(row.paymentType, row.paymentMethod)] })),
       totals: ['total', 'netSales', 'remainingDebt', ...(canViewCost ? ['cost'] : []), ...(canViewProfit ? ['profit'] : [])],
     },
     {

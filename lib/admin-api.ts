@@ -14,9 +14,9 @@ export async function requireSuperAdmin(request: NextRequest) {
   const { data: { user }, error: authError } = token ? await supabase.auth.getUser(token) : await supabase.auth.getUser();
   if (authError || !user) return { error: NextResponse.json({ error: 'يجب تسجيل الدخول أولاً' }, { status: 401 }) };
   const admin = getSupabaseAdmin();
-  if (!admin) return { error: NextResponse.json({ error: 'إعداد SUPABASE_SERVICE_ROLE_KEY مفقود على الخادم' }, { status: 503 }) };
+  if (!admin) return { error: NextResponse.json({ error: 'الخدمة غير مهيأة على الخادم' }, { status: 503 }) };
   const { data: profile, error: profileError } = await admin.from('user_profiles').select('id,is_super_admin,organization_id').eq('id', user.id).maybeSingle();
-  if (profileError) return { error: NextResponse.json({ error: `تعذر التحقق من الصلاحيات: ${profileError.message}` }, { status: 500 }) };
+  if (profileError) return { error: NextResponse.json({ error: 'تعذر التحقق من الصلاحيات' }, { status: 500 }) };
   if (!profile?.is_super_admin) return { error: NextResponse.json({ error: 'هذه العملية متاحة للسوبر أدمن فقط' }, { status: 403 }) };
   return { admin, user, profile };
 }

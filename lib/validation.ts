@@ -2,7 +2,7 @@
 import { z } from 'zod';
 
 export const email = z.string().trim().toLowerCase().pipe(z.email().max(254));
-export const password = z.string().min(8).max(128);
+export const password = z.string().min(10).max(128); // same length as PASSWORD_MIN in lib/password-rules.ts
 const id = z.uuid();
 const fullName = z.string().trim().min(1).max(100);
 const role = z.enum(['cashier', 'inventory', 'accountant', 'manager', 'custom']);

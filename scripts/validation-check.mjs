@@ -1,16 +1,18 @@
 // Self-check for API input schemas: node scripts/validation-check.mjs
 import assert from 'node:assert/strict';
+import { PASSWORD_MIN } from '../lib/password-rules.ts';
 import { authCallbackSchema, orgPatchSchema, staffCreateSchema, staffDeleteSchema, staffUpdateSchema } from '../lib/validation.ts';
 
 const ok = (schema, value) => schema.safeParse(value).success;
 const id = '3f1c2b9e-8a7d-4c6b-9e5f-1a2b3c4d5e6f';
-const staff = { full_name: 'Ali', email: '  Ali@Example.com ', password: 'secret12', role: 'cashier', permissions: { pos: true } };
+const staff = { full_name: 'Ali', email: '  Ali@Example.com ', password: 'secret1234', role: 'cashier', permissions: { pos: true } };
 
 assert.equal(staffCreateSchema.parse(staff).email, 'ali@example.com');
 assert.ok(!ok(staffCreateSchema, { ...staff, is_super_admin: true }), 'unknown field rejected');
 assert.ok(!ok(staffCreateSchema, { ...staff, email: `${'a'.repeat(250)}@x.io` }), 'email > 254 rejected');
 assert.ok(!ok(staffCreateSchema, { ...staff, email: 'not-an-email' }));
-assert.ok(!ok(staffCreateSchema, { ...staff, password: 'short' }), 'password < 8 rejected');
+assert.ok(!ok(staffCreateSchema, { ...staff, password: 'short' }), 'short password rejected');
+assert.ok(!ok(staffCreateSchema, { ...staff, password: 'x'.repeat(PASSWORD_MIN - 1) }) && ok(staffCreateSchema, { ...staff, password: 'x'.repeat(PASSWORD_MIN) }), 'same minimum as the pages');
 assert.ok(!ok(staffCreateSchema, { ...staff, password: 'x'.repeat(129) }), 'password > 128 rejected');
 assert.ok(ok(staffCreateSchema, { ...staff, password: 'x'.repeat(128) }));
 assert.ok(!ok(staffCreateSchema, { ...staff, full_name: '   ' }));
