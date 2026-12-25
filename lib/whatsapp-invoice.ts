@@ -1,14 +1,9 @@
-import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
+import { currencySymbol } from '@/lib/currency';
+import { normalizeCustomerPhone } from '@/lib/customer-normalization';
 import { paymentMethodLabel, exchangeRows, type InvoiceData, type InvoiceOrganization } from '@/lib/print-engine';
 
 export const normalizeIraqiPhone = (phone?: string) => {
-  const digits = (phone || '').replace(/\D/g, '');
-  if (!digits) return '';
-  if (digits.startsWith('00964')) return digits.slice(2);
-  if (digits.startsWith('964')) return digits;
-  if (digits.startsWith('07')) return `964${digits.slice(1)}`;
-  if (digits.startsWith('7')) return `964${digits}`;
-  return digits;
+  return normalizeCustomerPhone(phone).replace(/^0/, '964');
 };
 
 const money = (value: number) => `${Number(value || 0).toLocaleString('en-US')} ${currencySymbol()}`;

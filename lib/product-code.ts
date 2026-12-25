@@ -1,11 +1,11 @@
 import { supabase } from '@/lib/supabase';
 
-/** Placeholder codes the forms generate when no barcode was typed (old forms used PRD-, AUTO- now). */
-export const isAutoProductCode = (code?: string | null) => /^(AUTO|PRD)-/.test(code || '');
+/** Placeholder codes the forms generate when no barcode was typed (old forms used PRD- and PUR-<uuid>, AUTO- now). */
+export const isAutoProductCode = (code?: string | null) => /^(AUTO|PRD)-|^PUR-[0-9a-f-]{36}$/.test(code || '');
 
 /** The barcode to show and search by: the typed sku, else a real code, never a generated placeholder. */
 export const productBarcode = (product: { sku?: string | null; code?: string | null }) =>
-  product.sku || (isAutoProductCode(product.code) ? '' : product.code || '');
+  [product.sku, product.code].find(code => code && !isAutoProductCode(code)) || '';
 
 /** code column value: the barcode, else keep an existing placeholder so edits do not churn it. */
 export const productCode = (sku: string | null, existingCode?: string | null) =>

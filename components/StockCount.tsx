@@ -146,6 +146,7 @@ export function StockCount({
             onKeyDown={(e) => {
               if (e.key !== 'Enter') return;
               e.preventDefault();
+              e.currentTarget.select(); // the next scan replaces this text instead of joining it
               const exact = matches.filter((p) => productBarcode(p).toLowerCase() === q);
               if (q && exact.length === 1) select(exact[0]);
               else say('اختر الصنف المطابق من النتائج');

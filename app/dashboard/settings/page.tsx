@@ -3,6 +3,7 @@ import HelpTip from '@/components/HelpTip';
 
 import { Setup } from '@/components/OwnerTools';
 import { friendlyError } from '@/lib/friendly-error';
+import { imageExtension } from '@/lib/logo-file';
 import { ChangeEvent, useEffect, useState } from 'react';
 import { Building2, Coins, Image as ImageIcon, Save, Upload } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -25,7 +26,8 @@ export default function SettingsPage() {
   const [logo, setLogo] = useState<File | null>(null);
   const [preview, setPreview] = useState('');
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState('');
+  const [message, setMessageText] = useState(''); const [saved, setSaved] = useState(false);
+  const setMessage = (text: string, done = false) => { setMessageText(text); setSaved(done); };
   const [convertTo, setConvertTo] = useState('');
   const [convertRate, setConvertRate] = useState('');
   const [converting, setConverting] = useState(false);
@@ -43,12 +45,12 @@ export default function SettingsPage() {
     setConverting(true); setMessage('');
     const { error } = await supabase.rpc('convert_store_currency', { p_currency: convertTo, p_factor: unitsPer(convertTo, base, rate), p_rate: rate });
     if (error) setMessage(`تعذر تحويل العملة: ${friendlyError(error)}`);
-    else { void logAuditEvent({ action: 'convert_currency', entityType: 'organization', details: { from: base, to: convertTo, rate } }); setMessage(`تم تحويل المتجر إلى ${name}`); setConvertTo(''); await refreshOrganization(); }
+    else { void logAuditEvent({ action: 'convert_currency', entityType: 'organization', details: { from: base, to: convertTo, rate } }); setMessage(`تم تحويل المتجر إلى ${name}`, true); setConvertTo(''); await refreshOrganization(); }
     setConverting(false);
   };
 
   const update = (field: keyof OrganizationSettings, value: string | boolean | number) => setSettings((current) => ({ ...current, [field]: value }));
-  const handleLogo = (event: ChangeEvent<HTMLInputElement>) => { const file = event.target.files?.[0]; if (!file || !file.type.startsWith('image/') || file.size > 5 * 1024 * 1024) { setMessage('اختر صورة صالحة بحجم لا يتجاوز 5 ميغابايت'); return; } setLogo(file); setPreview(URL.createObjectURL(file)); setMessage(''); };
+  const handleLogo = (event: ChangeEvent<HTMLInputElement>) => { const file = event.target.files?.[0]; if (!file) return; if (!imageExtension(file) || file.size > 5 * 1024 * 1024) { setMessage('اختر صورة PNG أو JPG أو WebP بحجم لا يتجاوز 5 ميغابايت'); return; } setLogo(file); setPreview(URL.createObjectURL(file)); setMessage(''); };
 
   const handleSave = async () => {
     setSaving(true); setMessage('');
@@ -56,16 +58,18 @@ export default function SettingsPage() {
     if (!user) { setMessage('انتهت جلسة الدخول'); setSaving(false); return; }
     let logoUrl = settings.logo_url;
     if (logo) {
-      const extension = logo.name.split('.').pop()?.toLowerCase() || 'png';
-      const path = `${user.id}/logo-${Date.now()}.${extension}`;
+      const path = `${user.id}/logo-${Date.now()}.${imageExtension(logo)}`;
       const upload = await supabase.storage.from('company-logos').upload(path, logo, { upsert: true, contentType: logo.type });
       if (upload.error) { setMessage(`تعذر رفع الشعار: ${friendlyError(upload.error)}`); setSaving(false); return; }
       logoUrl = supabase.storage.from('company-logos').getPublicUrl(path).data.publicUrl;
     }
-    const payload = { user_id: user.id, business_name: settings.business_name.trim(), org_name: settings.business_name.trim(), logo_url: logoUrl, sales_channel: settings.sales_channel, business_category: settings.business_category, business_phone: settings.business_phone.trim(), business_address: settings.business_address.trim(), address: settings.business_address.trim(), secondary_currency: second && second !== base ? second : null, exchange_rate: second && Number(settings.exchange_rate) > 0 ? Number(settings.exchange_rate) : null };
+    // Always the store owner's row: a manager's own copy would never reach the other devices.
+    const ownerId = String(organization.owner_id || organization.user_id || user.id);
+    const text = (value: unknown) => String(value ?? '').trim();
+    const payload = { user_id: ownerId, business_name: text(settings.business_name), org_name: text(settings.business_name), logo_url: logoUrl, sales_channel: settings.sales_channel, business_category: settings.business_category, business_phone: text(settings.business_phone), business_address: text(settings.business_address), address: text(settings.business_address), secondary_currency: second && second !== base ? second : null, exchange_rate: second && Number(settings.exchange_rate) > 0 ? Number(settings.exchange_rate) : null };
     if (payload.secondary_currency && !payload.exchange_rate) { setMessage('اكتب سعر صرف العملة الثانية'); setSaving(false); return; }
-    const { error } = await saveOrganizationSettings(user.id, payload);
-    if (error) setMessage(`تعذر حفظ الإعدادات: ${friendlyError(error)}`); else { setMessage('تم حفظ بيانات المشروع بنجاح'); setLogo(null); await refreshOrganization(); }
+    const { error, ...result } = await saveOrganizationSettings(ownerId, payload);
+    if (error || !('data' in result && result.data)) setMessage(`تعذر حفظ الإعدادات: ${friendlyError(error, 'ليس لديك صلاحية تعديل إعدادات المتجر')}`); else { setMessage('تم حفظ بيانات المشروع بنجاح', true); setLogo(null); await refreshOrganization(); }
     setSaving(false);
   };
 
@@ -77,10 +81,10 @@ export default function SettingsPage() {
       <Setup key={organizationId+organization.default_currency} store={organizationId} base={organization.default_currency || 'IQD'} />
     </div>}
     <Card className="rounded-xl border border-white/[0.07] bg-[#141417] text-slate-100 shadow-md"><CardHeader className="border-b border-white/[0.07]"><CardTitle className="flex items-center gap-2 text-slate-100"><Building2 className="h-5 w-5 text-emerald-400" /> معلومات المشروع</CardTitle></CardHeader><CardContent className="space-y-6 p-6">
-      <div className="grid gap-6 md:grid-cols-[180px_1fr]"><div><Label className="mb-2 block text-slate-400">شعار المشروع</Label><label className="flex h-40 cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-slate-600 bg-[#141417] p-3 text-center"><input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogo} className="hidden" />{preview || settings.logo_url ? <img src={preview || settings.logo_url} alt="شعار المشروع" className="h-24 w-24 rounded-xl object-cover" /> : <ImageIcon className="h-10 w-10 text-emerald-400" />}<span className="mt-2 flex items-center gap-1 text-xs text-slate-400"><Upload className="h-3 w-3" /> تغيير الشعار</span></label></div><div className="grid gap-5 sm:grid-cols-2"><div className="space-y-2 sm:col-span-2"><Label className="text-slate-400">اسم المشروع / البراند</Label><Input value={settings.business_name} onChange={(e) => update('business_name', e.target.value)} className={inputClass} /></div><div className="space-y-2"><Label className="text-slate-400">نوع البيع</Label><select value={settings.sales_channel} onChange={(e) => update('sales_channel', e.target.value)} className={`${inputClass} w-full rounded-md px-3 py-2`}>{channels.map((channel) => <option key={channel.value} value={channel.value}>{channel.label}</option>)}</select></div><div className="space-y-2"><Label className="text-slate-400">مجال العمل</Label><select value={settings.business_category} onChange={(e) => update('business_category', e.target.value)} className={`${inputClass} w-full rounded-md px-3 py-2`}><option value="">اختر المجال</option>{categories.map((category) => <option key={category} value={category}>{category}</option>)}</select></div></div></div>
-      <div className="grid gap-5 sm:grid-cols-2"><div className="space-y-2"><Label className="text-slate-400">هاتف المشروع</Label><Input value={settings.business_phone} onChange={(e) => update('business_phone', e.target.value)} className={inputClass} /></div><div className="space-y-2"><Label className="text-slate-400">العملة الأساسية للنظام</Label><div className={`${inputClass} rounded-md border px-3 py-2`}>{CURRENCIES.find(item => item.code === base)?.name || base} ({currencySymbol(base)})</div></div><div className="space-y-2 sm:col-span-2"><Label className="text-slate-400">عنوان المشروع</Label><Input value={settings.business_address} onChange={(e) => update('business_address', e.target.value)} className={inputClass} /></div></div>
+      <div className="grid gap-6 md:grid-cols-[180px_1fr]"><div><Label className="mb-2 block text-slate-400">شعار المشروع</Label><label className="flex h-40 cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-slate-600 bg-[#141417] p-3 text-center"><input type="file" accept="image/png,image/jpeg,image/webp" aria-label="شعار المشروع" onChange={handleLogo} className="sr-only" />{preview || settings.logo_url ? <img src={preview || settings.logo_url} alt="شعار المشروع" className="h-24 w-24 rounded-xl object-cover" /> : <ImageIcon className="h-10 w-10 text-emerald-400" />}<span className="mt-2 flex items-center gap-1 text-xs text-slate-400"><Upload className="h-3 w-3" /> تغيير الشعار</span></label></div><div className="grid gap-5 sm:grid-cols-2"><div className="space-y-2 sm:col-span-2"><Label className="text-slate-400">اسم المشروع / البراند</Label><Input aria-label="اسم المشروع / البراند" value={settings.business_name} onChange={(e) => update('business_name', e.target.value)} className={inputClass} /></div><div className="space-y-2"><Label className="text-slate-400">نوع البيع</Label><select aria-label="نوع البيع" value={settings.sales_channel} onChange={(e) => update('sales_channel', e.target.value)} className={`${inputClass} w-full rounded-md px-3 py-2`}>{channels.map((channel) => <option key={channel.value} value={channel.value}>{channel.label}</option>)}</select></div><div className="space-y-2"><Label className="text-slate-400">مجال العمل</Label><select aria-label="مجال العمل" value={settings.business_category} onChange={(e) => update('business_category', e.target.value)} className={`${inputClass} w-full rounded-md px-3 py-2`}><option value="">اختر المجال</option>{categories.map((category) => <option key={category} value={category}>{category}</option>)}</select></div></div></div>
+      <div className="grid gap-5 sm:grid-cols-2"><div className="space-y-2"><Label className="text-slate-400">هاتف المشروع</Label><Input aria-label="هاتف المشروع" value={settings.business_phone} onChange={(e) => update('business_phone', e.target.value)} className={inputClass} /></div><div className="space-y-2"><Label className="text-slate-400">العملة الأساسية للنظام</Label><div className={`${inputClass} rounded-md border px-3 py-2`}>{CURRENCIES.find(item => item.code === base)?.name || base} ({currencySymbol(base)})</div></div><div className="space-y-2 sm:col-span-2"><Label className="text-slate-400">عنوان المشروع</Label><Input aria-label="عنوان المشروع" value={settings.business_address} onChange={(e) => update('business_address', e.target.value)} className={inputClass} /></div></div>
       <div className="rounded-2xl border border-white/[0.07] bg-[#18181B] p-5"><Label className="text-sm font-bold text-slate-100">العملة الثانية للبيع</Label><p className="mt-1 text-xs text-slate-400">تظهر بنقطة البيع: الكاشير يختارها ويستلم المبلغ بيها، والنظام يحوّله تلقائياً للعملة الأساسية بالصندوق والفاتورة.</p><div className="mt-4 grid gap-3 sm:grid-cols-2"><select aria-label="العملة الثانية" value={second} onChange={(e) => { const code = e.target.value; setSettings(current => ({ ...current, secondary_currency: code, exchange_rate: code ? (code === organization.secondary_currency ? organization.exchange_rate : suggestedRate(base, code)) : null })); }} className={`${inputClass} w-full rounded-md px-3 py-2`}><option value="">بدون عملة ثانية</option>{CURRENCIES.filter(item => item.code !== base).map(item => <option key={item.code} value={item.code}>{item.name} {item.symbol}</option>)}</select>{second && <div className="space-y-1"><Label className="text-xs text-slate-300">سعر الصرف: {pairLabel(base, second)}</Label><Input type="number" min="0" step="any" aria-label="سعر الصرف" value={String(settings.exchange_rate ?? '')} onChange={(e) => update('exchange_rate', Number(e.target.value))} className={inputClass} /></div>}</div></div>
-      {message && <p className="rounded-xl bg-emerald-500/10 p-3 text-sm text-emerald-200">{message}</p>}<Button onClick={handleSave} disabled={saving} className="w-full bg-emerald-600 font-bold hover:bg-emerald-500 sm:w-auto"><Save className="ml-2 h-4 w-4" />{saving ? 'جاري الحفظ...' : 'حفظ بيانات المشروع'}</Button>
+      {message && <p role={saved ? 'status' : 'alert'} className={`rounded-xl p-3 text-sm ${saved ? 'bg-emerald-500/10 text-emerald-200' : 'bg-rose-500/15 text-rose-300'}`}>{message}</p>}<Button onClick={handleSave} disabled={saving} className="w-full bg-emerald-600 font-bold hover:bg-emerald-500 sm:w-auto"><Save className="ml-2 h-4 w-4" />{saving ? 'جاري الحفظ...' : 'حفظ بيانات المشروع'}</Button>
     </CardContent></Card>
     {isOwner && <Card className="rounded-xl border border-white/[0.07] bg-[#141417] text-slate-100 shadow-md"><CardHeader className="border-b border-white/[0.07]"><CardTitle className="flex items-center gap-2 text-slate-100"><Coins className="h-5 w-5 text-[var(--accent)]" /> تحويل العملة الأساسية</CardTitle></CardHeader><CardContent className="space-y-4 p-6">
       <p className="text-sm text-slate-400">يحوّل كل مبالغ المتجر للعملة الجديدة: أسعار المنتجات والتكاليف، رصيد الصندوق، ديون الزبائن والموردين، والفواتير والسندات السابقة. العملة الحالية تصير هي العملة الثانية تلقائياً.</p>

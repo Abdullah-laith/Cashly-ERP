@@ -24,13 +24,14 @@ export default function SuppliersPage() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [form, setForm] = useState(emptyForm);
   const [showForm, setShowForm] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const loadSuppliers = async () => {
     try {
       const data = await getSuppliers();
-      setSuppliers((data || []) as Supplier[]);
+      setSuppliers((data || []) as Supplier[]); setLoaded(true);
     } catch (error) {
       setMessage({ type: 'error', text: friendlyError(error, 'تعذر تحميل الموردين') });
     }
@@ -78,9 +79,9 @@ export default function SuppliersPage() {
             <Button type="button" variant="ghost" size="icon" aria-label="إغلاق" onClick={() => setShowForm(false)}><X className="h-4 w-4" /></Button>
           </div>
           <div className="grid gap-4 md:grid-cols-3">
-            <Input placeholder="اسم المورد" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required />
-            <Input placeholder="رقم الهاتف" type="tel" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
-            <Input placeholder="العنوان" value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} />
+            <Input aria-label="اسم المورد" placeholder="اسم المورد" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required />
+            <Input aria-label="رقم الهاتف" placeholder="رقم الهاتف" type="tel" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
+            <Input aria-label="العنوان" placeholder="العنوان" value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} />
           </div>
           <Button type="submit" disabled={saving} className="bg-[#FF685B] text-white">{saving ? 'جارٍ الحفظ...' : 'حفظ المورد'}</Button>
         </form>
@@ -91,16 +92,17 @@ export default function SuppliersPage() {
           <TableHeader><TableRow>
             <TableHead className="px-4 py-3 text-right whitespace-nowrap">الاسم</TableHead>
             <TableHead className="px-4 py-3 text-right whitespace-nowrap">رقم الهاتف</TableHead>
-            <TableHead className="px-4 py-3 text-right whitespace-nowrap">الرصيد</TableHead>
+            <TableHead className="px-4 py-3 text-right whitespace-nowrap">المستحق له</TableHead>
           </TableRow></TableHeader>
           <TableBody>{suppliers.map((supplier) => (
             <TableRow key={supplier.id}>
               <TableCell className="px-4 py-3 text-right whitespace-nowrap">{supplier.name}</TableCell>
               <TableCell className="px-4 py-3 text-right whitespace-nowrap">{supplier.phone || '—'}</TableCell>
-              <TableCell className={`px-4 py-3 text-right whitespace-nowrap ${(supplier.balance ?? 0) < 0 ? 'text-red-500' : 'text-emerald-500'}`}>{(supplier.balance ?? 0).toLocaleString('en-US')} {currencySymbol()}</TableCell>
+              <TableCell className={`px-4 py-3 text-right whitespace-nowrap ${(supplier.balance ?? 0) > 0 ? 'text-orange-300' : 'text-emerald-500'}`}>{(supplier.balance ?? 0).toLocaleString('en-US')} {currencySymbol()}</TableCell>
             </TableRow>
           ))}</TableBody>
         </Table>
+        {!suppliers.length && <p role="status" className="p-8 text-center text-slate-400">{loaded ? 'لا يوجد موردون بعد.' : message?.type === 'error' ? '' : 'جاري التحميل...'}</p>}
       </div>
     </div>
   );

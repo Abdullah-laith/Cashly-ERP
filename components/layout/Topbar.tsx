@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
+import { catalogPages } from '@/lib/catalog-pages';
 import SoundToggle from '@/components/sound-toggle';
 import { SectionPicker } from './SectionPicker';
 import InstallButton from '@/components/pwa/InstallButton';
@@ -73,22 +74,28 @@ export default function Topbar({ onMenuClick, desktopActions }: { onMenuClick?: 
       events.forEach(event => window.removeEventListener(event, reload));
     };
   }, [scope, organizationId, review, limits]);
-  const [name, setName] = useState('');
+  const name = user?.user_metadata?.full_name || user?.email?.split('@')[0] || '';
+  // Pages opened inside the app, so «رجوع» never leaves it.
+  const moves = useRef(-1);
+  useEffect(() => { moves.current += 1; }, [pathname]);
   const noticeBox = useRef<HTMLDivElement>(null);
   const accountBox = useRef<HTMLDivElement>(null);
 
   const loadNotices = useCallback(async () => {
     const list: Notice[] = [];
-    const { data: prods } = stock ? await supabase.from('products').select('id,name,quantity,min_quantity') : { data: [] };
-    for (const p of prods || []) if (Number(p.quantity) <= Number(p.min_quantity ?? 5)) list.push({ id: 'p' + p.id, kind: 'stock', href: '/dashboard/inventory', text: `مخزون منخفض: ${p.name} (${p.quantity} متبقي)` });
-    const { data: debts } = finance ? await supabase.from('invoices').select('remaining_debt').is('deleted_at', null).neq('status', 'returned').gt('remaining_debt', 0) : { data: [] };
+    const [{ data: prods }, { data: debts }] = await Promise.all([
+      stock ? catalogPages((a, b) => supabase.from('products').select('id,name,quantity,min_stock').is('deleted_at', null).order('id').range(a, b)) : { data: [] },
+      finance ? catalogPages((a, b) => supabase.from('invoices').select('remaining_debt').is('deleted_at', null).neq('status', 'returned').gt('remaining_debt', 0).order('id').range(a, b)) : { data: [] },
+    ]);
+    for (const p of prods || []) if (Number(p.quantity) <= Number(p.min_stock ?? 5)) list.push({ id: 'p' + p.id, kind: 'stock', href: '/dashboard/inventory', text: `مخزون منخفض: ${p.name} (${p.quantity} متبقي)` });
     if (debts?.length) { const total = debts.reduce((a, d) => a + Number(d.remaining_debt), 0); list.push({ id: 'debts', kind: 'debt', href: '/dashboard/debts', text: `${debts.length} فاتورة غير مسددة بإجمالي ${total.toLocaleString('en-US')} ${currencySymbol()}` }); }
     setNotices({ scope, items: list });
   }, [scope, stock, finance]);
 
   useEffect(() => {
     void loadNotices();
-    setName(user?.user_metadata?.full_name || user?.email?.split('@')[0] || '');
+  }, [loadNotices]);
+  useEffect(() => {
     const close = (event: MouseEvent) => {
       const target = event.target as Node;
       if (!noticeBox.current?.contains(target)) setNoticeOpen(false);
@@ -98,7 +105,7 @@ export default function Topbar({ onMenuClick, desktopActions }: { onMenuClick?: 
     document.addEventListener('mousedown', close);
     document.addEventListener('keydown', escape);
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', escape); };
-  }, [user, loadNotices]);
+  }, []);
 
   const displayName = name || 'المستخدم';
   const roleLabel = isSuperAdmin ? 'مدير النظام' : ROLE_LABELS[dashboardRole || ''] || dashboardRole || 'موظف';
@@ -108,20 +115,20 @@ export default function Topbar({ onMenuClick, desktopActions }: { onMenuClick?: 
       ? `فعّال${subscriptionDaysRemaining === null ? '' : ` • متبقي ${subscriptionDaysRemaining} يوم`}`
       : `تجريبي${subscriptionDaysRemaining === null ? '' : ` • متبقي ${subscriptionDaysRemaining} يوم`}`;
 
-  const logout = async () => { await supabase.auth.signOut(); window.location.href = '/login'; };
-  const copyEmail = async () => { if (user?.email) await navigator.clipboard.writeText(user.email); };
+  const logout = async () => { await supabase.auth.signOut({ scope: 'local' }); window.location.href = '/login'; };
+  const copyEmail = async () => { if (user?.email) await navigator.clipboard.writeText(user.email).catch(() => {}); };
   return (
     <header className="topbar sticky top-0 z-40 flex items-center px-6">
       <div className="flex w-full items-center justify-between gap-4">
         <div className="relative order-2" ref={accountBox}>
-          <button type="button" aria-expanded={accountOpen} aria-haspopup="menu" onClick={() => setAccountOpen((value) => !value)} className={`flex cursor-pointer items-center gap-2.5 rounded-xl border bg-[#141417] px-2.5 py-1.5 text-right shadow-xs transition-all hover:border-orange-300 hover:bg-orange-500/15 ${accountOpen ? 'border-orange-400 ring-2 ring-orange-100' : 'border-white/[0.07]'}`}>
+          <button type="button" aria-expanded={accountOpen} aria-haspopup="menu" aria-label={`حسابي: ${displayName}`} onClick={() => setAccountOpen((value) => !value)} className={`flex cursor-pointer items-center gap-2.5 rounded-xl border bg-[#141417] px-2.5 py-1.5 text-right shadow-xs transition-all hover:border-orange-300 hover:bg-orange-500/15 ${accountOpen ? 'border-orange-400 ring-2 ring-orange-100' : 'border-white/[0.07]'}`}>
             <div className="avatar-glass flex h-10 w-10 items-center justify-center rounded-full bg-orange-500/15 text-orange-300"><User className="h-5 w-5" /></div>
             <span className="hidden min-w-0 sm:block"><span className="block max-w-44 truncate text-sm font-bold text-slate-100">{displayName}</span><span className="block text-xs text-slate-400">{roleLabel}</span></span>
             <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${accountOpen ? 'rotate-180' : ''}`} />
           </button>
           {accountOpen && <div role="menu" className="glass-popover absolute left-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-2xl bg-[#141417] text-slate-100">
             <div className="border-b border-white/[0.07] bg-[#18181B] p-4">
-              <div className="flex items-start gap-3"><div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-orange-500/15 text-orange-300"><UserRound className="h-5 w-5" /></div><div className="min-w-0"><p className="truncate font-black">{displayName}</p><p className="flex items-center gap-1 truncate text-xs text-slate-400">{user?.email || '—'}{user?.email && <button type="button" title="نسخ البريد" onClick={() => void copyEmail()} className="text-orange-300"><Copy className="h-3 w-3" /></button>}</p><div className="mt-2 flex flex-wrap gap-1.5"><span className="rounded-full border border-orange-500/30 bg-orange-500/15 px-2 py-1 text-[11px] font-bold text-orange-300">{roleLabel}</span><span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-1 text-[11px] font-bold text-emerald-300">{subscriptionLabel}</span></div></div></div>
+              <div className="flex items-start gap-3"><div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-orange-500/15 text-orange-300"><UserRound className="h-5 w-5" /></div><div className="min-w-0"><p className="truncate font-black">{displayName}</p><p className="flex items-center gap-1 truncate text-xs text-slate-400">{user?.email || '—'}{user?.email && <button type="button" title="نسخ البريد" aria-label="نسخ البريد" onClick={() => void copyEmail()} className="text-orange-300"><Copy className="h-3 w-3" /></button>}</p><div className="mt-2 flex flex-wrap gap-1.5"><span className="rounded-full border border-orange-500/30 bg-orange-500/15 px-2 py-1 text-[11px] font-bold text-orange-300">{roleLabel}</span><span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-1 text-[11px] font-bold text-emerald-300">{subscriptionLabel}</span></div></div></div>
             </div>
             <div className="space-y-1 p-2 text-sm">
               <Link role="menuitem" href="/dashboard/account" onClick={() => setAccountOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-2.5 font-semibold hover:bg-orange-500/15"><UserRound className="h-4 w-4 text-orange-300" />حسابي والبيانات الشخصية</Link>
@@ -141,7 +148,7 @@ export default function Topbar({ onMenuClick, desktopActions }: { onMenuClick?: 
           </div>}
         </div>
         <div className="order-1 flex items-center gap-3">
-          {pathname !== '/dashboard' && <button type="button" onClick={() => { if (window.history.length > 1 && document.referrer.startsWith(window.location.origin)) router.back(); else router.push('/dashboard'); }} className="print:hidden inline-flex items-center gap-2 rounded-xl border border-white/[0.07] bg-[#18181B] px-3 py-1.5 text-sm font-semibold text-slate-200 transition hover:border-orange-500/50 hover:text-white" aria-label="رجوع" title="رجوع"><ArrowRight className="h-4 w-4" />رجوع</button>}
+          {pathname !== href && <button type="button" onClick={() => { if (moves.current > 0) { moves.current -= 2; router.back(); } else router.push(href); }} className="print:hidden inline-flex items-center gap-2 rounded-xl border border-white/[0.07] bg-[#18181B] px-3 py-1.5 text-sm font-semibold text-slate-200 transition hover:border-orange-500/50 hover:text-white" aria-label="رجوع" title="رجوع"><ArrowRight className="h-4 w-4" />رجوع</button>}
           {onMenuClick && <button type="button" aria-label="فتح القائمة" title="القائمة" onClick={onMenuClick} className="icon-button mobile-menu-button"><Menu className="h-5 w-5" /></button>}
           {desktopActions ?? (
             <>
@@ -154,8 +161,8 @@ export default function Topbar({ onMenuClick, desktopActions }: { onMenuClick?: 
           <SoundToggle />
 
           <div className="relative" ref={noticeBox}>
-            <button type="button" aria-label="الإشعارات" title="الإشعارات" aria-expanded={noticeOpen} onClick={() => { if (!noticeOpen) { void loadNotices(); window.dispatchEvent(new Event('check-invoice-reviews')); } setNoticeOpen((value) => !value); }} className="icon-button relative"><Bell className="h-5 w-5" />{notices.length > 0 && <span className="absolute right-1 top-1 min-w-4 rounded-full bg-rose-500 px-1 text-center text-[10px] leading-4 text-white">{notices.length}</span>}</button>
-            {noticeOpen && <div className="glass-popover absolute left-0 z-50 mt-2 max-h-96 w-80 overflow-y-auto rounded-2xl"><div className="border-b border-white/[0.07] px-4 py-3 text-sm font-bold">الإشعارات</div>{notices.length === 0 && <div className="px-4 py-6 text-center text-sm text-slate-400">لا توجد إشعارات</div>}{notices.map((n) => <Link key={n.id} href={n.href} onClick={(event) => {
+            <button type="button" aria-label="الإشعارات" title="الإشعارات" aria-haspopup="true" aria-expanded={noticeOpen} onClick={() => { if (!noticeOpen) { void loadNotices(); window.dispatchEvent(new Event('check-invoice-reviews')); } setNoticeOpen((value) => !value); }} className="icon-button relative"><Bell className="h-5 w-5" />{notices.length > 0 && <span className="absolute right-1 top-1 min-w-4 rounded-full bg-rose-500 px-1 text-center text-[10px] leading-4 text-white">{notices.length}</span>}</button>
+            {noticeOpen && <div className="glass-popover fixed inset-x-3 top-16 z-50 max-h-96 overflow-y-auto rounded-2xl sm:absolute sm:inset-x-auto sm:left-0 sm:top-full sm:mt-2 sm:w-80"><div className="border-b border-white/[0.07] px-4 py-3 text-sm font-bold">الإشعارات</div>{notices.length === 0 && <div className="px-4 py-6 text-center text-sm text-slate-400">لا توجد إشعارات</div>}{notices.map((n) => <Link key={n.id} href={n.href} onClick={(event) => {
                 setNoticeOpen(false);
                 if (n.kind === 'signup') registrations.markSeen();
                 if (n.kind === 'review' && pathname === n.href) {

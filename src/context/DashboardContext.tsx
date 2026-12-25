@@ -26,23 +26,38 @@ type DashboardContextValue = {
 };
 const DashboardContext = createContext<DashboardContextValue | null>(null);
 
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const RECHECK_MS = 120_000;
+
 export function DashboardProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null); const [profile, setProfile] = useState<Record<string, unknown> | null>(null);
   const [organization, setOrganization] = useState<OrganizationSettings>(defaults); const [loading, setLoading] = useState(true);
   const [role, setRole] = useState<string | null>(null); const [organizationId, setOrganizationId] = useState<string | null>(null);
   const [returnedCount, setReturnedCount] = useState(0); const [trashCount, setTrashCount] = useState(0);
   const request = useRef(0);
+  const loaded = useRef({ user: '', at: 0 });
   const refreshOrganization = useCallback(async () => {
     const seq = ++request.current;
-    const { data: { user: currentUser } } = await supabase.auth.getUser();
+    // Only tells who is signed in; every read below is checked by the database.
+    const { data: { session } } = await supabase.auth.getSession();
+    const currentUser = session?.user ?? null;
     if (seq !== request.current) return;
-    setUser(currentUser);
-    if (!currentUser) { setProfile(null); setRole(null); setOrganizationId(null); setLoading(false); return; }
-    const [{ data: ownSettings, error }, profileResult, orgResult] = await Promise.all([
+    setUser(prev => same(prev, currentUser) ? prev : currentUser);
+    if (!currentUser) { loaded.current = { user: '', at: 0 }; setProfile(null); setRole(null); setOrganizationId(null); setLoading(false); return; }
+    const [{ data: ownSettings, error }, profileResult, orgResult, orgRows] = await Promise.all([
       supabase.from('organization_settings').select('*').eq('user_id', currentUser.id).maybeSingle(),
       supabase.from('user_profiles').select('*').eq('id', currentUser.id).maybeSingle(),
       supabase.rpc('get_my_org_id'),
+      supabase.from('organizations').select('*'), // row security returns only this user's store
     ]);
+    if (seq !== request.current) return;
+    const failure = profileResult.error || orgResult.error || orgRows.error;
+    if (failure) {
+      console.error('Failed to load the account:', failure.message);
+      // A weak connection must not lock a working cashier out: keep what is loaded, or try again.
+      if (loaded.current.user === currentUser.id) return;
+      if (!failure.code) { window.setTimeout(() => { if (seq === request.current) void refreshOrganization(); }, 4000); return; }
+    }
     if (error) console.error('Failed to load organization settings:', error.message);
     const nextProfile = (profileResult.data || null) as Record<string, unknown> | null;
     const grants = nextProfile?.permissions as Record<string, boolean> | undefined;
@@ -54,21 +69,23 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     let settings = ownSettings;
     let resolvedSettings = settings;
     if (nextOrganizationId) {
-      const { data: org } = await supabase.from('organizations').select('*').eq('id', nextOrganizationId).maybeSingle();
-      // staff have no settings row of their own: use the store owner's (logo, currency, address)
-      if (!settings && org?.owner_id) settings = (await supabase.from('organization_settings').select('*').eq('user_id', org.owner_id).maybeSingle()).data;
+      const org = (orgRows.data || []).find(row => row.id === nextOrganizationId);
+      // Staff use the store owner's settings (logo, currency, address), even if an old row of their own exists.
+      if (org?.owner_id && org.owner_id !== currentUser.id) settings = (await supabase.from('organization_settings').select('*').eq('user_id', org.owner_id).maybeSingle()).data || ownSettings;
       if (org) resolvedSettings = { ...settings, ...org, organization_id: nextOrganizationId };
     }
     if (seq !== request.current) return;
-    if (resolvedSettings) { const normalized = { ...defaults, ...resolvedSettings, business_name: resolvedSettings.business_name || resolvedSettings.org_name || resolvedSettings.name || 'Cashly', business_address: resolvedSettings.business_address || resolvedSettings.address || '' } as OrganizationSettings; setSystemCurrency(normalized.default_currency || normalized.currency || 'IQD'); setOrganization(normalized); }
-    setOrganizationId(nextOrganizationId); setProfile(nextProfile); setRole(nextRole);
+    if (resolvedSettings) { const normalized = { ...defaults, ...resolvedSettings, business_name: resolvedSettings.business_name || resolvedSettings.org_name || resolvedSettings.name || 'Cashly', business_address: resolvedSettings.business_address || resolvedSettings.address || '' } as OrganizationSettings; setSystemCurrency(normalized.default_currency || normalized.currency || 'IQD'); setOrganization(prev => JSON.stringify(prev) === JSON.stringify(normalized) ? prev : normalized); }
+    setOrganizationId(nextOrganizationId); setProfile(prev => same(prev, nextProfile) ? prev : nextProfile); setRole(nextRole);
+    loaded.current = { user: currentUser.id, at: Date.now() };
+    setLoading(false);
     if (!hasPermission(nextProfile, 'delete_records')) {
-      setTrashCount(0); setLoading(false); return;
+      setTrashCount(0); return;
     }
     const tables = ['invoices', 'products', 'customers', 'purchases', 'suppliers'];
     const trashCounts = await Promise.all(tables.map(table => supabase.from(table).select('id', { count: 'exact', head: true }).not('deleted_at', 'is', null)));
     if (seq !== request.current) return;
-    setTrashCount(trashCounts.reduce((sum, result) => sum + (result.count || 0), 0)); setLoading(false);
+    setTrashCount(trashCounts.reduce((sum, result) => sum + (result.count || 0), 0));
   }, []);
   // The sidebar's returns badge follows the shared period, like the returns page (by returned_at).
   const [period] = useSharedPeriod();
@@ -84,12 +101,15 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   }, [user, organizationId, period, profile]);
   useEffect(() => { void refreshOrganization(); const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
     if (event === 'SIGNED_OUT') {
-      ++request.current;
+      ++request.current; loaded.current = { user: '', at: 0 };
       setUser(null); setProfile(null); setRole(null); setOrganizationId(null); setOrganization(defaults); setLoading(false);
       return;
     }
-    setUser(session?.user || null);
-    void refreshOrganization();
+    // The first load is already running, and coming back to the tab fires SIGNED_IN again for the same user.
+    if (event === 'INITIAL_SESSION') return;
+    if (event !== 'USER_UPDATED' && session?.user.id === loaded.current.user && Date.now() - loaded.current.at < RECHECK_MS) return;
+    // Outside the callback: auth calls made inside it can wait for each other.
+    window.setTimeout(() => void refreshOrganization(), 0);
   }); return () => listener.subscription.unsubscribe(); }, [refreshOrganization]);
   const isSuperAdmin = profile?.is_super_admin === true;
   const isOwner = isSuperAdmin || role === 'owner' || role === 'admin';

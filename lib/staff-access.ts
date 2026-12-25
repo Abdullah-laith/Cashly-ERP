@@ -7,7 +7,6 @@ export const PERMISSIONS = [
 ] as const;
 
 export type Permission = typeof PERMISSIONS[number];
-export type UserRole = 'owner' | 'manager' | 'cashier' | 'inventory' | 'accountant' | 'custom' | 'admin' | string;
 export type StaffProfile = { id?: unknown; role?: string | null; permissions?: Record<string, boolean> | null; is_super_admin?: boolean; is_active?: boolean } | null | undefined;
 
 export const ROLE_LABELS: Record<string, string> = {
@@ -96,7 +95,4 @@ export function canAccessRoute(profile: StaffProfile, pathname: string) {
 const LANDING_ROUTES = ['/dashboard/invoicing', '/dashboard/sales', '/dashboard/inventory', '/dashboard/purchases', '/dashboard/customers', '/dashboard/returns', '/dashboard/accounts', '/dashboard/reports', '/dashboard/audit-log', '/dashboard/users', '/dashboard/settings', '/dashboard/trash', '/dashboard/account'];
 export function firstAllowedRoute(profile: StaffProfile) { return LANDING_ROUTES.find((route) => canAccessRoute(profile, route)) || null; }
 
-export function isAdminRole(role?: string | null) { return role === 'owner' || role === 'admin' || role === 'manager'; }
-export function isCashierRole(role?: string | null) { return role === 'cashier' || role === 'staff'; }
 export function canManageProducts(role?: string | null) { return role === 'owner' || role === 'admin' || role === 'manager' || role === 'inventory'; }
-export function canAddCustomers(role?: string | null) { return role !== null && role !== undefined; }

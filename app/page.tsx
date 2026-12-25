@@ -13,7 +13,6 @@ import { getWhatsAppUrl, INSTAGRAM_URL } from '@/lib/support';
 import { soundEngine } from '@/lib/sound-engine';
 import { supabase } from '@/lib/supabase';
 
-const numberFormat = new Intl.NumberFormat('en-US');
 
 type PreviewMode = 'pos' | 'inventory' | 'returns';
 
@@ -145,7 +144,7 @@ export default function HomePage() {
 
       <section className="trust-strip"><div className="landing-container trust-grid">{trustItems.map(([TrustIcon, tone, text]) => <div className="trust-item" key={text}><Icon3D icon={TrustIcon} tone={tone} size="sm" /><span>{text}</span></div>)}</div></section>
 
-      <section id="features" className="section landing-container"><div className="section-heading"><span className="section-kicker">كل أدواتك في مكان واحد</span><h2>نظام يرتّب يومك، <em>ويحمي ربحك.</em></h2><p>صُمّم Cashly حول التفاصيل التي يعرفها التاجر العراقي: حركة المخزن، سرعة الكاشير، ودقة كل دينار.</p></div><div className="feature-grid">{features.map((feature) => <article className="feature-card card-3d" key={feature.title}><Icon3D icon={feature.icon} tone={feature.tone} size="lg" /><h3>{feature.title}</h3><p>{feature.text}</p><a href="#pricing">اكتشف المزيد <ArrowLeft /></a></article>)}</div></section>
+      <section id="features" className="section landing-container"><div className="section-heading"><span className="section-kicker">كل أدواتك في مكان واحد</span><h2>نظام يرتّب يومك، <em>ويحمي ربحك.</em></h2><p>صُمّم Cashly حول التفاصيل التي يعرفها التاجر العراقي: حركة المخزن، سرعة الكاشير، ودقة كل دينار.</p></div><div className="feature-grid">{features.map((feature) => <article className="feature-card card-3d" key={feature.title}><Icon3D icon={feature.icon} tone={feature.tone} size="lg" /><h3>{feature.title}</h3><p>{feature.text}</p><a href="/signup">اكتشف المزيد <ArrowLeft /></a></article>)}</div></section>
 
       <section id="how-it-works" className="section steps-section"><div className="landing-container"><div className="section-heading"><span className="section-kicker">تبدأ قبل أن يبرد استكان الشاي</span><h2>ثلاث خطوات وتبدأ البيع</h2><p>لا تحتاج دورة طويلة ولا فريق تقني. جهّز متجرك وابدأ من أول يوم.</p></div><div className="steps-grid">{steps.map(([number, StepIcon, title, text], index) => <div className="step-item" key={number}><div className="step-number"><span>0{number}</span><Icon3D icon={StepIcon} tone={index === 1 ? 'blue' : index === 2 ? 'emerald' : 'orange'} size="lg" /></div><h3>{title}</h3><p>{text}</p></div>)}</div></div></section>
 

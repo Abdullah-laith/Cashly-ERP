@@ -27,6 +27,11 @@ export async function PATCH(request: NextRequest) {
   if (invalidInvoiceGrants(nextRole, (patch.permissions ?? target.permissions) as Record<string, boolean>)) return NextResponse.json({ error: "تأكد من صلاحيات تعديل الفواتير والبيع وسجل المبيعات" }, {status:400});
   if (costConflict(permissions)) return NextResponse.json({ error: COST_REQUIRED }, { status: 400 });
   if (patch.permissions && grantsBeyondActor(context.actor, Object.fromEntries(Object.entries(patch.permissions as Record<string, boolean>).filter(([key]) => target.permissions?.[key] !== true)))) return NextResponse.json({ error: 'لا يمكنك منح صلاحيات لا تملكها أو تعديل حساب مدير' }, { status: 403 });
+  if (is_active === true) {
+    // «حذف» also blocks the login itself; without this the employee stays locked out for ever.
+    const { error: banError } = await context.admin.auth.admin.updateUserById(id, { ban_duration: 'none' });
+    if (banError) return apiError(banError);
+  }
   const { data: profile, error } = await context.admin.from('user_profiles').update(patch).eq('id', id).eq('organization_id', context.organizationId).select('*').single();
   if (error) return apiError(error);
   if (password) { const { error: passwordError } = await context.admin.auth.admin.updateUserById(id, { password }); if (passwordError) return apiError(passwordError); }

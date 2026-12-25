@@ -13,7 +13,7 @@ export async function getStaffRequestContext(request: NextRequest, permission: P
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { error: NextResponse.json({ error: 'يجب تسجيل الدخول أولاً' }, { status: 401 }) };
   const admin = getSupabaseAdmin();
-  if (!admin) return { error: NextResponse.json({ error: 'مفتاح SUPABASE_SERVICE_ROLE_KEY غير مضاف في البيئة' }, { status: 503 }) };
+  if (!admin) return { error: NextResponse.json({ error: 'الخدمة غير مهيأة على الخادم' }, { status: 503 }) };
   const { data: actor, error } = await admin.from('user_profiles').select('*').eq('id', user.id).maybeSingle();
   if (error) return { error: NextResponse.json({ error: 'تعذر التحقق من صلاحيات الحساب' }, { status: 500 }) };
   if (!actor || !hasPermission(actor, permission) || actor.is_active === false) return { error: NextResponse.json({ error: 'ليس لديك صلاحية إدارة الموظفين' }, { status: 403 }) };

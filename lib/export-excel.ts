@@ -1,6 +1,6 @@
 'use client';
 import type { Workbook } from 'exceljs';
-import { currencySymbol } from '@/lib/currency';
+import { currencyDecimals, currencySymbol } from '@/lib/currency';
 
 export type ExcelColumn = {
   header: string;
@@ -68,6 +68,8 @@ function addSheet(workbook: Workbook, sheet: ExcelSheet, storeName?: string) {
     cell.border = { bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } } };
   });
 
+  // 12.50 must not be shown as 13 in a store that counts cents.
+  const numberFormat = (value: unknown) => currencyDecimals() && !Number.isInteger(Number((value as { result?: number } | null)?.result ?? value)) ? '#,##0.00' : '#,##0';
   rows.forEach((row, index) => {
     const excelRow = worksheet.addRow(columns.map(column => {
       const value = row[column.key];
@@ -81,7 +83,7 @@ function addSheet(workbook: Workbook, sheet: ExcelSheet, storeName?: string) {
       cell.alignment = { vertical: 'middle', horizontal: 'right', wrapText: true };
       cell.border = { bottom: { style: 'hair', color: { argb: 'FFE2E8F0' } } };
       if (index % 2 === 1) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF7ED' } };
-      if (column?.numeric) cell.numFmt = '#,##0';
+      if (column?.numeric) cell.numFmt = numberFormat(cell.value);
       if (column?.date) cell.numFmt = 'yyyy-mm-dd hh:mm';
     });
   });
@@ -89,7 +91,7 @@ function addSheet(workbook: Workbook, sheet: ExcelSheet, storeName?: string) {
   const styleTotal = (row: ReturnType<typeof worksheet.addRow>) => {
     row.height = 28;
     row.eachCell((cell, columnNumber) => {
-      if (columns[columnNumber - 1]?.numeric) cell.numFmt = '#,##0';
+      if (columns[columnNumber - 1]?.numeric) cell.numFmt = numberFormat(cell.value);
       cell.font = { name: 'Arial', bold: true, color: { argb: 'FF7C2D12' } };
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFED7AA' } };
       cell.alignment = { vertical: 'middle', horizontal: 'right', wrapText: true };

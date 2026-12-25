@@ -36,7 +36,7 @@ export function UndoToastProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && state) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && state && !(event.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]')) {
         event.preventDefault(); void runUndo();
       }
     };

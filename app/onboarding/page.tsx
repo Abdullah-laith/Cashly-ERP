@@ -2,6 +2,7 @@
 
 import { ChangeEvent, DragEvent, useEffect, useState } from 'react';
 import { friendlyError } from '@/lib/friendly-error';
+import { imageExtension } from '@/lib/logo-file';
 import { motion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, Building2, Check, ImagePlus, MapPin, Store, Upload, Globe2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -29,10 +30,11 @@ export default function OnboardingPage() {
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => { supabase.auth.getUser().then(({ data }) => { if (!data.user) window.location.href = '/login'; else { const uid = data.user.id; supabase.from('user_profiles').select('role').eq('id', uid).maybeSingle().then(({ data: p }) => { if (p?.role && p.role !== 'owner' && p.role !== 'admin') { window.location.replace('/dashboard/invoicing'); return; } setUserId(uid); setLoading(false); }); return; } setLoading(false); }); }, []);
+  useEffect(() => { supabase.auth.getUser().then(({ data }) => { if (!data.user) window.location.href = '/login'; else { const uid = data.user.id; supabase.from('user_profiles').select('role').eq('id', uid).maybeSingle().then(({ data: p }) => { if (p?.role && p.role !== 'owner' && p.role !== 'admin') { window.location.replace('/dashboard/shift'); return; } setUserId(uid); setLoading(false); }); return; } setLoading(false); }); }, []);
 
   function chooseLogo(file?: File) {
-    if (!file || !file.type.startsWith('image/')) { setError('اختر ملف صورة صالحاً بصيغة PNG أو JPG'); return; }
+    if (!file) return;
+    if (!imageExtension(file)) { setError('اختر ملف صورة بصيغة PNG أو JPG أو WebP'); return; }
     if (file.size > 5 * 1024 * 1024) { setError('حجم الشعار يجب ألا يتجاوز 5 ميغابايت'); return; }
     setError(''); setLogo(file); setLogoPreview(URL.createObjectURL(file));
   }
@@ -47,10 +49,9 @@ export default function OnboardingPage() {
     setSaving(true); setError('');
     let logoUrl = '';
     if (logo) {
-      const extension = logo.name.split('.').pop()?.toLowerCase() || 'png';
-      const path = `${userId}/logo-${Date.now()}.${extension}`;
+      const path = `${userId}/logo-${Date.now()}.${imageExtension(logo)}`;
       const { error: uploadError } = await supabase.storage.from('company-logos').upload(path, logo, { upsert: true, contentType: logo.type });
-      if (uploadError) { setError('تعذر رفع الشعار. تأكد من إنشاء bucket باسم company-logos'); setSaving(false); return; }
+      if (uploadError) { setError(`تعذر رفع الشعار: ${friendlyError(uploadError)}`); setSaving(false); return; }
       logoUrl = supabase.storage.from('company-logos').getPublicUrl(path).data.publicUrl;
     }
     const { error: saveError } = await saveOrganizationSettings(userId, { business_name: form.businessName.trim(), org_name: form.businessName.trim(), sales_channel: form.channel, business_category: form.category, business_phone: form.businessPhone.trim(), business_address: form.address.trim(), address: form.address.trim(), ...(logoUrl ? { logo_url: logoUrl } : {}), onboarding_completed: true });

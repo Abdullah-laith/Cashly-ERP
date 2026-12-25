@@ -53,3 +53,42 @@ jobs:
           path: ${{ env.BACKUP_FILE }}
           retention-days: 30
           if-no-files-found: error
+
+      # Run after upload so a failed rehearsal cannot discard a valid backup.
+      - name: Rehearse recovery of core store tables in isolated PostgreSQL
+        timeout-minutes: 8
+        env:
+          SUPABASE_DB_URL: ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --decrypt "$BACKUP_FILE" 3<<<"$BACKUP_PASSPHRASE" |
+            docker run --rm --network none --user postgres -i --tmpfs /tmp:rw,size=3g,mode=1777 postgres:17 bash -ec '
+              set -euo pipefail
+              umask 077
+              cd /tmp
+              cat > backup.dump
+              pg_restore --file=/dev/null backup.dump
+              pg_restore --list backup.dump > toc
+              tables="customers products product_warehouse_stock invoices invoice_items treasuries"
+              for t in $tables; do
+                grep -E " TABLE public $t " toc >> plan
+              done
+              for t in $tables; do
+                grep -E " TABLE DATA public $t " toc >> plan
+              done
+              initdb -D /tmp/db --no-locale -E UTF8 > /dev/null
+              pg_ctl -D /tmp/db -l /tmp/db.log -o "-k /tmp -c listen_addresses=" -w start
+              export PGHOST=/tmp PGDATABASE=postgres
+              # The tables default to these two functions, which live outside the restored set.
+              psql -X -v ON_ERROR_STOP=1 -c "create schema auth" \
+                -c "create function auth.uid() returns uuid language sql as \$\$select null::uuid\$\$" \
+                -c "create function public.get_org_id() returns uuid language sql as \$\$select null::uuid\$\$" > /dev/null
+              pg_restore --no-owner --no-privileges --exit-on-error --use-list=plan --dbname=postgres backup.dump 2>restore.log ||
+                { grep ERROR restore.log | head -5; exit 1; }
+              for t in $tables; do
+                psql -X -v ON_ERROR_STOP=1 -c "select count(*) from public.$t" > /dev/null 2>verify.log
+              done
+              pg_ctl -D /tmp/db -m fast -w stop
+              echo "Verified core table restoration"
+            '

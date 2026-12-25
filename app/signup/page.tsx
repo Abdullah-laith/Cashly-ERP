@@ -7,19 +7,13 @@ import { Eye, EyeOff, LockKeyhole, Mail, Phone, UserRound } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { AuthShowcase } from '@/components/auth/AuthShowcase';
 import { soundEngine } from '@/lib/sound-engine';
-import { getWhatsAppUrl } from '@/lib/support';
 import { CURRENCIES } from '@/lib/currency';
+import { passwordRules } from '@/lib/password-rules';
+import { normalizeCustomerPhone } from '@/lib/customer-normalization';
 
 const emailPattern = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
 const emailTypoDomains: Record<string, string> = { 'gmial.com': 'gmail.com', 'gamil.com': 'gmail.com', 'gmal.com': 'gmail.com', 'gmail.co': 'gmail.com', 'gmail.con': 'gmail.com', 'gmailc.o': 'gmail.com', 'hotmial.com': 'hotmail.com', 'yaho.com': 'yahoo.com', 'outlok.com': 'outlook.com', 'iclod.com': 'icloud.com' };
 function emailSuggestion(value: string) { const [local, domain] = value.trim().toLowerCase().split('@'); const corrected = domain && emailTypoDomains[domain] ? `${local}@${emailTypoDomains[domain]}` : ''; return corrected && corrected !== value.trim().toLowerCase() ? corrected : ''; }
-
-const passwordRules = [
-  { label: '10 أحرف على الأقل', test: (value: string) => value.length >= 10 },
-  { label: 'حرف كبير وصغير', test: (value: string) => /[A-Z]/.test(value) && /[a-z]/.test(value) },
-  { label: 'رقم واحد على الأقل', test: (value: string) => /\d/.test(value) },
-  { label: 'رمز خاص مثل ! أو @', test: (value: string) => /[^A-Za-z\d]/.test(value) },
-];
 
 export default function SignupPage() {
   const [form, setForm] = useState({ firstName: '', lastName: '', email: '', phone: '', currency: 'IQD', password: '', confirmPassword: '', terms: false });
@@ -29,7 +23,7 @@ export default function SignupPage() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
   const suggestion = emailSuggestion(form.email);
-  const errors = useMemo(() => ({ firstName: form.firstName.trim() ? '' : 'اكتب الاسم الأول', lastName: form.lastName.trim() ? '' : 'اكتب اسم العائلة', email: emailPattern.test(form.email.trim()) && (form.email.trim().split('.').at(-1)?.length || 0) >= 2 ? '' : 'أدخل بريداً إلكترونياً صحيحاً', phone: /^\+?[0-9\s-]{8,}$/.test(form.phone) ? '' : 'أدخل رقم هاتف صحيحاً', password: passwordRules.every((rule) => rule.test(form.password)) ? '' : 'استخدم كلمة مرور قوية حسب المتطلبات الظاهرة', confirmPassword: form.confirmPassword === form.password && !!form.confirmPassword ? '' : 'كلمتا المرور غير متطابقتين', terms: form.terms ? '' : 'يجب الموافقة على الشروط والأحكام' }), [form]);
+  const errors = useMemo(() => ({ firstName: form.firstName.trim() ? '' : 'اكتب الاسم الأول', lastName: form.lastName.trim() ? '' : 'اكتب اسم العائلة', email: emailPattern.test(form.email.trim()) && (form.email.trim().split('.').at(-1)?.length || 0) >= 2 ? '' : 'أدخل بريداً إلكترونياً صحيحاً', phone: normalizeCustomerPhone(form.phone).length >= 8 ? '' : 'أدخل رقم هاتف صحيحاً', password: passwordRules.every((rule) => rule.test(form.password)) ? '' : 'استخدم كلمة مرور قوية حسب المتطلبات الظاهرة', confirmPassword: form.confirmPassword === form.password && !!form.confirmPassword ? '' : 'كلمتا المرور غير متطابقتين', terms: form.terms ? '' : 'يجب الموافقة على الشروط والأحكام' }), [form]);
   const setField = (field: string, value: string | boolean) => { setForm((current) => ({ ...current, [field]: value })); setMessage(null); };
   const markTouched = (field: string) => setTouched((current) => ({ ...current, [field]: true }));
   async function handleSubmit(event: FormEvent) {
@@ -37,12 +31,12 @@ export default function SignupPage() {
     setTouched({ firstName: true, lastName: true, email: true, phone: true, password: true, confirmPassword: true, terms: true });
     if (Object.values(errors).some(Boolean)) { soundEngine.playError(); return; }
     setLoading(true); setMessage(null);
-    const { data, error } = await supabase.auth.signUp({ email: form.email.trim(), password: form.password, options: { data: { first_name: form.firstName.trim(), last_name: form.lastName.trim(), full_name: `${form.firstName.trim()} ${form.lastName.trim()}`, phone: form.phone.trim(), business_name: 'Cashly' } } });
+    const { data, error } = await supabase.auth.signUp({ email: form.email.trim(), password: form.password, options: { data: { first_name: form.firstName.trim(), last_name: form.lastName.trim(), full_name: `${form.firstName.trim()} ${form.lastName.trim()}`, phone: normalizeCustomerPhone(form.phone), business_name: 'Cashly' } } });
     if (error || !data.user) { soundEngine.playError(); setMessage({ type: 'error', text: /already registered|already exists/i.test(error?.message || '') ? 'هذا البريد الإلكتروني مسجّل مسبقاً، سجّل الدخول بدلاً من ذلك' : friendlyError(error, 'تعذر إنشاء الحساب، حاول مرة أخرى') }); setLoading(false); return; }
     if (!data.user.identities?.length) { soundEngine.playError(); setMessage({ type: 'error', text: 'هذا البريد مستخدم مسبقاً. سجّل الدخول أو استخدم نسيت كلمة المرور.' }); setLoading(false); return; }
     const trialStartsAt = new Date().toISOString();
     const { error: settingsError } = await supabase.from('organization_settings').insert({ user_id: data.user.id, default_currency: form.currency, onboarding_completed: false, trial_starts_at: trialStartsAt, trial_ends_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(), subscription_status: 'trial' });
-    if (settingsError) { soundEngine.playError(); setMessage({ type: 'error', text: `تم إنشاء الحساب، لكن تعذر تجهيز المشروع: ${settingsError.message}` }); setLoading(false); return; }
+    if (settingsError) { soundEngine.playError(); setMessage({ type: 'error', text: `تم إنشاء الحساب، لكن تعذر تجهيز المشروع: ${friendlyError(settingsError)}` }); setLoading(false); return; }
     if (!data.session) { soundEngine.playError(); setMessage({ type: 'error', text: 'تم إنشاء الحساب. افتح بريدك الإلكتروني لتأكيد الحساب ثم سجّل الدخول.' }); setLoading(false); return; }
     soundEngine.playSuccess(); setMessage({ type: 'success', text: 'تم إنشاء حسابك. نجهّز مساحة مشروعك الآن...' }); window.location.href = '/onboarding';
   }

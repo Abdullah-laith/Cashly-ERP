@@ -4,6 +4,11 @@ import type { NextRequest } from 'next/server';
 
 export async function proxy(req: NextRequest) {
   const res = NextResponse.next({ request: { headers: req.headers } });
+  const toLogin = () => {
+    const url = new URL('/login', req.url);
+    if (req.nextUrl.pathname !== '/dashboard') url.searchParams.set('next', req.nextUrl.pathname);
+    return NextResponse.redirect(url);
+  };
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -23,7 +28,7 @@ export async function proxy(req: NextRequest) {
 
   if (req.nextUrl.pathname === '/download') {
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return NextResponse.redirect(new URL('/login', req.url));
+    if (!user) return toLogin();
     res.headers.set('Cache-Control', 'private, no-store');
     return res;
   }
@@ -32,7 +37,7 @@ export async function proxy(req: NextRequest) {
 
   // منع الدخول للوحة التحكم بدون تسجيل
   if (!session && req.nextUrl.pathname.startsWith('/dashboard')) {
-    return NextResponse.redirect(new URL('/login', req.url));
+    return toLogin();
   }
 
   // الحسابات الجديدة تكمل إعداد المشروع من الحارس العميل داخل dashboard layout.

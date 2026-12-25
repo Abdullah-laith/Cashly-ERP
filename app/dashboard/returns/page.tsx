@@ -1,7 +1,7 @@
 'use client';
 
 import { friendlyError } from '@/lib/friendly-error';
-import { currencySymbol, formatMoney, getSystemCurrency, useCurrencySubscription } from '@/lib/currency';
+import { formatMoney, getSystemCurrency, useCurrencySubscription } from '@/lib/currency';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, MessageCircle, PackageCheck, PackageX, Printer, RotateCcw, Search, Undo2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -21,6 +21,7 @@ import { soundEngine } from '@/lib/sound-engine';
 import { useOrganization } from '@/components/organization-provider';
 import { useToast } from '@/components/ui/toast-provider';
 import { exportToExcel } from '@/lib/export-excel';
+import { catalogPages, rowsOfInvoices } from '@/lib/catalog-pages';
 import { getCached, setCached, invalidateCache } from '@/src/lib/fast-cache';
 
 type ReturnInvoice = {
@@ -75,19 +76,22 @@ export default function ReturnsPage() {
     if (cached) { setInvoices(cached.invoices); setTotalPeriodInvoices(cached.totalPeriodInvoices); setLoading(false); }
     else setLoading(true);
     try {
-      let returnedQuery = supabase.from('invoices').select('*').eq('status', 'returned').is('deleted_at', null).order('returned_at', { ascending: false });
+      const returned = catalogPages<ReturnInvoice>((from, to) => {
+        let query = supabase.from('invoices').select('*').eq('status', 'returned').is('deleted_at', null);
+        if (startDateIso && endDateIso) query = query.gte('returned_at', startDateIso).lte('returned_at', endDateIso);
+        return query.order('returned_at', { ascending: false }).order('id').range(from, to);
+      });
       let totalQuery = supabase.from('invoices').select('id', { count: 'exact', head: true }).is('deleted_at', null).neq('status', 'returned');
       if (startDateIso && endDateIso) {
-        returnedQuery = returnedQuery.gte('returned_at', startDateIso).lte('returned_at', endDateIso);
         totalQuery = totalQuery.gte('created_at', startDateIso).lte('created_at', endDateIso);
       }
-      const [{ data, error }, { count, error: totalError }] = await Promise.all([returnedQuery, totalQuery]);
+      const [{ data, error }, { count, error: totalError }] = await Promise.all([returned, totalQuery]);
       if (error) showToast(`تعذر تحميل الطلبات الراجعة: ${friendlyError(error)}`);
-      if (totalError) showToast(`تعذر حساب إجمالي الفواتير: ${totalError.message}`);
-      const rows = (data || []) as ReturnInvoice[];
+      if (totalError) showToast(`تعذر حساب إجمالي الفواتير: ${friendlyError(totalError)}`);
+      const rows = data || [];
       if (rows.length) {
-        const { data: items, error: itemsError } = await supabase.from('invoice_items').select('invoice_id, product_id, quantity, price, products(name)').in('invoice_id', rows.map(row => row.id));
-        if (itemsError) showToast(`تعذر تحميل تفاصيل المنتجات: ${itemsError.message}`);
+        const { data: items, error: itemsError } = await rowsOfInvoices(rows.map(row => row.id), (ids, from, to) => supabase.from('invoice_items').select('id, invoice_id, product_id, quantity, price, products(name)').in('invoice_id', ids).order('id').range(from, to));
+        if (itemsError) showToast(`تعذر تحميل تفاصيل المنتجات: ${friendlyError(itemsError)}`);
         const grouped = new Map<string, ReturnInvoice['items']>();
         for (const item of (items || []) as any[]) {
           const product = Array.isArray(item.products) ? item.products[0] : item.products;
@@ -98,12 +102,12 @@ export default function ReturnsPage() {
         for (const row of rows) row.items = grouped.get(row.id) || [];
       }
       // A newer period selection started its own load; drop this stale result.
-      if (seq !== loadSeq.current) return;
+      if (seq !== loadSeq.current || error) return;
       setCached(cacheKey, { invoices: rows, totalPeriodInvoices: count || 0 });
       setInvoices(rows);
       setTotalPeriodInvoices(count || 0);
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }, [endDateIso, showToast, startDateIso, organizationId, user?.id]);
 
