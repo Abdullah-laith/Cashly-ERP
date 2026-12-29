@@ -78,6 +78,7 @@ export function canAccessRoute(profile: StaffProfile, pathname: string) {
   if (pathname === '/dashboard/returns' && !hasPermission(profile, 'view_sales')) return false;
   if (pathname === '/dashboard/shift') return !profile.is_super_admin && profile.role !== 'owner' && profile.role !== 'admin' && PERMISSIONS.some(key => hasPermission(profile, key));
   if (pathname === '/dashboard/account') return true;
+  if (pathname === '/dashboard/import') return profile.is_super_admin === true || profile.role === 'owner' || profile.role === 'admin';
   if (pathname === '/dashboard/admin') return profile.is_super_admin === true;
   if (pathname === '/dashboard') return hasPermission(profile, 'view_dashboard_profits');
   if (pathname === '/dashboard/reports/accounting/profit' && !hasPermission(profile, 'view_dashboard_profits')) return false;

@@ -1,5 +1,6 @@
 'use client';
 import HelpTip from '@/components/HelpTip';
+import { SALES_ONLY } from '@/lib/old-debt';
 import {SaleRequests} from '@/components/StoreControls';
 
 import {EndDay} from '@/components/OwnerTools';
@@ -170,7 +171,7 @@ export default function DashboardPage() {
     const previousRange = (() => { const previous = previousSelection(periodSelection); return previous ? periodRange(previous) : null; })();
     // Every list is read to its end: a cut list would show a wrong profit without any warning.
     const invoicePage = (a: number, b: number) => {
-      const query = supabase.from('invoices').select('id,invoice_number,customer_name,total_amount,subtotal_amount,discount_amount,discount_mode,shipping_amount,remaining_debt,payment_type,payment_method,status,payment_status,created_at').is('deleted_at', null).neq('status', 'returned');
+      const query = supabase.from('invoices').select('id,invoice_number,customer_name,total_amount,subtotal_amount,discount_amount,discount_mode,shipping_amount,remaining_debt,payment_type,payment_method,status,payment_status,created_at').is('deleted_at', null).neq('status', 'returned').or(SALES_ONLY);
       return (range ? query.gte('created_at', from).lte('created_at', to) : query).order('created_at', { ascending: false }).order('id').range(a, b);
     };
     const expensePage = (a: number, b: number) => {

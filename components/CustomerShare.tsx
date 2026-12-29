@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { formatMoney } from '@/lib/currency';
 import { normalizeIraqiPhone } from '@/lib/whatsapp-invoice';
 import { catalogPages } from '@/lib/catalog-pages';
+import { isOldDebt } from '@/lib/old-debt';
 import { baghdadDayKey } from '@/lib/month-selection';
 export function CustomerShare({ id }: { id: string | null }) {
   const { can, organizationId: org, isOwner } = useOrganization();
@@ -28,7 +29,7 @@ export function CustomerShare({ id }: { id: string | null }) {
         catalogPages((a, b) =>
           supabase
             .from('invoices')
-            .select('total_amount,remaining_debt,created_at,payment_type')
+            .select('invoice_number,total_amount,remaining_debt,created_at,payment_type')
             .eq('organization_id', org)
             .eq('customer_id', id)
             .is('deleted_at', null)
@@ -52,7 +53,8 @@ export function CustomerShare({ id }: { id: string | null }) {
       if (customer.error || sales.error || paid.error) throw Error();
       const phone = normalizeIraqiPhone(customer.data.phone);
       if (!/^9647\d{9}$/.test(phone)) return say('راجع رقم هاتف الزبون العراقي قبل المشاركة');
-      const total = sales.data.reduce((n, x) => n + Number(x.total_amount), 0);
+      const bought = sales.data.filter((x) => !isOldDebt(x.invoice_number));
+      const total = bought.reduce((n, x) => n + Number(x.total_amount), 0);
       const debt = sales.data.reduce(
         (n, x) =>
           n +
@@ -67,14 +69,14 @@ export function CustomerShare({ id }: { id: string | null }) {
       const received = paid.data.reduce((n, x) => n + Number(x.amount), 0);
       const lines = [
         'كشف حساب · ' + customer.data.name + ' · ' + baghdadDayKey(),
-        'إجمالي المشتريات (' + sales.data.length + '): ' + formatMoney(total),
+        'إجمالي المشتريات (' + bought.length + '): ' + formatMoney(total),
         'سندات القبض: ' + formatMoney(received),
         'المتبقي: ' + formatMoney(debt),
       ];
-      if (sales.data.length)
+      if (bought.length)
         lines.push(
           'آخر المشتريات',
-          ...sales.data
+          ...bought
             .slice(0, 4)
             .map((x) => baghdadDayKey(new Date(x.created_at)) + ' · ' + formatMoney(Number(x.total_amount))),
         );

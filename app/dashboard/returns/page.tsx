@@ -1,6 +1,7 @@
 'use client';
 
 import { friendlyError } from '@/lib/friendly-error';
+import { SALES_ONLY } from '@/lib/old-debt';
 import { formatMoney, getSystemCurrency, useCurrencySubscription } from '@/lib/currency';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, MessageCircle, PackageCheck, PackageX, Printer, RotateCcw, Search, Undo2 } from 'lucide-react';
@@ -81,7 +82,7 @@ export default function ReturnsPage() {
         if (startDateIso && endDateIso) query = query.gte('returned_at', startDateIso).lte('returned_at', endDateIso);
         return query.order('returned_at', { ascending: false }).order('id').range(from, to);
       });
-      let totalQuery = supabase.from('invoices').select('id', { count: 'exact', head: true }).is('deleted_at', null).neq('status', 'returned');
+      let totalQuery = supabase.from('invoices').select('id', { count: 'exact', head: true }).is('deleted_at', null).neq('status', 'returned').or(SALES_ONLY);
       if (startDateIso && endDateIso) {
         totalQuery = totalQuery.gte('created_at', startDateIso).lte('created_at', endDateIso);
       }

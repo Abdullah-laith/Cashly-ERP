@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { SALES_ONLY } from '@/lib/old-debt';
 import { catalogPages, rowsOfInvoices } from '@/lib/catalog-pages';
 import { productBarcode } from '@/lib/product-code';
 
@@ -63,7 +64,7 @@ export async function getReportsData(
 ): Promise<ReportsData> {
   const range = periodRange(period);
   const invoicePage = (a: number, b: number) => {
-    const query = supabase.from('invoices').select('id, invoice_number, customer_name, customer_phone, total_amount, subtotal_amount, discount_amount, discount_mode, shipping_amount, remaining_debt, payment_type, payment_method, created_at').is('deleted_at', null).neq('status', 'returned');
+    const query = supabase.from('invoices').select('id, invoice_number, customer_name, customer_phone, total_amount, subtotal_amount, discount_amount, discount_mode, shipping_amount, remaining_debt, payment_type, payment_method, created_at').is('deleted_at', null).neq('status', 'returned').or(SALES_ONLY);
     return (range ? query.gte('created_at', range.start).lte('created_at', range.end) : query).order('created_at', { ascending: false }).order('id').range(a, b);
   };
   const needsCosts = permissions.canViewCost || permissions.canViewProfit;
