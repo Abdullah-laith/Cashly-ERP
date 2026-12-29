@@ -1,5 +1,6 @@
 'use client';
 import HelpTip from '@/components/HelpTip';
+import { SALES_ONLY } from '@/lib/old-debt';
 
 import {Exchange} from '@/components/invoices/Exchange';
 import {CorrectionDialog, ReviewQueue} from '@/components/invoices/Corrections';
@@ -145,7 +146,7 @@ export default function SalesHistoryPage() {
     setFailed(false);
     try {
       const { data, error } = await catalogPages<any>((a, b) => {
-        const query = supabase.from('invoices').select('*').is('deleted_at', null);
+        const query = supabase.from('invoices').select('*').is('deleted_at', null).or(SALES_ONLY);
         return (startDateIso && endDateIso ? query.gte('created_at', startDateIso).lte('created_at', endDateIso) : query).order('created_at', { ascending: false }).order('id').range(a, b);
       });
       if (seq !== fetchSeq.current) return;

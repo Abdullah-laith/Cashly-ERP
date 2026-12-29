@@ -2,7 +2,7 @@ import { cn } from "@/lib/utils";
 import {
   LayoutDashboard, ShoppingCart, Users, Boxes, Receipt, Activity as ActivityIcon,
   Wallet, UserShield, BarChart3, Settings,
-  LogOut, ChevronDown, X, Crown, RotateCcw, Trash2, Shield
+  LogOut, ChevronDown, X, Crown, RotateCcw, Trash2, Shield, FileUp
 } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
@@ -39,6 +39,7 @@ const menuItems = [
   },
   { name: 'المستخدمون', icon: UserShield, path: '/dashboard/users' },
   { name: 'التقارير', path: '/dashboard/reports', icon: BarChart3 },
+  { name: 'عندك بيانات قديمة؟', path: '/dashboard/import', icon: FileUp },
   {
     name: 'الإعدادات', icon: Settings, children: [
       { name: 'إعدادات النظام', path: '/dashboard/settings' },
@@ -58,6 +59,7 @@ const navTone: Record<string, string> = {
   'المالية': '#34D399',
   'المستخدمون': '#E8B04B',
   'التقارير': '#E08A52',
+  'عندك بيانات قديمة؟': '#E8B04B',
   'الإعدادات': '#B9B3AC',
   'إدارة الاشتراكات': '#E08A52',
   'سجل الحركات': '#B9B3AC',
@@ -91,7 +93,7 @@ export default function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}
     if (path.startsWith('/dashboard/settings')) return 'manage_settings';
     return null;
   };
-  const visibleMenuItems = menuItems.filter(item => !isOwner || item.path !== '/dashboard/shift').map(item => item.children ? { ...item, children: item.children.filter(child => { if (child.path === '/dashboard/debts' && (!can('manage_customers') || !can('view_sales'))) return false;
+  const visibleMenuItems = menuItems.filter(item => item.path !== (isOwner ? '/dashboard/shift' : '/dashboard/import')).map(item => item.children ? { ...item, children: item.children.filter(child => { if (child.path === '/dashboard/debts' && (!can('manage_customers') || !can('view_sales'))) return false;
     if (child.path === '/dashboard/returns' && !can('view_sales')) return false;
     const permission = menuPermission(child.path); return !permission || can(permission); }) } : item).filter(item => !item.children || item.children.length > 0).filter(item => { const permission = item.path ? menuPermission(item.path) : null; return !permission || can(permission); });
 

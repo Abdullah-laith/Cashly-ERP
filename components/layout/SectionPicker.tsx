@@ -16,6 +16,7 @@ const sections = {
   'inventory/labels': 'ملصقات الباركود',
   purchases: 'سجل فواتير الشراء',
   'purchases/suppliers': 'الموردون',
+  import: 'عندك بيانات قديمة؟',
   accounts: 'حركة الصندوق',
   'accounts?action=new-receipt': 'سند قبض جديد',
   'accounts?action=new-expense': 'سند صرف جديد',

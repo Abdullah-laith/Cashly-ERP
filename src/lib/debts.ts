@@ -1,9 +1,11 @@
 import { catalogPages } from '@/lib/catalog-pages';
+import { isOldDebt } from '@/lib/old-debt';
 import { supabase } from '@/lib/supabase';
 
 export type DebtInvoice = {
   id: string;
   invoiceNumber: string | null;
+  isOld: boolean;
   customerId: string | null;
   customerName: string | null;
   customerPhone: string | null;
@@ -90,7 +92,8 @@ export async function getReceivables(organizationId: string | null): Promise<Rec
     const existing = groups.get(identity);
     const invoice: DebtInvoice = {
       id: row.id,
-      invoiceNumber: row.invoice_number,
+      invoiceNumber: isOldDebt(row.invoice_number) ? 'دين سابق' : row.invoice_number,
+      isOld: isOldDebt(row.invoice_number),
       customerId: row.customer_id,
       customerName: row.customer_name,
       customerPhone: row.customer_phone,

@@ -26,7 +26,7 @@ const reports = ['reports', 'reports/accounting/profit', 'reports/inventory/valu
 const accounting = ['', 'sales', 'returns', 'purchases', ...finance, ...reports];
 const management = [...accounting, 'debts', 'inventory', 'customers', 'invoicing', 'audit-log'];
 const expected = {
-  owner: [...management, 'settings', 'users', 'trash'],
+  owner: [...management, 'settings', 'users', 'trash', 'import'],
   manager: management, cashier: sales, accountant: accounting,
   inventory: ['inventory', 'purchases'], custom: [], finance, reports: ['reports'],
 };
