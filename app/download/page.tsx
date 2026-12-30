@@ -4,9 +4,9 @@ import { WebShortcutButton } from '@/components/pwa/InstallButton';
 
 export const metadata = { title: 'تحميل كاشلي لنظام ويندوز | Cashly', robots: { index: false } };
 
-const setup = '/windows/Cashly-0.11.15.exe';
-const mirror = 'https://github.com/Abdullah-laith/Cashly-ERP/releases/download/windows-0.11.15/Cashly-0.11.15.exe';
-const sha256 = 'a00e451377fe8ec7b607043ddd5137cf1e54d027f7b8cbbd025cfda33f8382af';
+const setup = '/windows/Cashly-0.11.16.exe';
+const mirror = 'https://github.com/Abdullah-laith/Cashly-ERP/releases/download/windows-0.11.16/Cashly-0.11.16.exe';
+const sha256 = '7cb8dc0e146915c90a722260d8af714b4eda6260b3901a32a132adcb375448a2';
 
 export default function DownloadPage() {
   return (
@@ -24,7 +24,7 @@ export default function DownloadPage() {
         </div>
         <h1>كاشلي لنظام ويندوز</h1>
         <p>استخدم حساب متجرك على الكمبيوتر. إذا انقطع الإنترنت مؤقتاً، تقدر تكمل البيع النقدي وتتزامن الفواتير عند رجوع الاتصال.</p>
-        <div className="download-spec" dir="ltr">Windows 10 / 11 · x64 · 0.11.15 · EXE · 5.3 MB</div>
+        <div className="download-spec" dir="ltr">Windows 10 / 11 · x64 · 0.11.16 · EXE · 5.3 MB</div>
         <a className="button button-primary full" href={setup} download>
           <Download /> تحميل مُثبّت ويندوز
         </a>
@@ -34,7 +34,7 @@ export default function DownloadPage() {
         <h2>بعد التحميل</h2>
         <ol>
           <li>إذا كانت لديك نسخة سابقة، احفظ عملك وانتظر اكتمال المزامنة ثم أغلقها.</li>
-          <li>افتح <bdi>Cashly-0.11.15.exe</bdi> واتبع خطوات التثبيت. لا تحتاج إلى فكّ الضغط.</li>
+          <li>افتح <bdi>Cashly-0.11.16.exe</bdi> واتبع خطوات التثبيت. لا تحتاج إلى فكّ الضغط.</li>
           <li>افتح <bdi>Cashly Store</bdi> وسجّل دخولك بحساب متجرك وأنت متصل بالإنترنت.</li>
         </ol>
         <p>يفحص التطبيق التحديثات تلقائياً. عند ظهور تحديث، افتح إعدادات الجهاز واختر «تثبيت التحديث» بعد اكتمال المزامنة. لا تحذف بياناتك عند الترقية.</p>
