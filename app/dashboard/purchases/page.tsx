@@ -30,7 +30,7 @@ import { periodRange, periodSelectionLabel } from '@/lib/month-selection';
 import { useSharedPeriod } from '@/lib/use-shared-period';
 import { useBarcodeScanner } from '@/lib/barcode-scanner';
 
-type Product = { id: string; name: string; quantity: number | null; cost_price: number | null; sku?: string | null; code?: string | null; by_weight?: boolean | null };
+type Product = { id: string; name: string; quantity: number | null; cost_price: number | null; sku?: string | null; code?: string | null; by_weight?: boolean | null; no_stock?: boolean | null };
 type Supplier = { id: string; name: string };
 type Warehouse = { id: string; name: string; is_default: boolean };
 type Purchase = { id: string; payment_type?: string | null; supplier_id?: string | null; money_applied?: boolean | null; supplier_name: string | null; product_id: string | null; product_name: string | null; quantity: number | null; unit_cost: number | null; total_cost: number; created_at: string };
@@ -120,7 +120,7 @@ export default function PurchasesPage() {
     const cached = getCached<{ products: Product[]; suppliers: Supplier[]; warehouses: Warehouse[]; purchases: Purchase[] }>(cacheKey);
     if (cached) { setProducts(cached.products); setSuppliers(cached.suppliers); setWarehouses(cached.warehouses); setPurchases(cached.purchases); setLoaded(true); }
     const [{ data: productData, error: productError }, supplierResult, warehouseResult, purchaseResult] = await Promise.all([
-      catalogPages<Product>((a, b) => supabase.from('products_costed').select('id,name,quantity,cost_price,sku,code,by_weight').is('deleted_at', null).order('name').order('id').range(a, b)),
+      catalogPages<Product>((a, b) => supabase.from('products_costed').select('id,name,quantity,cost_price,sku,code,by_weight,no_stock').is('deleted_at', null).order('name').order('id').range(a, b)),
       catalogPages<Supplier>((a, b) => supabase.from('suppliers').select('id,name').is('deleted_at', null).order('name').order('id').range(a, b)),
       supabase.from('warehouses').select('*').order('name'),
       catalogPages<PurchaseRow>((a, b) => supabase.from('purchases').select('*').is('deleted_at', null).order('created_at', { ascending: false }).order('id').range(a, b)),

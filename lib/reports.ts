@@ -68,7 +68,7 @@ export type ReportsData = ReportTotals & {
   previous: ReportTotals | null;
 };
 
-type CatalogRow = { id: string; name: string; code: string | null; sku: string | null; quantity: number | null; min_stock: number | null; deleted_at: string | null; created_at: string; by_weight: boolean | null; sell_price: number | null; cost_price?: number | null; buy_price?: number | null };
+type CatalogRow = { id: string; name: string; code: string | null; sku: string | null; quantity: number | null; min_stock: number | null; deleted_at: string | null; created_at: string; by_weight: boolean | null; no_stock?: boolean | null; sell_price: number | null; cost_price?: number | null; buy_price?: number | null };
 type OpenDebt = { customer_id: string | null; remaining_debt: number | string; created_at: string; installments: Installment[] | null };
 type ItemRow = { invoice_id: string; product_id: string | null; quantity: number | null; price: number | null; cost_price?: number | null };
 
@@ -178,8 +178,8 @@ function summarize(rows: Awaited<ReturnType<typeof periodRows>>, productsById: M
 export async function getReportsData(period: ReportPeriodSelection, permissions: Permissions, before: Range | null = null): Promise<ReportsData> {
   const needsCosts = permissions.canViewCost || permissions.canViewProfit;
   const productPage = (a: number, b: number) => (needsCosts
-    ? supabase.from('products_costed').select('id, name, code, sku, quantity, min_stock, deleted_at, sell_price, by_weight, created_at, cost_price, buy_price')
-    : supabase.from('products').select('id, name, code, sku, quantity, min_stock, deleted_at, sell_price, by_weight, created_at')).order('id').range(a, b) as unknown as PromiseLike<{ data: CatalogRow[] | null; error: null }>;
+    ? supabase.from('products_costed').select('id, name, code, sku, quantity, min_stock, deleted_at, sell_price, by_weight, no_stock, created_at, cost_price, buy_price')
+    : supabase.from('products').select('id, name, code, sku, quantity, min_stock, deleted_at, sell_price, by_weight, no_stock, created_at')).order('id').range(a, b) as unknown as PromiseLike<{ data: CatalogRow[] | null; error: null }>;
   const customerPage = (a: number, b: number) => supabase.from('customers').select('id, name, phone, balance, last_invoice_date').is('deleted_at', null).gt('balance', 0).order('balance', { ascending: false }).order('id').range(a, b);
   const debtPage = (a: number, b: number) => supabase.from('invoices').select('customer_id, remaining_debt, created_at, installments').is('deleted_at', null).neq('status', 'returned').gt('remaining_debt', 0).order('id').range(a, b);
   const [rows, previousRows, products, customers, suppliers, openDebts, movement, names] = await Promise.all([
@@ -210,7 +210,7 @@ export async function getReportsData(period: ReportPeriodSelection, permissions:
   return {
     ...totals,
     previous: previousRows ? summarize(previousRows, productsById, permissions).totals : null,
-    invoices, products: catalog.filter(product => !product.deleted_at).map(product => ({ id: product.id, name: product.name, code: productBarcode(product), quantity: numberValue(product.quantity), byWeight: Boolean(product.by_weight), idleDays: daysSince(lastSold.get(product.id) || product.created_at, now), everSold: lastSold.has(product.id), minQuantity: Number(product.min_stock ?? 5), sellPrice: numberValue(product.sell_price), ...(permissions.canViewCost ? { costPrice: numberValue(product.cost_price) || numberValue(product.buy_price) } : {}) })),
+    invoices, products: catalog.filter(product => !product.deleted_at && !product.no_stock).map(product => ({ id: product.id, name: product.name, code: productBarcode(product), quantity: numberValue(product.quantity), byWeight: Boolean(product.by_weight), idleDays: daysSince(lastSold.get(product.id) || product.created_at, now), everSold: lastSold.has(product.id), minQuantity: Number(product.min_stock ?? 5), sellPrice: numberValue(product.sell_price), ...(permissions.canViewCost ? { costPrice: numberValue(product.cost_price) || numberValue(product.buy_price) } : {}) })),
     customerDebts: (customers.data || []).map(customer => ({ id: customer.id, name: customer.name, phone: customer.phone || '', balance: numberValue(customer.balance), lastInvoiceDate: customer.last_invoice_date || null, oldestDays: oldest.get(customer.id) ?? null })),
     supplierDebt: suppliers.data ? suppliers.data.reduce((sum, supplier) => sum + numberValue(supplier.balance), 0) : null,
     sales: invoices.reduce((sum, row) => sum + row.total, 0),

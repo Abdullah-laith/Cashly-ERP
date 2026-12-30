@@ -34,6 +34,8 @@ type ReturnInvoice = {
   customer_name?: string | null;
   customer_phone?: string | null;
   customer_type?: 'online' | 'in_store' | null;
+  order_type?: string | null;
+  table_no?: string | null;
   payment_type?: string | null;
   payment_method?: string | null;
   payments?: Parts | null;
@@ -154,7 +156,7 @@ export default function ReturnsPage() {
     const data: InvoiceData = {
       invoiceNumber: invoice.invoice_number || invoice.id.slice(0, 8), createdAt: invoice.created_at,
       customerName: invoice.customer_name || 'عميل نقدي', customerPhone: invoice.customer_phone || undefined,
-      customerType: invoice.customer_type || 'in_store', paymentMethod: invoice.payment_method, paymentType: isDebtSale(invoice) ? 'credit' : 'cash', payments: invoice.payments || undefined,
+      customerType: invoice.customer_type || 'in_store', orderType: invoice.order_type, tableNo: invoice.table_no, paymentMethod: invoice.payment_method, paymentType: isDebtSale(invoice) ? 'credit' : 'cash', payments: invoice.payments || undefined,
       lines, subtotal: Number(invoice.subtotal_amount ?? invoice.total_amount ?? 0), discount: Number(invoice.discount_amount || 0), discountMode: invoice.discount_mode || 'amount', shipping: Number(invoice.shipping_amount || 0), total: Number(invoice.total_amount || 0), currency: getSystemCurrency(),
       returnReason: invoice.return_reason || 'غير محدد', returnNote: invoice.return_note || undefined, returnedAt: invoice.returned_at || undefined,
     };

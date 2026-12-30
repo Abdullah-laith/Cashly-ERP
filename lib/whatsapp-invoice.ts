@@ -1,6 +1,7 @@
 import { currencySymbol } from '@/lib/currency';
 import { normalizeCustomerPhone } from '@/lib/customer-normalization';
 import { qtyLabel } from '@/lib/quantity';
+import { orderLabel } from '@/lib/business-profiles';
 import { paymentMethodLabel, paymentRows, exchangeRows, type InvoiceData, type InvoiceOrganization } from '@/lib/print-engine';
 
 export const normalizeIraqiPhone = (phone?: string) => {
@@ -17,6 +18,7 @@ export function formatInvoiceWhatsApp(invoice: InvoiceData, organization?: Invoi
     `*${organization?.business_name || 'فاتورة مبيعات'}*`,
     `رقم الفاتورة: ${invoice.invoiceNumber}`,
     `التاريخ والوقت: ${date}`,
+    orderLabel(invoice.orderType, invoice.tableNo) ? `نوع الطلب: ${orderLabel(invoice.orderType, invoice.tableNo)}` : '',
     '',
     '*الأصناف:*',
     lines || 'لا توجد أصناف',
