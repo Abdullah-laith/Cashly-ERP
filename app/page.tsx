@@ -10,6 +10,7 @@ import {
 import { Icon3D } from '@/components/ui/Icon3D';
 import { InstagramIcon } from '@/components/ui/InstagramIcon';
 import { getWhatsAppUrl, INSTAGRAM_URL } from '@/lib/support';
+import { saveAdSource } from '@/lib/ad-source';
 import { soundEngine } from '@/lib/sound-engine';
 import { supabase } from '@/lib/supabase';
 
@@ -80,6 +81,7 @@ export default function HomePage() {
   const [previewMode, setPreviewMode] = useState<PreviewMode>('pos');
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
+  useEffect(saveAdSource, []);
   useEffect(() => { supabase.auth.getUser().then(({ data }) => setUser(data.user ? { id: data.user.id } : null)); }, []);
   const previewTabs = useMemo(() => ([['pos', 'نقطة البيع'], ['inventory', 'المخازن'], ['returns', 'الطلبات الراجعة']] as const), []);
 
@@ -126,7 +128,7 @@ export default function HomePage() {
               <Link href={user ? '/dashboard' : '/signup'} className="button button-primary hero-button" onClick={tap}>
                 {user ? 'افتح لوحة التحكم' : 'جرّب مجاناً لمدة 7 أيام'} <ArrowLeft />
               </Link>
-              <a href="#features" className="button button-outline" onClick={tap}>استعرض المميزات <ChevronDown /></a>
+              <a href={getWhatsAppUrl('مرحباً، أريد الاستفسار عن نظام Cashly.')} target="_blank" rel="noopener noreferrer" className="button button-outline" onClick={tap}>اسألنا على واتساب <MessageCircle /></a>
             </div>
             {!user && <small className="hero-note"><ShieldCheck /> بدون بطاقة ائتمان</small>}
           </div>
