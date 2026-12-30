@@ -26,7 +26,7 @@ import { formatBaghdadDateTime } from '@/lib/date-format';
 import { soundEngine } from '@/lib/sound-engine';
 import { EmptyState, CardSkeleton } from '@/components/ui/EmptyState';
 import { getCached, setCached } from '@/src/lib/fast-cache';
-import { previousPeriod, isMonthKey, monthKeyFromDate, shiftMonthKey } from '@/lib/month-selection';
+import { baghdadDayKey, previousPeriod, isMonthKey, monthKeyFromDate, shiftMonthKey } from '@/lib/month-selection';
 import { useSharedPeriod } from '@/lib/use-shared-period';
 import { periodSelectionLabel } from '@/lib/month-selection';
 
@@ -34,7 +34,7 @@ import { getReceivables, type ReceivableCustomer } from '@/src/lib/debts';
 import { loadDrawerReport, expectedDrawerCash } from '@/lib/cash-drawer';
 import { voucherDateFilter, paymentShares } from '@/lib/reports';
 import { catalogPages, rowsOfInvoices } from '@/lib/catalog-pages';
-import { businessProfile } from '@/lib/business-profiles';
+import { businessProfile, storeWords } from '@/lib/business-profiles';
 
 type Invoice = {
   id?: string;
@@ -54,7 +54,7 @@ type Invoice = {
   created_at: string;
 };
 type InvoiceItem = { invoice_id: string; product_id: string | null; quantity: number | string; price: number | string; cost_price?: number | string | null; products?: { name?: string | null; cost_price?: number | string | null; buy_price?: number | string | null } | null };
-type LowStockProduct = { id: string; name: string; quantity: number | string | null; min_stock: number | string | null };
+type LowStockProduct = { id: string; name: string; quantity: number | string | null; min_stock: number | string | null; expiry_date?: string | null };
 type Point = { key: string; label: string; amount: number; profit: number; invoices: number; fullDate: string };
 
 const BAGHDAD_TIME_ZONE = 'Asia/Baghdad';
@@ -126,6 +126,7 @@ export default function DashboardPage() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [stats, setStats] = useState({ expenses: 0, receivables: 0, cogs: 0, netSales: 0, previousSales: null as number | null, previousDay: null as Array<[number, number]> | null, drawerCash: null as number | null, debtorCount: 0 });
   const [lowStock, setLowStock] = useState<LowStockProduct[]>([]);
+  const [expiring, setExpiring] = useState<LowStockProduct[]>([]);
   const [debtors, setDebtors] = useState<ReceivableCustomer[]>([]);
   const [invoiceItems, setInvoiceItems] = useState<InvoiceItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -162,8 +163,8 @@ export default function DashboardPage() {
     const seq = ++fetchSeq.current;
     const range = periodRange(periodSelection);
     const cacheKey = `dashboard:${user?.id}:${organizationId || 'default'}:${range?.start.toISOString() || 'all'}:${range?.end.toISOString() || 'all'}`;
-    const cached = getCached<{ invoices: Invoice[]; invoiceItems: InvoiceItem[]; stats: typeof stats; lowStock: LowStockProduct[]; debtors: ReceivableCustomer[] }>(cacheKey);
-    if (cached) { setInvoices(cached.invoices); setInvoiceItems(cached.invoiceItems); setStats(cached.stats); setLowStock(cached.lowStock); setDebtors(cached.debtors); setLoading(false); }
+    const cached = getCached<{ invoices: Invoice[]; invoiceItems: InvoiceItem[]; stats: typeof stats; lowStock: LowStockProduct[]; expiring?: LowStockProduct[]; debtors: ReceivableCustomer[] }>(cacheKey);
+    if (cached) { setInvoices(cached.invoices); setInvoiceItems(cached.invoiceItems); setStats(cached.stats); setLowStock(cached.lowStock); setExpiring(cached.expiring || []); setDebtors(cached.debtors); setLoading(false); }
     else setLoading(true);
     setIsRefreshing(true);
     setLoadError('');
@@ -190,7 +191,7 @@ export default function DashboardPage() {
       catalogPages(expensePage),
       catalogPages(voucherPage),
       canFinance ? getReceivables(organizationId).catch(() => null) : { customers: [], totalReceivables: 0 },
-      catalogPages<LowStockProduct>((a, b) => supabase.from('products').select('id,name,quantity,min_stock').is('deleted_at', null).order('id').range(a, b)),
+      catalogPages<LowStockProduct>((a, b) => supabase.from('products').select('id,name,quantity,min_stock,expiry_date').eq('no_stock', false).is('deleted_at', null).order('id').range(a, b)),
       previousRange ? catalogPages(previousPage) : null,
       canFinance ? loadDrawerReport().catch(() => null) : null,
     ]);
@@ -220,9 +221,13 @@ export default function DashboardPage() {
     // The limit typed in the product form; 5 when it was never set.
     const nextLowStock = (productsResult.data || []).filter(product => Number(product.quantity || 0) <= Number(product.min_stock ?? 5)).sort((a, b) => Number(a.quantity || 0) - Number(b.quantity || 0));
     const nextDebtors = receivables.customers.filter(customer => customer.balance > 0).sort((a, b) => b.balance - a.balance).slice(0, 3);
+    // On the shelf and out of date within a month: sell or return it first.
+    const lastDay = baghdadDayKey(new Date(Date.now() + 30 * 86_400_000));
+    const nextExpiring = (productsResult.data || []).filter(product => product.expiry_date && product.expiry_date <= lastDay && Number(product.quantity || 0) > 0).sort((a, b) => a.expiry_date!.localeCompare(b.expiry_date!));
     setLowStock(nextLowStock);
+    setExpiring(nextExpiring);
     setDebtors(nextDebtors);
-    setCached(cacheKey, { invoices: activeInvoices, invoiceItems: rows, stats: nextStats, lowStock: nextLowStock, debtors: nextDebtors });
+    setCached(cacheKey, { invoices: activeInvoices, invoiceItems: rows, stats: nextStats, lowStock: nextLowStock, expiring: nextExpiring, debtors: nextDebtors });
     setStats(nextStats);
     setLastUpdated(new Date());
     loadedAt.current = Date.now();
@@ -310,14 +315,14 @@ export default function DashboardPage() {
 
   const printDashboardInvoice = async (invoice: Invoice) => {
     const [{ data: details }, { data: items }] = await Promise.all([
-      supabase.from('invoices').select('customer_phone,customer_type,notes,payment_currency,exchange_rate,installments').eq('id', invoice.id || '').maybeSingle(),
+      supabase.from('invoices').select('customer_phone,customer_type,order_type,table_no,notes,payment_currency,exchange_rate,installments').eq('id', invoice.id || '').maybeSingle(),
       supabase.from('invoice_items').select('quantity,price,products(name,by_weight)').eq('invoice_id', invoice.id || ''),
     ]);
     if (!details || !items) { setLoadError('تعذر تحميل تفاصيل الفاتورة للطباعة. حاول مرة أخرى.'); return; }
     const total = Number(invoice.total_amount || 0), subtotal = Number(invoice.subtotal_amount ?? total), discount = Number(invoice.discount_amount || 0), remaining = Number(invoice.remaining_debt || 0);
     const percent = invoice.discount_mode === 'percent' && subtotal > 0;
     const invoiceForPrint: InvoiceData = {
-      invoiceNumber: invoice.invoice_number || invoice.id?.slice(0, 8) || '—', createdAt: invoice.created_at, customerName: invoice.customer_name || 'عميل نقدي', customerPhone: details.customer_phone || undefined, customerType: details.customer_type === 'online' ? 'online' : 'in_store', paymentMethod: invoice.payment_method, paymentType: isDebtSale(invoice) ? 'credit' : 'cash', payments: invoice.payments, installments: details.installments,
+      invoiceNumber: invoice.invoice_number || invoice.id?.slice(0, 8) || '—', createdAt: invoice.created_at, customerName: invoice.customer_name || 'عميل نقدي', customerPhone: details.customer_phone || undefined, customerType: details.customer_type === 'online' ? 'online' : 'in_store', orderType: details.order_type, tableNo: details.table_no, paymentMethod: invoice.payment_method, paymentType: isDebtSale(invoice) ? 'credit' : 'cash', payments: invoice.payments, installments: details.installments,
       lines: (items as unknown as Array<{ quantity: number; price: number; products: { name?: string | null; by_weight?: boolean | null } | null }>).map(item => ({ name: item.products?.name || 'مبيعات عامة', qty: Number(item.quantity || 0), price: Number(item.price || 0), weight: Boolean(item.products?.by_weight), total: lineTotal(Number(item.price || 0), Number(item.quantity || 0), currencyDecimals()) })),
       subtotal, discount: percent ? discount / subtotal * 100 : discount, discountMode: percent ? 'percent' : 'amount', shipping: Number(invoice.shipping_amount || 0), total, paid: Math.max(0, total - remaining), remaining, notes: details.notes || undefined, currency: getSystemCurrency(), paymentCurrency: details.payment_currency, exchangeRate: details.exchange_rate, rateCurrency: organization.secondary_currency,
     };
@@ -352,13 +357,14 @@ export default function DashboardPage() {
     }
     return [...totals.values()].sort((a, b) => b.quantity - a.quantity || b.sales - a.sales).slice(0, 5);
   })();
+  const words = storeWords(organization);
   const quickActions = [
     { name: 'فاتورة', href: '/dashboard/invoicing', icon: FileText, primary: true },
     { name: 'تحصيل', href: '/dashboard/debts', icon: Wallet, tone: 'text-emerald-400' },
     { name: 'مصروف', href: '/dashboard/finance/expenses?action=new-expense', icon: ArrowDownLeft, tone: 'text-rose-400' },
   ];
 
-  const quickActionLinks = quickActions.map(({ name, href, icon: Icon, primary, tone }) => <Link key={href} href={href} className={`inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3 text-sm sm:px-4 font-semibold transition-all ${primary ? 'bg-[var(--accent)] text-[#1A1209] shadow-[0_4px_16px_rgba(217,119,54,.35)] hover:bg-[var(--accent-hover)]' : 'text-slate-200 hover:bg-white/[0.06] hover:text-white'}`}><Icon className={`h-4 w-4 ${tone || ''}`} strokeWidth={2} />{primary ? <><span className="sm:hidden">فاتورة</span><span className="hidden sm:inline">فاتورة جديدة</span></> : name}</Link>);
+  const quickActionLinks = quickActions.map(({ name, href, icon: Icon, primary, tone }) => <Link key={href} href={href} className={`inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3 text-sm sm:px-4 font-semibold transition-all ${primary ? 'bg-[var(--accent)] text-[#1A1209] shadow-[0_4px_16px_rgba(217,119,54,.35)] hover:bg-[var(--accent-hover)]' : 'text-slate-200 hover:bg-white/[0.06] hover:text-white'}`}><Icon className={`h-4 w-4 ${tone || ''}`} strokeWidth={2} />{primary ? <><span className="sm:hidden">{words.newSale.split(' ')[0]}</span><span className="hidden sm:inline">{words.newSale}</span></> : name}</Link>);
   return <div className="dashboard-content space-y-6 bg-[#09090b] text-[#F1F5F9]">
     {loadError && <div role="alert" className="dashboard-error flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/15 p-3 text-sm text-rose-200"><span>{loadError}</span><button type="button" onClick={() => void fetchDashboard()} className="rounded-lg border border-rose-300/50 px-3 py-1.5 font-bold text-rose-100 transition-colors hover:bg-rose-500/20" disabled={isRefreshing}>{isRefreshing ? 'جارٍ التحديث...' : 'إعادة المحاولة'}</button></div>}
     <section className="dashboard-heading grid items-center gap-3 lg:grid-cols-[1fr_auto_1fr]">
@@ -387,9 +393,11 @@ export default function DashboardPage() {
         </CardContent>
       </Card>
     </Link>)}</section>}
-    {!loading && (lowStock.length > 0 || (canFinance && debtors.length > 0)) && <section className="dashboard-attention" aria-label="يحتاج انتباهك">
+    {!loading && (lowStock.length > 0 || expiring.length > 0 || (canFinance && debtors.length > 0)) && <section className="dashboard-attention" aria-label="يحتاج انتباهك">
       <p className="dashboard-attention-kicker">⚠ يحتاج انتباهك</p>
       <div className="dashboard-attention-grid">
+        {expiring.slice(0, 3).map(product => { const days = Math.round((Date.parse(product.expiry_date!) - Date.parse(baghdadDayKey())) / 86_400_000); return <Link key={'e' + product.id} href="/dashboard/inventory" className="dashboard-attention-item"><span className="dashboard-attention-value">{days < 0 ? 'منتهي' : days === 0 ? 'اليوم' : `${days} يوم`}</span><span><strong>{product.name}</strong><small>{days < 0 ? `انتهت صلاحيته ${product.expiry_date}` : 'تنتهي صلاحيته'} · باقي {qtyText(product.quantity)}</small></span><ArrowUpLeft /></Link>; })}
+        {expiring.length > 3 && <Link href="/dashboard/inventory" className="dashboard-attention-item"><span className="dashboard-attention-value">+{expiring.length - 3}</span><span><strong>مواد ثانية قربت تنتهي</strong><small>افتح المخزون</small></span><ArrowUpLeft /></Link>}
         {lowStock.slice(0, 3).map(product => <Link key={product.id} href="/dashboard/inventory" className="dashboard-attention-item"><span className="dashboard-attention-value">{qtyText(product.quantity)}</span><span><strong>{product.name}</strong><small>مخزون منخفض</small></span><ArrowUpLeft /></Link>)}
         {lowStock.length > 3 && <Link href="/dashboard/inventory" className="dashboard-attention-item"><span className="dashboard-attention-value">+{lowStock.length - 3}</span><span><strong>منتجات أخرى منخفضة</strong><small>افتح المخزون</small></span><ArrowUpLeft /></Link>}
         {canFinance && debtors.map(debtor => <Link key={debtor.id} href={debtor.customerId ? `/dashboard/customers/${debtor.customerId}` : '/dashboard/debts'} className="dashboard-attention-item receivable"><span className="dashboard-attention-value">{money(debtor.balance)}</span><span><strong>{debtor.name}</strong><small>تحصيل</small></span><ArrowUpLeft /></Link>)}

@@ -9,13 +9,14 @@ import { createPortal } from 'react-dom';
 import { supabase } from '@/lib/supabase';
 import { toast } from 'sonner';
 import { Input } from '@/components/ui/input';
-import { CalendarDays, ClipboardList, Minus, Plus, Printer, Receipt, ScanBarcode, Search, ShoppingCart, StickyNote, Trash2, Truck, UserRound, Wallet, X } from 'lucide-react';
+import { CalendarDays, ChefHat, ClipboardList, Minus, Plus, Printer, Receipt, ScanBarcode, Search, ShoppingCart, StickyNote, Trash2, Truck, UserRound, Wallet, X } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { soundEngine } from '@/lib/sound-engine';
 import {PaperPicker,usePicks} from '@/components/PosTools';
 import { CurrencyInput } from '@/components/ui/CurrencyInput';
 import { useOrganization } from '@/components/organization-provider';
-import { printInvoicePDF, type InvoiceData } from '@/lib/print-engine';
+import { printInvoicePDF, printKitchenTicket, type InvoiceData, type KitchenTicket } from '@/lib/print-engine';
+import { kitchenNews, orderNotes, type KitchenLine, type KitchenOrder } from '@/lib/kitchen';
 import { CheckCircle2 } from 'lucide-react';
 import { shareInvoiceViaWhatsApp } from '@/lib/whatsapp-invoice';
 import { invalidateCache } from '@/src/lib/fast-cache';
@@ -28,7 +29,7 @@ import { allowedQty, lineTotal, pieces, qtyLabel, qtyStep, roundQty } from '@/li
 import { readScaleBarcode } from '@/lib/scale-barcode';
 import { settleParts } from '@/lib/split-payment';
 import { methodKeys, type PaymentMethod } from '@/lib/payment-methods';
-import { businessProfile } from '@/lib/business-profiles';
+import { businessProfile, ORDER_TYPES, orderLabel, storeFeatures, storeWords, type OrderType } from '@/lib/business-profiles';
 import { productImageUrl } from '@/lib/product-image';
 import { useBarcodeScanner } from '@/lib/barcode-scanner';
 
@@ -46,10 +47,12 @@ type Product = Packs & {
   min_stock?: number | null;
   image_path?: string | null;
   by_weight?: boolean | null;
+  /** a dish or a service: always there to sell */
+  no_stock?: boolean | null;
 };
 type WarehouseStock = { product_id: string; warehouse_id: string; quantity: number };
 type Customer = { id: string; name: string; phone?: string | null; address?: string | null; governorate?: string | null; customer_type?: 'online' | 'in_store' | null; customer_channel?: 'online' | 'store' | null; balance?: number | null };
-type CartLine = Product & { qty: number; price: number };
+type CartLine = Product & { qty: number; price: number; note?: string };
 
 const money = (value: number) => formatMoney(value);
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Baghdad', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -98,7 +101,21 @@ export default function InvoicingPage() {
   const [showSuspended, setShowSuspended] = useState(false);
   const [delivery, setDelivery] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
-  const visualCatalog = businessProfile(organization.business_category).visual;
+  const profile = businessProfile(organization.business_category);
+  const features = storeFeatures(organization);
+  const words = storeWords(organization);
+  const visualCatalog = profile.visual;
+  // A page that only sells online starts every order as an online delivery.
+  const onlineOnly = organization.sales_channel === 'online' && !features.orders;
+  useEffect(() => { if (onlineOnly) { setCustomerType('online'); setDelivery(true); } }, [onlineOnly]);
+  const [orderType, setOrderType] = useState<OrderType>('dine_in');
+  const [tableNo, setTableNo] = useState('');
+  // What the kitchen already has of this order, so the next ticket carries only what changed.
+  const [sent, setSent] = useState<KitchenOrder>({});
+  const [postSaleKitchen, setPostSaleKitchen] = useState<KitchenTicket | null>(null);
+  const delivers = features.orders ? orderType === 'delivery' : delivery;
+  const soldAs = features.orders ? (delivers ? 'online' : 'in_store') : customerType;
+  const order = features.orders ? { type: orderType, table: orderType === 'dine_in' ? tableNo.trim() : '' } : null;
   const suspendedStorageKey = `cashly-suspended-invoices:${organization.id || 'default'}`;
   // Read again before writing: another tab may have suspended or resumed an invoice meanwhile.
   const readSuspended = (): any[] => { try { return JSON.parse(localStorage.getItem(suspendedStorageKey) || '[]'); } catch { return []; } };
@@ -112,7 +129,7 @@ export default function InvoicingPage() {
 
     const load = async () => {
       const [p, c, w, t, s, shift] = await Promise.all([
-        catalogPages((a,b)=>supabase.from('products').select('id, name, sku, code, category, sell_price, wholesale_price, quantity, min_stock, image_path, dozen_enabled, carton_size, expiry_date, by_weight').is('deleted_at', null).order('name').order('id').range(a,b)),
+        catalogPages((a,b)=>supabase.from('products').select('id, name, sku, code, category, sell_price, wholesale_price, quantity, min_stock, image_path, dozen_enabled, carton_size, expiry_date, by_weight, no_stock').is('deleted_at', null).order('name').order('id').range(a,b)),
         catalogPages((a,b)=>{const rows=supabase.from('customers').select('id, name, phone, address, governorate, customer_type, customer_channel, balance').is('deleted_at', null);return (organizationId?rows.eq('organization_id',organizationId):rows).order('name').order('id').range(a,b)}),
         supabase.from('warehouses').select('id, name, is_default').order('name'),
         supabase.from('treasuries').select('id, name, currency, is_default').order('name'),
@@ -157,20 +174,20 @@ export default function InvoicingPage() {
   const quantities = useMemo(() => new Map(warehouseStocks
     .filter(row => row.warehouse_id === warehouseId)
     .map(row => [row.product_id, row.quantity])), [warehouseStocks, warehouseId]);
-  const availableQuantity = (product: Product) => quantities.get(product.id) ?? 0;
+  const availableQuantity = (product: Product) => product.no_stock ? Infinity : quantities.get(product.id) ?? 0;
   const categories = useMemo(() => ['الكل', ...Array.from(new Set(products.map(p => p.category).filter(Boolean))) as string[]], [products]);
   const searchText = useMemo(() => new Map(products.map(p => [p.id, normalizeCustomerText(`${p.name} ${p.sku || ''} ${p.code || ''}`)])), [products]);
   const visibleProducts = useMemo(() => products.filter(p => {
     const matchesQuery = !query || searchText.get(p.id)?.includes(normalizeCustomerText(query));
     return matchesQuery && (category === 'الكل' || p.category === category);
-  }).sort((a, b) => Number((quantities.get(a.id) ?? 0) <= 0) - Number((quantities.get(b.id) ?? 0) <= 0) || rank(b.id)-rank(a.id)),
+  }).sort((a, b) => Number(!a.no_stock && (quantities.get(a.id) ?? 0) <= 0) - Number(!b.no_stock && (quantities.get(b.id) ?? 0) <= 0) || rank(b.id)-rank(a.id)),
     [products, searchText, category, query, quantities,rank]);
   const decimals = currencyDecimals(organization.default_currency || 'IQD');
   const amountOf = (line: CartLine) => lineTotal(line.price, line.qty, decimals);
   const subtotal = cart.reduce((sum, line) => sum + amountOf(line), 0);
   const allowDiscount = can('apply_discounts');
   const discountNumber = allowDiscount ? numberValue(discount) : 0;
-  const shippingNumber = delivery ? numberValue(shipping) : 0;
+  const shippingNumber = delivers ? numberValue(shipping) : 0;
   const receivedNumber = numberValue(received);
   const baseCurrency = organization.default_currency || 'IQD';
   const savedRate = Number(organization.exchange_rate) || 0;
@@ -216,6 +233,7 @@ export default function InvoicingPage() {
     const inLine = line?.qty || 0;
     const adds = qty ?? (product.by_weight ? Math.min(1, roundQty(available - inLine)) : 1);
     if (!(adds > 0) || roundQty(inLine + adds) > available) { soundEngine.playError(); return toast.error('لا يمكن تجاوز الكمية المتوفرة'); }
+    if (features.expiry && product.expiry_date && product.expiry_date < today()) toast.warning(`${product.name} منتهي الصلاحية من ${product.expiry_date}`);
     const price = Number(priceMode === 'wholesale' ? product.wholesale_price || product.sell_price || 0 : product.sell_price || 0);
     setCart(line ? cart.map(item => item.id === product.id ? { ...item, qty: roundQty(item.qty + adds) } : item) : [...cart, { ...product, qty: adds, price }]);
     setQuantityDrafts(({ [product.id]: _removed, ...rest }) => rest);
@@ -279,7 +297,17 @@ export default function InvoicingPage() {
 
   const resetSale = () => {
     setInvoiceNumber(newInvoiceNumber()); setPickedDate(''); setCart([]); setCustomer({ name: '', phone: '', address: '' }); setReceived('');
-    setDiscount(''); setShipping(''); setNotes(''); setShowNotes(false); setDelivery(false); setPayment('cash'); setSplitDraft({}); setPlan(null);
+    setDiscount(''); setShipping(''); setNotes(''); setShowNotes(false); setDelivery(onlineOnly); setPayment('cash'); setSplitDraft({}); setPlan(null); setTableNo(''); setSent({});
+  };
+  const kitchenLine = (line: CartLine): KitchenLine => ({ name: line.name, qty: line.qty, weight: !!line.by_weight, note: line.note?.trim() || '' });
+  const kitchenOrder = () => Object.fromEntries(cart.map(line => [line.id, kitchenLine(line)]));
+  const news = features.orders ? kitchenNews(kitchenOrder(), sent) : [];
+  const kitchenTicket = (lines: KitchenLine[], again = false): KitchenTicket => ({ number: invoiceNumber.slice(-4), order: orderLabel(orderType, tableNo.trim()), customer: customer.name.trim(), lines, notes: notes.trim(), again });
+  const sendToKitchen = () => {
+    if (!cart.length && !news.length) { soundEngine.playError(); return toast.error('أضف مادة واحدة على الأقل'); }
+    soundEngine.playPrint();
+    void printKitchenTicket(news.length ? kitchenTicket(news) : kitchenTicket(cart.map(kitchenLine), true));
+    setSent(kitchenOrder());
   };
   // Lines still at the list price follow the switch; a price typed by hand stays.
   const switchPriceMode = (next: 'retail' | 'wholesale') => {
@@ -298,13 +326,15 @@ export default function InvoicingPage() {
     if (split?.over) { soundEngine.playError(); return toast.error('مجموع الدفعات أكثر من الفاتورة'); }
     if ((payment === 'credit' || debt > 0) && !typedName && !typedPhone) return toast.error('اكتب اسم أو هاتف الزبون حتى ينحفظ الدين عليه');
     if (plan && debt > 0 && !installments.length) return toast.error('راجع عدد دفعات التقسيط وتاريخ أول دفعة');
+    const allNotes = orderNotes(notes, cart);
+    const forKitchen = news.length ? kitchenTicket(news) : null;
     setSaving(true);
     try {
       let matchingCustomer: Customer | null = null;
       if (typedName || typedPhone) {
         // The DB matches within this store by normalized phone/name, so a returning customer is never duplicated.
         const picked = customer.id ? customers.find(item => item.id === customer.id) : undefined;
-        const { customer: found, created } = picked ? { customer: picked, created: false } : await findOrCreateCustomer({ name: typedName, phone: typedPhone, address: typedAddress, customer_type: customerType });
+        const { customer: found, created } = picked ? { customer: picked, created: false } : await findOrCreateCustomer({ name: typedName, phone: typedPhone, address: typedAddress, customer_type: soldAs });
         matchingCustomer = found;
         if (created) setCustomers([...customers, found]);
         else if (typedAddress && typedAddress !== found.address) {
@@ -318,7 +348,8 @@ export default function InvoicingPage() {
         total_amount: total, payment_type: split ? split.type : payment, payment_currency: selectedPaymentCurrency, exchange_rate: secondCurrency ? exchangeRate : 1, remaining_debt: debt,
         received_amount: split ? (split.payments || split.debt ? split.received : total) : payment === 'cash' ? total : receivedInBaseCurrency,
         created_at: (pickedDate && pickedDate !== today() ? new Date(`${pickedDate}T00:00:00+03:00`) : new Date()).toISOString(),
-        notes,
+        notes: allNotes,
+        ...(order ? { order_type: order.type, table_no: order.table || undefined } : {}),
         address: customer.address || null,
         warehouse_id: warehouseId,
         // Only cash enters the drawer; Qi Card / Zain Cash / balance must not move the cash box balance.
@@ -328,7 +359,7 @@ export default function InvoicingPage() {
         installments: installments.length ? installments : undefined,
         items: cart.map(line => ({ product_id: line.id, quantity: line.qty, price: line.price })),
       };
-      payload.customer_type = customerType;
+      payload.customer_type = soldAs;
       payload.organization_id = organizationId;
       payload.subtotal_amount = subtotal;
       payload.discount_amount = discountValue;
@@ -369,13 +400,13 @@ export default function InvoicingPage() {
       });
       const invoiceForPrint: InvoiceData = {
         ...(countCash && !paysInSecond && received!=='' ? {cashTendered:receivedNumber,cashChange:change}:{}),
-        paymentMethod: split?.payments ? 'split' : payload.payment_method, payments: split?.payments, installments: payload.installments, paid: payload.received_amount, remaining: payload.remaining_debt, notes: notes || undefined,
+        paymentMethod: split?.payments ? 'split' : payload.payment_method, payments: split?.payments, installments: payload.installments, paid: payload.received_amount, remaining: payload.remaining_debt, notes: allNotes || undefined, orderType: order?.type, tableNo: order?.table,
         invoiceNumber: String((invoice as { invoice_number?: string }).invoice_number || invoiceNumber),
         createdAt: payload.created_at,
         customerName: payload.customer_name,
         customerPhone: payload.customer_phone,
         customerAddress: customer.address || undefined,
-        customerType,
+        customerType: soldAs,
         paymentType: debt > 0 || payment === 'credit' ? 'credit' : 'cash',
         lines: cart.map(line => ({ name: line.name, qty: line.qty, price: line.price, total: amountOf(line), weight: !!line.by_weight })),
         subtotal,
@@ -392,11 +423,11 @@ export default function InvoicingPage() {
       invalidateCache('sales');
       invalidateCache('dashboard');
       toast.success('تم حفظ البيع وتحديث المخزون');
-      setPostSaleInvoice(invoiceForPrint);
+      setPostSaleInvoice(invoiceForPrint); setPostSaleKitchen(forKitchen);
       if (print) {
         setShowPostSaleModal(false);
         soundEngine.playPrint();
-        void printInvoicePDF(invoiceForPrint, organization);
+        void printInvoicePDF(invoiceForPrint, organization).then(() => { if (forKitchen) return printKitchenTicket(forKitchen); });
       } else {
         setShowPostSaleModal(true);
       }
@@ -413,13 +444,15 @@ export default function InvoicingPage() {
   const suspendInvoice = () => {
     if (saving) return;
     if (!cart.length) return toast.error('السلة فارغة');
-    const next = [...readSuspended(), { id: `${invoiceNumber}-${Date.now()}`, invoiceNumber, cart, customer, customerType, payment, paymentMethod, paymentCurrency, splitDraft, plan, discount, discountMode, shipping, received, notes, warehouseId, treasuryId, priceMode, delivery, total, savedAt: new Date().toISOString() }];
+    if (openTable) return resumeInvoice(openTable, cart, true);
+    const next = [...readSuspended(), { id: `${invoiceNumber}-${Date.now()}`, invoiceNumber, cart, customer, customerType, payment, paymentMethod, paymentCurrency, splitDraft, plan, discount, discountMode, shipping, received, notes, warehouseId, treasuryId, priceMode, delivery, orderType, tableNo: tableNo.trim(), sent, total, savedAt: new Date().toISOString() }];
     localStorage.setItem(suspendedStorageKey, JSON.stringify(next));
-    setSuspended(next); resetSale(); setShowSuspended(false); toast.success('تم تعليق الفاتورة');
+    setSuspended(next); resetSale(); setShowSuspended(false); toast.success(order ? `${orderLabel(order.type, order.table)} بقى مفتوح` : 'تم تعليق الفاتورة');
   };
 
-  const resumeInvoice = (item: any) => {
-    if (cart.length) return toast.error('علّق السلة الحالية أو فرّغها أولاً');
+  /** added: dishes typed before noticing the table is already open. They join its order. */
+  const resumeInvoice = (item: any, added: CartLine[] = [], hold = false) => {
+    if (cart.length && !added.length) return toast.error('علّق السلة الحالية أو فرّغها أولاً');
     if (!allowDiscount && (numberValue(item.discount || '') > 0 || item.cart?.some((line: CartLine) => {
       const product = products.find(p => p.id === line.id);
       return !product || (line.price !== Number(product.sell_price) && line.price !== Number(product.wholesale_price || product.sell_price));
@@ -427,8 +460,20 @@ export default function InvoicingPage() {
       toast.error('الفاتورة المعلّقة فيها خصم أو سعر مختلف. اطلب مراجعة المسؤول قبل استعادتها.');
       return;
     }
+    const joined: CartLine[] = [...(item.cart || [])];
+    for (const line of added) {
+      const at = joined.findIndex(old => old.id === line.id);
+      if (at < 0) joined.push(line); else joined[at] = { ...joined[at], qty: roundQty(joined[at].qty + line.qty), note: [joined[at].note, line.note].filter(Boolean).join('، ') };
+    }
+    if (hold) {
+      const next = readSuspended().map(entry => entry.id === item.id ? { ...entry, cart: joined, total: Number(entry.total || 0) + added.reduce((sum, line) => sum + amountOf(line), 0), savedAt: new Date().toISOString() } : entry);
+      localStorage.setItem(suspendedStorageKey, JSON.stringify(next));
+      setSuspended(next); resetSale(); return void toast.success(`انضافت على ${orderLabel(item.orderType, item.tableNo)}`);
+    }
     setInvoiceNumber(item.invoiceNumber || newInvoiceNumber());
-    setCart(item.cart || []); setCustomer(item.customer || { name: '', phone: '', address: '' });
+    if (item.orderType) setOrderType(item.orderType);
+    setTableNo(item.tableNo || ''); setSent(item.sent || {});
+    setCart(joined); setCustomer(item.customer || { name: '', phone: '', address: '' });
     setCustomerType(item.customerType || 'in_store');
     setPaymentMethod(methodKeys.includes(item.paymentMethod) ? item.paymentMethod : 'cash');
     setPaymentCurrency(item.paymentCurrency || '');
@@ -440,8 +485,10 @@ export default function InvoicingPage() {
     setDelivery(item.delivery ?? !!Number(item.shipping || 0)); setShowNotes(!!item.notes);
     const next = readSuspended().filter(entry => entry.id !== item.id);
     localStorage.setItem(suspendedStorageKey, JSON.stringify(next)); setSuspended(next); setShowSuspended(false);
-    toast.success('تم استئناف الفاتورة');
+    toast.success(features.orders ? `فتحت ${orderLabel(item.orderType, item.tableNo) || 'الطلب'}` : 'تم استئناف الفاتورة');
   };
+  // The table typed for a new order may already have one open.
+  const openTable = order?.table ? suspended.find(item => item.orderType === 'dine_in' && item.tableNo === order.table) : undefined;
 
   const deleteSuspended = (id: string) => {
     const next = readSuspended().filter(item => item.id !== id);
@@ -467,40 +514,47 @@ export default function InvoicingPage() {
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_440px]" dir="rtl">
         <section className="min-w-0 space-y-4">
           <div className="pos-panel space-y-3 p-4">
-            <div className="flex flex-wrap items-end gap-3">
+            {features.orders && suspended.length > 0 && <div className="pos-tables" role="group" aria-label={words.held}>{suspended.map(item => <button key={item.id} type="button" onClick={() => { if (cart.length) return toast.error('خلّي الطلب الحالي مفتوح أول، بعدها افتح الثاني'); resumeInvoice(item); }}><b>{orderLabel(item.orderType, item.tableNo) || item.customer?.name || 'طلب'}</b><span className="tabular-nums">{money(Number(item.total || 0))}</span></button>)}</div>}
+            {(features.wholesale || warehouses.length !== 1) && <div className="flex flex-wrap items-end gap-3">
               <label className="min-w-[11rem] text-xs font-semibold text-slate-400">المخزن<select value={warehouseId} onChange={e => { setWarehouseId(e.target.value); setCart([]); }} className="pos-field mt-1 block w-full px-3 py-2 text-sm"><option value="">اختر المخزن</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
-              <div className="min-w-[11rem] text-xs font-semibold text-slate-400">نوع السعر<div className="pos-segment mt-1 text-sm"><button type="button" aria-pressed={priceMode === 'retail'} onClick={() => switchPriceMode('retail')}>مفرد</button><button type="button" aria-pressed={priceMode === 'wholesale'} onClick={() => switchPriceMode('wholesale')}>جملة</button></div></div>
-            </div>
+              {features.wholesale && <div className="min-w-[11rem] text-xs font-semibold text-slate-400">نوع السعر<div className="pos-segment mt-1 text-sm"><button type="button" aria-pressed={priceMode === 'retail'} onClick={() => switchPriceMode('retail')}>مفرد</button><button type="button" aria-pressed={priceMode === 'wholesale'} onClick={() => switchPriceMode('wholesale')}>جملة</button></div></div>}
+            </div>}
             <div className="relative"><Search className="absolute right-3 top-3 w-4 text-slate-400" /><Input id="pos-search" aria-label="بحث المنتجات" autoFocus autoComplete="off" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { const typed = query.trim(); if (e.key !== 'Enter' || !typed) return; const exact = findByBarcode(typed); if (!exact && /^\d+$/.test(normalizeDigits(typed))) { scanProduct(typed); setQuery(''); return; } const pick = exact || visibleProducts[0]; if (pick) { addProduct(pick); setQuery(''); } }} placeholder="ابحث بالاسم أو SKU أو امسح الباركود ثم Enter" className="pos-field h-11 pr-10 pl-12 sm:pl-44" /><span role="status" title={scannerSeen ? 'جهاز الباركود يعمل في هذه الصفحة' : 'امسح أي منتج بجهاز الباركود للتأكد من ربطه'} className={`pointer-events-none absolute left-2 top-1/2 flex -translate-y-1/2 items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-bold ${scannerSeen ? 'bg-emerald-500/15 text-emerald-300' : 'bg-white/[0.04] text-slate-500'}`}><ScanBarcode className="h-4 w-4" /><span className="hidden sm:inline">{scannerSeen ? 'جهاز الباركود مرتبط' : 'امسح منتج لتفعيل الجهاز'}</span></span></div>
             <div className="flex gap-2 overflow-x-auto pb-1">{categories.map(c => <button key={c} type="button" aria-pressed={category === c} onClick={() => setCategory(c)} className="pos-chip">{c}</button>)}</div>
           </div>
           {products.length > 0 && visibleProducts.length === 0 && <div className="pos-panel p-8 text-center text-sm text-slate-400">لا يوجد منتج بهذا الاسم أو الباركود</div>}
-          <div className="pos-catalog">
-            {visibleProducts.slice(0,catalogLimit).map(product => { const qty = availableQuantity(product); const out = qty <= 0; const low = !out && qty <= Number(product.min_stock ?? 5); const count = inCart.get(product.id) || 0; return <div key={product.id} className="relative grid"><button type="button" disabled={out} onClick={() => addProduct(product)} className={`pos-product group ${out ? 'is-out' : ''} ${count ? 'is-in-cart' : ''}`}>{bump?.id === product.id && <span key={bump.n} className="pos-flash" aria-hidden="true" />}{!out && (count ? <span key={count} dir="ltr" className="pos-count" aria-label={`في الفاتورة: ${qtyLabel(count, product.by_weight)}`}>×{count}</span> : <span className="pos-plus" aria-hidden="true"><Plus className="h-4 w-4" /></span>)}<div className="flex items-center gap-2 pl-8">
-              {product.image_path && <img src={productImageUrl(product.image_path)} alt="" loading="lazy" className={visualCatalog ? 'pos-thumb' : 'pos-thumb compact'} />}
-              <div className="min-w-0 font-bold text-slate-100 line-clamp-2 leading-5" title={product.name}>{product.name}</div><Expiry date={product.expiry_date}/></div><div className="mt-2 text-lg font-extrabold tabular-nums text-emerald-300">{money(unitPrice(product))}{product.by_weight && <span className="text-xs font-bold text-slate-400"> / كغم</span>}</div><span className={`mt-2 inline-block rounded-full px-2 py-0.5 text-xs font-bold ${out ? 'bg-rose-500/15 text-rose-300' : low ? 'bg-amber-500/15 text-amber-300' : 'bg-emerald-500/15 text-emerald-300'}`}>{out ? 'نافد' : `المتوفر: ${qtyLabel(qty, product.by_weight)}`}</span></button>{star(product.id,product.name)}</div>; })}
+          <div className={`pos-catalog is-${profile.catalog}`}>
+            {visibleProducts.slice(0,catalogLimit).map(product => { const qty = availableQuantity(product); const out = qty <= 0; const low = !out && qty <= Number(product.min_stock ?? 5); const count = inCart.get(product.id) || 0; return <div key={product.id} className="relative grid"><button type="button" disabled={out} onClick={() => addProduct(product)} className={`pos-product group ${out ? 'is-out' : ''} ${count ? 'is-in-cart' : ''}`}>{bump?.id === product.id && <span key={bump.n} className="pos-flash" aria-hidden="true" />}{!out && (count ? <span key={count} dir="ltr" className="pos-count" aria-label={`في الفاتورة: ${qtyLabel(count, product.by_weight)}`}>×{count}</span> : <span className="pos-plus" aria-hidden="true"><Plus className="h-4 w-4" /></span>)}{profile.catalog === 'menu' && (product.image_path ? <img src={productImageUrl(product.image_path)} alt="" loading="lazy" className="pos-dish" /> : <span className="pos-dish" aria-hidden="true">{product.name.trim().charAt(0)}</span>)}<div className={profile.catalog === 'menu' ? 'flex items-center gap-2' : 'flex items-center gap-2 pl-8'}>
+              {profile.catalog !== 'menu' && product.image_path && <img src={productImageUrl(product.image_path)} alt="" loading="lazy" className={visualCatalog ? 'pos-thumb' : 'pos-thumb compact'} />}
+              <div className="min-w-0 font-bold text-slate-100 line-clamp-2 leading-5" title={product.name}>{product.name}</div></div><Expiry date={product.expiry_date}/><div className="mt-2 text-lg font-extrabold tabular-nums text-emerald-300">{money(unitPrice(product))}{product.by_weight && <span className="text-xs font-bold text-slate-400"> / كغم</span>}</div>{!product.no_stock && <span className={`mt-2 inline-block rounded-full px-2 py-0.5 text-xs font-bold ${out ? 'bg-rose-500/15 text-rose-300' : low ? 'bg-amber-500/15 text-amber-300' : 'bg-emerald-500/15 text-emerald-300'}`}>{out ? 'نافد' : `المتوفر: ${qtyLabel(qty, product.by_weight)}`}</span>}</button>{star(product.id,product.name)}</div>; })}
           </div>
           {visibleProducts.length>catalogLimit&&<button type="button" className="w-full rounded-xl border border-white/10 p-3 text-sm" onClick={()=>showMore(n=>n+100)}>عرض المزيد من المنتجات</button>}
         </section>
 
         <aside className="pos-panel flex h-fit max-h-[calc(100dvh-5.5rem)] xl:max-h-[calc(100dvh-11rem)] flex-col gap-3 overflow-hidden p-3 xl:sticky xl:top-4">
           <div className="flex shrink-0 items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2"><ShoppingCart className="h-5 w-5 shrink-0 text-[var(--accent-ink)]" /><h2 className="text-lg font-bold">الفاتورة</h2>{cart.length > 0 && <span className="pos-pill hidden whitespace-nowrap sm:inline-flex">{cart.length} مواد · {units} قطعة</span>}</div>
-            <div className="flex shrink-0 items-center gap-1.5">{cart.length > 0 && <button type="button" data-sound="custom" onClick={clearCart} title="تفريغ السلة" aria-label="تفريغ السلة" className="pos-icon-btn"><Trash2 className="h-4 w-4" /></button>}<button type="button" onClick={() => setShowSuspended(true)} className="pos-ghost whitespace-nowrap px-3 py-1.5 text-xs font-bold"><ClipboardList className="h-4 w-4" />الفواتير المعلقة{suspended.length > 0 && <span className="pos-dot">{suspended.length}</span>}</button></div>
+            <div className="flex min-w-0 items-center gap-2"><ShoppingCart className="h-5 w-5 shrink-0 text-[var(--accent-ink)]" /><h2 className="text-lg font-bold">{words.cart}</h2>{cart.length > 0 && <span className="pos-pill hidden whitespace-nowrap sm:inline-flex">{cart.length} مواد · {units} قطعة</span>}</div>
+            <div className="flex shrink-0 items-center gap-1.5">{cart.length > 0 && <button type="button" data-sound="custom" onClick={clearCart} title="تفريغ السلة" aria-label="تفريغ السلة" className="pos-icon-btn"><Trash2 className="h-4 w-4" /></button>}<button type="button" onClick={() => setShowSuspended(true)} className="pos-ghost whitespace-nowrap px-3 py-1.5 text-xs font-bold"><ClipboardList className="h-4 w-4" />{words.held}{suspended.length > 0 && <span className="pos-dot">{suspended.length}</span>}</button></div>
           </div>
 
           <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-3 pos-scroll overflow-y-auto overscroll-contain px-1">
+          {features.orders && <div className="pos-section shrink-0 space-y-2">
+            <div className="flex items-center gap-2"><div className="pos-segment flex-1 text-sm" role="group" aria-label="نوع الطلب">{ORDER_TYPES.map(([key, label]) => <button key={key} type="button" aria-pressed={orderType === key} onClick={() => setOrderType(key)}>{label}</button>)}</div>{orderType === 'dine_in' && <Input inputMode="numeric" autoComplete="off" maxLength={20} aria-label="رقم الطاولة" placeholder="الطاولة" value={tableNo} onChange={e => setTableNo(normalizeDigits(e.target.value))} className="pos-field h-10 w-24 text-center font-bold" />}</div>
+            {openTable && <button type="button" onClick={() => resumeInvoice(openTable, cart)} className="w-full rounded-lg bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-300">طاولة {openTable.tableNo} عليها طلب مفتوح · {cart.length ? 'أضف عليه' : 'افتحه'}</button>}
+          </div>}
           <div className="pos-section shrink-0 space-y-2">
             <p className="pos-label"><UserRound className="h-3.5 w-3.5" />الزبون</p>
             <CustomerPicker className="shrink-0" customers={customers} value={customer} onChange={setCustomer} onAddNew={() => phoneInputRef.current?.focus()} />
-            <div className="grid grid-cols-2 gap-2"><Input ref={phoneInputRef} autoComplete="off" placeholder="رقم الهاتف" value={customer.phone} onChange={e => setCustomer({ ...customer, id: undefined, phone: e.target.value })} className="pos-field h-9 w-full" /><Input autoComplete="off" placeholder="العنوان / المنطقة" value={customer.address} onChange={e => setCustomer({ ...customer, address: e.target.value })} className="pos-field h-9 w-full" /></div>
-            <div className="flex items-center gap-2 text-xs"><div className="pos-segment flex-1">{([['in_store', 'داخل المحل'], ['online', 'أونلاين']] as const).map(([key, label]) => <button key={key} type="button" aria-pressed={customerType === key} onClick={() => setCustomerType(key)}>{label}</button>)}</div><button type="button" aria-pressed={delivery} onClick={() => setDelivery(d => !d)} className="pos-toggle"><Truck className="h-4 w-4" />توصيل</button></div>
+            {/* Someone eating in rarely gives a phone; the fields come back for delivery, a debt or a typed name. */}
+            {(!features.orders || delivers || payment !== 'cash' || customer.name || customer.phone || customer.address) && <div className="grid grid-cols-2 gap-2"><Input ref={phoneInputRef} autoComplete="off" placeholder="رقم الهاتف" value={customer.phone} onChange={e => setCustomer({ ...customer, id: undefined, phone: e.target.value })} className="pos-field h-9 w-full" /><Input autoComplete="off" placeholder="العنوان / المنطقة" value={customer.address} onChange={e => setCustomer({ ...customer, address: e.target.value })} className="pos-field h-9 w-full" /></div>}
+            {!features.orders && <div className="flex items-center gap-2 text-xs"><div className="pos-segment flex-1">{([['in_store', 'داخل المحل'], ['online', 'أونلاين']] as const).map(([key, label]) => <button key={key} type="button" aria-pressed={customerType === key} onClick={() => setCustomerType(key)}>{label}</button>)}</div><button type="button" aria-pressed={delivery} onClick={() => setDelivery(d => !d)} className="pos-toggle"><Truck className="h-4 w-4" />توصيل</button></div>}
           </div>
 
           <div className="relative shrink-0">
             {cart.length === 0 ? <div className="pos-empty"><ScanBarcode className="h-8 w-8 text-slate-600" /><p className="font-bold text-slate-300">السلة فارغة</p><p className="text-xs">اضغط على منتج أو امسح الباركود لإضافته</p></div> : <div className="flex flex-col gap-2"><AnimatePresence initial={false} mode="popLayout">{cart.map(line => <motion.div layout key={line.id} id={`cart-line-${line.id}`} initial={{ opacity: 0, y: -10, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, x: -48, transition: { duration: 0.16 } }} transition={{ type: 'spring', stiffness: 520, damping: 38 }} className="pos-line">
               {bump?.id === line.id && <span key={bump.n} className="pos-flash" aria-hidden="true" />}
               <div className="flex items-start gap-2">{line.image_path ? <img src={productImageUrl(line.image_path)} alt="" className="h-10 w-10 shrink-0 rounded-lg object-contain" /> : <span className="pos-initial">{line.name.trim().charAt(0)}</span>}<div className="min-w-0 flex-1"><p className="truncate text-sm font-bold" title={line.name}>{line.name}</p><label className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400">{line.by_weight ? 'سعر الكيلو' : 'سعر القطعة'}<input type="text" inputMode="decimal" placeholder="0" readOnly={!allowDiscount} title={allowDiscount ? "سعر الوحدة" : "السعر حسب قائمة المتجر"} value={priceDrafts[line.id] ?? String(line.price)} onChange={e => setPriceDrafts({ ...priceDrafts, [line.id]: normalizeDigits(e.target.value) })} onBlur={e => commitPriceDraft(line.id, e.target.value)} className="pos-mini-input w-24 tabular-nums" /></label></div><button type="button" aria-label={`حذف ${line.name}`} data-sound="custom" onClick={() => removeLine(line)} className="pos-icon-btn"><X className="h-4 w-4" /></button></div>
+              {features.orders && <input type="text" autoComplete="off" maxLength={120} aria-label={`ملاحظة ${line.name}`} placeholder="ملاحظة للمطبخ: بدون بصل" value={line.note || ''} onChange={e => setCart(cart.map(item => item.id === line.id ? { ...item, note: e.target.value } : item))} className="pos-mini-input mt-2 w-full" />}
               <PackOptions product={line.by_weight ? undefined : products.find(p=>p.id===line.id)} qty={line.qty} price={line.price} money={money} change={delta=>changeQty(line.id,delta)}/>
               <div className="mt-2 flex items-center justify-between gap-2"><div className="pos-stepper"><button type="button" data-sound="custom" aria-label={line.qty <= qtyStep(line) ? `حذف ${line.name}` : 'إنقاص الكمية'} onClick={() => { if (line.qty <= qtyStep(line)) return removeLine(line); soundEngine.playDelete(); changeQty(line.id, -qtyStep(line)); }}>{line.qty <= qtyStep(line) ? <Trash2 className="h-3.5 w-3.5 text-rose-300" /> : <Minus className="h-3.5 w-3.5" />}</button><input type="text" inputMode="decimal" aria-label={line.by_weight ? 'الوزن بالكيلو' : 'الكمية'} value={quantityDrafts[line.id] ?? String(line.qty)} onChange={e => setQuantityDrafts({ ...quantityDrafts, [line.id]: normalizeDigits(e.target.value) })} onBlur={e => commitQtyDraft(line.id, e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.currentTarget.blur(); document.querySelector<HTMLInputElement>('#pos-search')?.focus(); } }} className={line.by_weight ? 'is-weight tabular-nums' : 'tabular-nums'} />{line.by_weight && <span className="text-xs text-slate-400">كغم</span>}<button type="button" data-sound="custom" aria-label="زيادة الكمية" onClick={() => { soundEngine.playAddCart(); changeQty(line.id, qtyStep(line)); }}><Plus className="h-3.5 w-3.5" /></button></div><span className="text-base font-extrabold tabular-nums text-emerald-300">{money(amountOf(line))}</span></div>
             </motion.div>)}</AnimatePresence></div>}
@@ -518,9 +572,9 @@ export default function InvoicingPage() {
             </div>
             <div className="space-y-2 px-1">
               <div className="flex items-center justify-between gap-2"><span className="text-slate-400">المجموع الفرعي</span><b className="tabular-nums">{money(subtotal)}</b></div>
-              {(can('apply_discounts') || delivery) && <div className="flex items-center gap-2">{can('apply_discounts') && <><span className="text-slate-400">الخصم</span><div className="pos-segment text-xs"><button type="button" aria-pressed={discountMode === 'amount'} onClick={() => setDiscountMode('amount')}>{currencySymbol()}</button><button type="button" aria-pressed={discountMode === 'percent'} onClick={() => setDiscountMode('percent')}>%</button></div><CurrencyInput id="pos-discount" aria-label="الخصم" placeholder="0" value={discount} onValueChange={setDiscount} className="pos-field h-8 min-w-0 flex-1" /></>}{delivery && <><span className="text-slate-400">التوصيل</span><CurrencyInput placeholder="0" value={shipping} onValueChange={setShipping} className="pos-field h-8 w-24" /></>}</div>}
+              {(can('apply_discounts') || delivers) && <div className="flex items-center gap-2">{can('apply_discounts') && <><span className="text-slate-400">الخصم</span><div className="pos-segment text-xs"><button type="button" aria-pressed={discountMode === 'amount'} onClick={() => setDiscountMode('amount')}>{currencySymbol()}</button><button type="button" aria-pressed={discountMode === 'percent'} onClick={() => setDiscountMode('percent')}>%</button></div><CurrencyInput id="pos-discount" aria-label="الخصم" placeholder="0" value={discount} onValueChange={setDiscount} className="pos-field h-8 min-w-0 flex-1" /></>}{delivers && <><span className="text-slate-400">التوصيل</span><CurrencyInput placeholder="0" value={shipping} onValueChange={setShipping} className="pos-field h-8 w-24" /></>}</div>}
             </div>
-            {showNotes || notes ? <textarea autoFocus={!notes} value={notes} onChange={e => setNotes(e.target.value)} placeholder="ملاحظات الفاتورة" className="pos-field h-12 w-full resize-none p-2 text-sm" /> : <button type="button" onClick={() => setShowNotes(true)} className="flex items-center gap-1 px-1 text-xs text-[var(--accent-ink)] hover:underline"><StickyNote className="h-3.5 w-3.5" />إضافة ملاحظة</button>}
+            {showNotes || notes ? <textarea autoFocus={!notes} value={notes} onChange={e => setNotes(e.target.value)} placeholder={features.orders ? 'ملاحظات الطلب' : 'ملاحظات الفاتورة'} className="pos-field h-12 w-full resize-none p-2 text-sm" /> : <button type="button" onClick={() => setShowNotes(true)} className="flex items-center gap-1 px-1 text-xs text-[var(--accent-ink)] hover:underline"><StickyNote className="h-3.5 w-3.5" />إضافة ملاحظة</button>}
           </div>
           </div>
 
@@ -532,14 +586,14 @@ export default function InvoicingPage() {
             <div className="space-y-2 print:hidden">
               <PaperPicker />
               <button type="button" aria-label="إتمام البيع" disabled={saving} onClick={() => saveInvoice(false)} className="pos-checkout w-full py-3 text-base">{saving ? 'جار الحفظ...' : <><span>إتمام البيع</span>{cart.length > 0 && <span className="tabular-nums opacity-80">· {money(total)}</span>}<span className="pos-kbd">F2</span></>}</button>
-              <div className="grid grid-cols-2 gap-2"><button type="button" disabled={saving} onClick={() => saveInvoice(true)} className="pos-ghost py-2 text-xs font-bold"><Printer className="h-4 w-4" />حفظ وطباعة</button><button type="button" disabled={saving} onClick={suspendInvoice} className="pos-ghost py-2 text-xs font-bold"><ClipboardList className="h-4 w-4" />تعليق<span className="pos-kbd-dark">F8</span></button></div>
+              <div className={features.orders ? 'grid grid-cols-3 gap-2' : 'grid grid-cols-2 gap-2'}><button type="button" disabled={saving} onClick={() => saveInvoice(true)} className="pos-ghost py-2 text-xs font-bold"><Printer className="h-4 w-4" />حفظ وطباعة</button>{features.orders && <button type="button" disabled={saving} onClick={sendToKitchen} className="pos-ghost py-2 text-xs font-bold"><ChefHat className="h-4 w-4" />للمطبخ{news.length > 0 && <span className="pos-dot">{news.length}</span>}</button>}<button type="button" disabled={saving} onClick={suspendInvoice} className="pos-ghost py-2 text-xs font-bold"><ClipboardList className="h-4 w-4" />{words.hold}{!features.orders && <span className="pos-kbd-dark">F8</span>}</button></div>
             </div>
           </div>
-          {showPostSaleModal && postSaleInvoice && createPortal(<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm print:hidden"><motion.div role="dialog" aria-modal="true" initial={{ opacity: 0, scale: 0.94, y: 8 }} animate={{ opacity: 1, scale: 1, y: 0 }} className="w-full max-w-md rounded-2xl p-6 text-center" dir="rtl"><CheckCircle2 className="mx-auto mb-3 h-14 w-14 text-emerald-500" /><h2 className="text-xl font-bold">تم إتمام البيع وحفظ الفاتورة بنجاح</h2><p className="mt-2 text-sm text-slate-400">رقم الفاتورة: <strong>{postSaleInvoice.invoiceNumber}</strong></p><PaymentMark method={postSaleInvoice.paymentMethod} /><p className="text-lg font-bold text-orange-300">{money(postSaleInvoice.total)}</p>{postSaleInvoice.cashChange!=null&&<b className="text-emerald-300">الباقي للزبون {money(postSaleInvoice.cashChange)}</b>}<PaperPicker/><p className="mt-4 font-semibold">هل تريد طباعة الفاتورة؟</p><div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2"><button type="button" data-sound="custom" onClick={() => { setShowPostSaleModal(false); soundEngine.playPrint(); if (postSaleInvoice) void printInvoicePDF(postSaleInvoice, organization); }} className="pos-checkout px-4 py-3">طباعة الفاتورة</button><button type="button" data-sound="custom" onClick={() => { soundEngine.playPrint(); if (postSaleInvoice) shareInvoiceViaWhatsApp(postSaleInvoice, organization); }} className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-3 font-bold text-emerald-300 transition hover:bg-emerald-500/25">إرسال واتساب</button><button type="button" onClick={() => { setShowPostSaleModal(false); setPostSaleInvoice(null); }} className="pos-ghost px-4 py-3 font-bold sm:col-span-2">لا، بيع جديد</button></div></motion.div></div>, document.body)}
-          {showSuspended && createPortal(<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm print:hidden" onClick={() => setShowSuspended(false)}><div role="dialog" aria-modal="true" className="w-full max-w-2xl rounded-2xl p-5" dir="rtl" onClick={event => event.stopPropagation()}><div className="flex items-center justify-between"><h2 className="text-xl font-bold">الفواتير المعلقة ({suspended.length})</h2><button type="button" aria-label="إغلاق" onClick={() => setShowSuspended(false)} className="pos-icon-btn"><X className="w-5" /></button></div>{suspended.length === 0 ? <p className="py-10 text-center text-slate-400">لا توجد فواتير معلقة</p> : <div className="mt-4 max-h-[60vh] space-y-3 overflow-y-auto">{suspended.map(item => <div key={item.id} className="pos-line"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-bold">{item.customer?.name || 'عميل نقدي'} · {item.invoiceNumber}</p><p className="text-xs text-slate-400">{item.cart?.length || 0} مواد · {money(Number(item.total || 0))} · {`${formatBaghdadDateTime(item.savedAt).date} · ${formatBaghdadDateTime(item.savedAt).time}`}</p></div><div className="flex gap-2"><button type="button" onClick={() => resumeInvoice(item)} className="pos-checkout px-3 py-2 text-xs">استئناف الفاتورة</button><button type="button" onClick={() => deleteSuspended(item.id)} className="pos-ghost px-3 py-2 text-xs font-bold text-rose-300">حذف</button></div></div></div>)}</div>}</div></div>, document.body)}
+          {showPostSaleModal && postSaleInvoice && createPortal(<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm print:hidden"><motion.div role="dialog" aria-modal="true" initial={{ opacity: 0, scale: 0.94, y: 8 }} animate={{ opacity: 1, scale: 1, y: 0 }} className="w-full max-w-md rounded-2xl p-6 text-center" dir="rtl"><CheckCircle2 className="mx-auto mb-3 h-14 w-14 text-emerald-500" /><h2 className="text-xl font-bold">تم إتمام البيع وحفظ الفاتورة بنجاح</h2><p className="mt-2 text-sm text-slate-400">رقم الفاتورة: <strong>{postSaleInvoice.invoiceNumber}</strong></p><PaymentMark method={postSaleInvoice.paymentMethod} /><p className="text-lg font-bold text-orange-300">{money(postSaleInvoice.total)}</p>{postSaleInvoice.cashChange!=null&&<b className="text-emerald-300">الباقي للزبون {money(postSaleInvoice.cashChange)}</b>}<PaperPicker/><p className="mt-4 font-semibold">هل تريد طباعة الفاتورة؟</p><div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2"><button type="button" data-sound="custom" onClick={() => { setShowPostSaleModal(false); soundEngine.playPrint(); if (postSaleInvoice) void printInvoicePDF(postSaleInvoice, organization); }} className="pos-checkout px-4 py-3">طباعة الفاتورة</button><button type="button" data-sound="custom" onClick={() => { soundEngine.playPrint(); if (postSaleInvoice) shareInvoiceViaWhatsApp(postSaleInvoice, organization); }} className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-3 font-bold text-emerald-300 transition hover:bg-emerald-500/25">إرسال واتساب</button>{postSaleKitchen && <button type="button" data-sound="custom" onClick={() => { soundEngine.playPrint(); void printKitchenTicket(postSaleKitchen); setPostSaleKitchen(null); }} className="pos-ghost px-4 py-3 font-bold sm:col-span-2"><ChefHat className="h-4 w-4" />ورقة المطبخ</button>}<button type="button" onClick={() => { setShowPostSaleModal(false); setPostSaleInvoice(null); }} className="pos-ghost px-4 py-3 font-bold sm:col-span-2">لا، بيع جديد</button></div></motion.div></div>, document.body)}
+          {showSuspended && createPortal(<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm print:hidden" onClick={() => setShowSuspended(false)}><div role="dialog" aria-modal="true" className="w-full max-w-2xl rounded-2xl p-5" dir="rtl" onClick={event => event.stopPropagation()}><div className="flex items-center justify-between"><h2 className="text-xl font-bold">{words.held} ({suspended.length})</h2><button type="button" aria-label="إغلاق" onClick={() => setShowSuspended(false)} className="pos-icon-btn"><X className="w-5" /></button></div>{suspended.length === 0 ? <p className="py-10 text-center text-slate-400">{features.orders ? 'ماكو طلبات مفتوحة' : 'لا توجد فواتير معلقة'}</p> : <div className="mt-4 max-h-[60vh] space-y-3 overflow-y-auto">{suspended.map(item => <div key={item.id} className="pos-line"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-bold">{(features.orders && orderLabel(item.orderType, item.tableNo)) || item.customer?.name || 'عميل نقدي'} · {item.invoiceNumber}</p><p className="text-xs text-slate-400">{item.cart?.length || 0} مواد · {money(Number(item.total || 0))} · {`${formatBaghdadDateTime(item.savedAt).date} · ${formatBaghdadDateTime(item.savedAt).time}`}</p></div><div className="flex gap-2"><button type="button" onClick={() => resumeInvoice(item)} className="pos-checkout px-3 py-2 text-xs">{features.orders ? 'فتح الطلب' : 'استئناف الفاتورة'}</button><button type="button" onClick={() => deleteSuspended(item.id)} className="pos-ghost px-3 py-2 text-xs font-bold text-rose-300">حذف</button></div></div></div>)}</div>}</div></div>, document.body)}
         </aside>
       </div>
-      <div className="mt-4 hidden flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-slate-500 lg:flex"><span><kbd className="pos-kbd-dark">F2</kbd> إتمام البيع</span><span><kbd className="pos-kbd-dark">F4</kbd> البحث</span><span><kbd className="pos-kbd-dark">F8</kbd> تعليق</span>{allowDiscount&&<span><kbd className="pos-kbd-dark">F7</kbd> الخصم</span>}<span><kbd className="pos-kbd-dark">F9</kbd> حفظ وطباعة</span><span><kbd className="pos-kbd-dark">Esc</kbd> إغلاق</span><span>جهاز الباركود يضيف المنتج للفاتورة مباشرة</span></div>
+      <div className="mt-4 hidden flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-slate-500 lg:flex"><span><kbd className="pos-kbd-dark">F2</kbd> إتمام البيع</span><span><kbd className="pos-kbd-dark">F4</kbd> البحث</span><span><kbd className="pos-kbd-dark">F8</kbd> {words.hold}</span>{allowDiscount&&<span><kbd className="pos-kbd-dark">F7</kbd> الخصم</span>}<span><kbd className="pos-kbd-dark">F9</kbd> حفظ وطباعة</span><span><kbd className="pos-kbd-dark">Esc</kbd> إغلاق</span><span>جهاز الباركود يضيف المنتج للفاتورة مباشرة</span></div>
     </div>
     </MotionConfig>
   );

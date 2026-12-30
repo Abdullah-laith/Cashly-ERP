@@ -1,3 +1,5 @@
+# Backup only. The database emails each new store itself within seconds (see 20261256_signup_alerts.sql).
+# This run speaks up when some of those emails are still waiting, for example before the key is in Vault.
 name: Cashly registration alerts
 on:
   schedule:
@@ -59,7 +61,7 @@ jobs:
           const result = spawnSync('psql', ['-XAtq', '-d', e.SUPABASE_DB_URL, '-v', 'ON_ERROR_STOP=1'], {
             env: { PATH: e.PATH, PGCONNECT_TIMEOUT: '15',
               PGOPTIONS: '-c default_transaction_read_only=on -c statement_timeout=10000' },
-            input: "SELECT count(*) FROM public.user_profiles WHERE created_at >= '" + since +
+            input: "SELECT count(*) FROM public.signup_alerts WHERE sent_at IS NULL AND request_id IS NULL AND created_at >= '" + since +
               "'::timestamptz AND created_at < '" + until + "'::timestamptz;",
             encoding: 'utf8', timeout: 30000
           });

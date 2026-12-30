@@ -1,7 +1,7 @@
 // What to buy before it runs out, from how fast each product sells.
 // No imports here: the checks load this file on its own.
 export type Movement = { product_id: string; sold_30: number | string; sold_90: number | string; first_sold: string | null; last_sold: string | null; supplier: string | null };
-export type Stocked = { id: string; name: string; quantity: number | string | null; by_weight?: boolean | null };
+export type Stocked = { id: string; name: string; quantity: number | string | null; by_weight?: boolean | null; /** a dish or a service: nothing to buy */ no_stock?: boolean | null };
 export type Restock = { id: string; name: string; byWeight: boolean; stock: number; perDay: number; daysLeft: number; suggest: number; supplier: string };
 
 const DAY = 86_400_000;
@@ -14,7 +14,7 @@ export function restockList(products: Stocked[], movement: Movement[], now = Dat
   const list: Restock[] = [];
   for (const product of products) {
     const move = moves.get(product.id); const sold = Number(move?.sold_30 || 0);
-    if (!move || !(sold > 0)) continue;
+    if (!move || !(sold > 0) || product.no_stock) continue;
     // A product that started selling yesterday is measured over a week at least, so one good day does not order a truckload.
     const age = move.first_sold ? (now - Date.parse(move.first_sold)) / DAY : 30;
     const perDay = sold / Math.min(30, Math.max(7, age));

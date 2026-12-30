@@ -8,6 +8,7 @@ import { useOrganization } from '@/components/organization-provider';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { catalogPages } from '@/lib/catalog-pages';
+import { businessProfile, storeFeatures } from '@/lib/business-profiles';
 import { currencyDecimals, currencySymbol, formatMoney, getSystemCurrency, useCurrencySubscription } from '@/lib/currency';
 import { friendlyError } from '@/lib/friendly-error';
 import { FIELDS, findColumns, guessKind, prepare, savedUnderOtherName, type Columns, type ContactRow, type Dot, type Kind, type ProductRow } from '@/lib/import-data';
@@ -38,6 +39,10 @@ export default function ImportPage() {
   const [kind, setKind] = useState<Kind>('products');
   const [header, setHeader] = useState(-1);
   const [columns, setColumns] = useState<Columns>({});
+  // A menu or a price list of services is not counted. A file with quantities is stock unless the owner says otherwise.
+  const made = storeFeatures(organization).made;
+  const [pickedMade, setMade] = useState<boolean | null>(null);
+  const noStock = made && (pickedMade ?? (columns.qty === undefined && businessProfile(organization.business_category).on.includes('made')));
   const [dot, setDot] = useState<Dot>();
   const [sameCurrency, setSameCurrency] = useState(false);
   const [pasted, setPasted] = useState('');
@@ -75,7 +80,7 @@ export default function ImportPage() {
 
   const chooseKind = (next: Kind, from = rows || []) => {
     const found = findColumns(next, from);
-    setKind(next); setHeader(found.header); setColumns(found.columns); setDot(undefined); setSameCurrency(false); setResult(null); setError('');
+    setKind(next); setHeader(found.header); setColumns(found.columns); setMade(null); setDot(undefined); setSameCurrency(false); setResult(null); setError('');
   };
   const chooseSheet = (index: number, from = tables) => {
     setSheet(index);
@@ -114,7 +119,7 @@ export default function ImportPage() {
       for (; sent < prepared.rows.length; sent += size) {
         const part = prepared.rows.slice(sent, sent + size);
         const { data, error: failure } = kind === 'products'
-          ? await supabase.rpc('import_catalog', { p_store: organizationId, p_warehouse: warehouse, p_rows: part })
+          ? await supabase.rpc('import_catalog', { p_store: organizationId, p_warehouse: warehouse, p_rows: noStock ? part.map(row => ({ ...row, qty: 0, no_stock: true })) : part })
           : await supabase.rpc('import_contacts', { p_store: organizationId, p_kind: kind, p_rows: part });
         if (failure) throw failure;
         added += Number(data);
@@ -140,7 +145,7 @@ export default function ImportPage() {
   // A shop that counts pieces is not asked about kilos.
   const fields = FIELDS[kind].filter(item => item.key !== 'weight' || byWeight);
   const unused = header >= 0 ? (rows?.[header] || []).filter((title, column) => title !== '' && !fields.some(item => columns[item.key] === column)) : [];
-  const shown = fields.filter(item => columns[item.key] !== undefined && item.key !== 'paid');
+  const shown = fields.filter(item => columns[item.key] !== undefined && item.key !== 'paid' && !(noStock && item.key === 'qty'));
   const cell = (row: ProductRow | ContactRow, key: string) => {
     const value = (row as unknown as Record<string, unknown>)[key];
     if (['price', 'cost', 'amount'].includes(key)) return formatMoney(Number(value));
@@ -197,7 +202,8 @@ export default function ImportPage() {
           {!!unused.length && <p className="mt-3 text-sm text-slate-400">أعمدة ما راح تنقرأ: {unused.join('، ')}</p>}
           {header < 1 && <label className="mt-3 flex items-center gap-2 text-sm text-slate-300"><input type="checkbox" checked={header === 0} onChange={event => { setHeader(event.target.checked ? 0 : -1); setResult(null); }} /> السطر الأول عناوين، مو بيانات</label>}
         </fieldset>
-        {kind === 'products' && warehouses.length > 1 && <label className="block max-w-xs space-y-1 text-sm text-slate-300"><span>تنضاف الكميات على مخزن</span><select className={field} value={warehouse} disabled={!!busy} onChange={event => setWarehouse(event.target.value)}>{warehouses.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
+        {kind === 'products' && made && <label className="flex items-start gap-3 rounded-xl border border-white/10 p-4 text-sm leading-6 text-slate-300"><input type="checkbox" className="mt-1 accent-[#F97316]" checked={noStock} disabled={!!busy} onChange={event => { setMade(event.target.checked); setResult(null); }} /><span>هذي أكلات أو خدمات، تنباع بدون كمية<span className="block text-slate-400">شيل الإشارة إذا الملف بيه مواد تنحسب بالمخزن، مثل البيبسي.</span></span></label>}
+        {kind === 'products' && !noStock && warehouses.length > 1 && <label className="block max-w-xs space-y-1 text-sm text-slate-300"><span>تنضاف الكميات على مخزن</span><select className={field} value={warehouse} disabled={!!busy} onChange={event => setWarehouse(event.target.value)}>{warehouses.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
         {(prepared?.asksDot || dot) && <fieldset disabled={!!busy} className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
           <legend className="sr-only">معنى النقطة بالمبالغ</legend>
           <p className="mb-3 text-sm font-semibold text-amber-200">بملفك أرقام مكتوبة مثل 250.000 شنو تقصد بيها؟</p>
@@ -213,8 +219,8 @@ export default function ImportPage() {
         {missing.length ? <p role="status" className="text-sm text-amber-200">حدد عمود «{missing.join('» و«')}» حتى نكمل.</p> : <>
           <div className="flex flex-wrap items-end gap-x-10 gap-y-3">
             <p><span className="block text-sm text-slate-400">راح ينضاف</span><strong className="text-2xl tabular-nums">{count(prepared.rows.length)} {KINDS[kind].one}</strong></p>
-            <p><span className="block text-sm text-slate-400">{KINDS[kind].total}</span><strong className="text-2xl tabular-nums">{formatMoney(prepared.total)}</strong></p>
-            <p className="text-sm text-slate-400">قارن المجموع ويا ملفك قبل ما تضيف.</p>
+            {!(kind === 'products' && noStock) && <><p><span className="block text-sm text-slate-400">{KINDS[kind].total}</span><strong className="text-2xl tabular-nums">{formatMoney(prepared.total)}</strong></p>
+            <p className="text-sm text-slate-400">قارن المجموع ويا ملفك قبل ما تضيف.</p></>}
           </div>
           {!!prepared.notes.length && <ul className="list-disc space-y-1 pr-5 text-sm leading-6 text-slate-300">{prepared.notes.map(note => <li key={note}>{note}</li>)}</ul>}
           {!!elsewhere.length && !result && <details open className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm">

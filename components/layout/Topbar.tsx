@@ -84,7 +84,7 @@ export default function Topbar({ onMenuClick, desktopActions }: { onMenuClick?: 
   const loadNotices = useCallback(async () => {
     const list: Notice[] = [];
     const [{ data: prods }, { data: debts }] = await Promise.all([
-      stock ? catalogPages((a, b) => supabase.from('products').select('id,name,quantity,min_stock').is('deleted_at', null).order('id').range(a, b)) : { data: [] },
+      stock ? catalogPages((a, b) => supabase.from('products').select('id,name,quantity,min_stock').eq('no_stock', false).is('deleted_at', null).order('id').range(a, b)) : { data: [] },
       finance ? catalogPages((a, b) => supabase.from('invoices').select('remaining_debt').is('deleted_at', null).neq('status', 'returned').gt('remaining_debt', 0).order('id').range(a, b)) : { data: [] },
     ]);
     for (const p of prods || []) if (Number(p.quantity) <= Number(p.min_stock ?? 5)) list.push({ id: 'p' + p.id, kind: 'stock', href: '/dashboard/inventory', text: `مخزون منخفض: ${p.name} (${p.quantity} متبقي)` });

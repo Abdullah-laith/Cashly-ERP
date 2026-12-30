@@ -10,6 +10,7 @@ import { supabase } from '@/lib/supabase';
 import { useEffect, useState } from 'react';
 import { useOrganization } from '@/components/organization-provider';
 import { useUserRole, type Permission } from '@/lib/permissions';
+import { storeWords } from '@/lib/business-profiles';
 
 const menuItems = [
   { name: 'مساحة العمل', path: '/dashboard/shift', icon: ActivityIcon },
@@ -92,6 +93,9 @@ export default function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}
     if (child.path === '/dashboard/returns' && !can('view_sales')) return false;
     const permission = menuPermission(child.path); return !permission || can(permission); }) } : item).filter(item => !item.children || item.children.length > 0).filter(item => { const permission = item.path ? menuPermission(item.path) : null; return !permission || can(permission); });
 
+  // The same places under the words of this kind of shop: a restaurant sees «المنيو والمواد».
+  const words = storeWords(organization);
+  const called: Record<string, string> = { '/dashboard/invoicing': words.sell, '/dashboard/sales': words.sales, '/dashboard/inventory': words.stock };
   const toggleAccordion = (name: string) => {
     setOpenItems(prev => prev.includes(name) ? prev.filter(i => i !== name) : [...prev, name]);
   };
@@ -127,7 +131,7 @@ export default function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}
                   <div className="pl-4 pr-8 py-1 space-y-1">
                     {item.children.map(child => (
                       <Link key={child.path} href={child.path} aria-current={pathname === child.path ? 'page' : undefined} prefetch={true} onClick={onNavigate} className={cn("sidebar-sub-link flex items-center justify-between gap-2 px-4 py-2 text-sm", pathname === child.path ? "is-active" : "")}>
-                        <span>{child.name}</span>
+                        <span>{called[child.path] || child.name}</span>
                         {child.path === '/dashboard/returns' && returnedCount > 0 && <span className="rounded-full border border-rose-500/35 bg-rose-500/20 px-2 py-0.5 text-xs font-semibold tabular-nums text-rose-300">{returnedCount}</span>}
                       </Link>
                     ))}
@@ -136,7 +140,7 @@ export default function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}
               </div>
             ) : (
               <Link href={item.path!} prefetch={true} onClick={onNavigate} className={cn("sidebar-link flex items-center gap-3 px-3 py-1.5", isActivePath(item.path) ? "is-active" : "")}>
-                <item.icon className="nav-glyph h-[18px] w-[18px] shrink-0" strokeWidth={1.6} style={toneStyle(item.name)} /> <span className="truncate">{item.name}</span>
+                <item.icon className="nav-glyph h-[18px] w-[18px] shrink-0" strokeWidth={1.6} style={toneStyle(item.name)} /> <span className="truncate">{called[item.path!] || item.name}</span>
               </Link>
             )}
           </div>
