@@ -524,6 +524,8 @@ span.pos-dish { aspect-ratio: auto; height: 3.25rem; font-size: 1.25rem; }
 }
 .pos-catalog.is-scan .pos-product { padding: .6rem .7rem; border-radius: .8rem; }
 .pos-catalog.is-scan .pos-thumb { width: 2.75rem; }
+/* Keep the date clear of the add button. */
+.pos-catalog:not(.is-menu) .pos-expiry { padding-left: 2rem; }
 .pos-tables { display: flex; flex-wrap: wrap; gap: .5rem; }
 .pos-tables > button { display: grid; gap: .1rem; min-width: 7rem; border: 1px solid rgba(245, 158, 11, .35); border-radius: .8rem; background: rgba(245, 158, 11, .08); padding: .5rem .8rem; text-align: start; font-size: .8rem; color: #FCD34D; transition: border-color 160ms var(--ease), transform 120ms var(--ease); }
 .pos-tables > button:hover { border-color: rgba(245, 158, 11, .7); }
