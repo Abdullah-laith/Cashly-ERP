@@ -6,7 +6,7 @@ export function Expiry({ date }: { date?: string | null }) {
   if (days > 30) return null;
   return (
     <span className={'pos-expiry block text-xs ' + (days < 0 ? 'text-rose-300' : 'text-amber-300')}>
-      {days < 0 ? 'منتهي الصلاحية' : days === 0 ? 'ينتهي اليوم' : 'ينتهي قريباً'} · {date}
+      {days < 0 ? 'منتهي الصلاحية' : days === 0 ? 'ينتهي اليوم' : 'ينتهي قريباً'} · <bdi dir="ltr" className="whitespace-nowrap">{date}</bdi>
     </span>
   );
 }
