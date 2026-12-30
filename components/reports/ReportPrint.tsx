@@ -5,12 +5,12 @@ import { formatBaghdadDateTime } from '@/lib/date-format';
 
 const when = (iso: string) => { const { date, time } = formatBaghdadDateTime(iso); return `${date} ${time}`; };
 import { salesBuckets } from '@/lib/report-chart';
-import { paymentKey, type ReportsData } from '@/lib/reports';
+import { sharesLabel, type ReportsData } from '@/lib/reports';
+import { qtyLabel } from '@/lib/quantity';
 
 const W = 700;
 const n = (value: number | undefined) => Math.round(Number(value || 0)).toLocaleString('en-US');
 const paymentRows = [['cash', 'نقدي'], ['credit', 'آجل'], ['transfer', 'إلكتروني']] as const;
-const paymentLabel = (type: string, method: string | null) => paymentRows.find(([key]) => key === paymentKey(type, method))?.[1] || type;
 
 // Fixed-size SVG with no animation, so the print snapshot never catches an empty or resizing chart.
 function SalesChart({ buckets }: { buckets: Array<{ key: string; label: string; value: number }> }) {
@@ -87,11 +87,17 @@ export function ReportPrint({ data, storeName, periodLabel, start, end, canViewC
     <div className="rp-kpis">{kpis.map(([label, value]) => <div key={label} className="rp-kpi"><span>{label}</span><strong>{formatMoney(value)}</strong></div>)}</div>
     <figure className="rp-card"><figcaption>{byMonth ? 'المبيعات حسب الشهر' : 'المبيعات حسب اليوم'}</figcaption>{buckets.length ? <SalesChart buckets={buckets} /> : <p className="rp-empty">لا توجد مبيعات في هذه الفترة</p>}</figure>
     <figure className="rp-card"><figcaption>توزيع طرق الدفع</figcaption><PaymentChart totals={data.paymentTotals} /></figure>
+    {data.sellers.length > 1 && <PrintTable title="مبيعات الموظفين" rows={data.sellers} columns={[
+      { header: 'الموظف', cell: row => row.name },
+      { header: 'عدد الفواتير', cell: row => n(row.invoiceCount), numeric: true, total: sum(data.sellers, row => row.invoiceCount) },
+      { header: 'صافي المبيعات', cell: row => n(row.sales), numeric: true, total: sum(data.sellers, row => row.sales) },
+      ...(canViewProfit ? [{ header: 'الربح', cell: (row: ReportsData['sellers'][number]) => n(row.profit), numeric: true, total: sum(data.sellers, row => row.profit) }] : []),
+    ]} />}
     <PrintTable title="الفواتير" note={`${n(data.invoices.length)} فاتورة`} rows={data.invoices} columns={[
       { header: 'رقم الفاتورة', cell: row => row.invoiceNumber },
       { header: 'التاريخ', cell: row => when(row.createdAt) },
       { header: 'العميل', cell: row => row.customerName },
-      { header: 'الدفع', cell: row => paymentLabel(row.paymentType, row.paymentMethod) },
+      { header: 'الدفع', cell: row => sharesLabel(row.shares) },
       { header: 'صافي المبيعات', cell: row => n(row.netSales), numeric: true, total: sum(data.invoices, row => row.netSales) },
       { header: 'المتبقي', cell: row => n(row.remainingDebt), numeric: true, total: sum(data.invoices, row => row.remainingDebt) },
       ...(canViewCost ? [{ header: 'التكلفة', cell: (row: ReportsData['invoices'][number]) => n(row.cost), numeric: true, total: sum(data.invoices, row => row.cost) }] : []),
@@ -100,7 +106,7 @@ export function ReportPrint({ data, storeName, periodLabel, start, end, canViewC
     <PrintTable title="جرد المخزون" note="الكميات الحالية" rows={data.products} columns={[
       { header: 'المنتج', cell: row => row.name },
       { header: 'الباركود', cell: row => row.code || '—' },
-      { header: 'الكمية', cell: row => n(row.quantity), numeric: true, total: sum(data.products, row => row.quantity) },
+      { header: 'الكمية', cell: row => qtyLabel(row.quantity, row.byWeight), numeric: true, total: sum(data.products, row => row.quantity) },
       ...(canViewCost ? [{ header: 'قيمة التكلفة', cell: (row: ReportsData['products'][number]) => n(row.quantity * (row.costPrice || 0)), numeric: true, total: sum(data.products, row => row.quantity * (row.costPrice || 0)) }] : []),
       { header: 'سعر البيع', cell: row => n(row.sellPrice), numeric: true },
       { header: 'القيمة البيعية', cell: row => n(row.quantity * row.sellPrice), numeric: true, total: sum(data.products, row => row.quantity * row.sellPrice) },
@@ -109,6 +115,7 @@ export function ReportPrint({ data, storeName, periodLabel, start, end, canViewC
       { header: 'العميل', cell: row => row.name },
       { header: 'الهاتف', cell: row => row.phone || '—' },
       { header: 'آخر فاتورة', cell: row => row.lastInvoiceDate ? formatBaghdadDateTime(row.lastInvoiceDate).date : '—' },
+      { header: 'أقدم دين (يوم)', cell: row => row.oldestDays ?? '—', numeric: true },
       { header: 'الرصيد', cell: row => n(row.balance), numeric: true, total: sum(data.customerDebts, row => row.balance) },
     ]} />
   </section>;

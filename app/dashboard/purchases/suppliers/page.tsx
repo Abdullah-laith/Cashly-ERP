@@ -1,7 +1,8 @@
 'use client';
 
 import { friendlyError } from '@/lib/friendly-error';
-import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
+import { formatMoney, useCurrencySubscription } from '@/lib/currency';
+import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { getSuppliers, addSupplier } from '@/lib/suppliers';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -91,14 +92,16 @@ export default function SuppliersPage() {
         <Table>
           <TableHeader><TableRow>
             <TableHead className="px-4 py-3 text-right whitespace-nowrap">الاسم</TableHead>
-            <TableHead className="px-4 py-3 text-right whitespace-nowrap">رقم الهاتف</TableHead>
+            <TableHead className="hidden px-4 py-3 text-right whitespace-nowrap sm:table-cell">رقم الهاتف</TableHead>
             <TableHead className="px-4 py-3 text-right whitespace-nowrap">المستحق له</TableHead>
+            <TableHead className="px-4 py-3"><span className="sr-only">الكشف</span></TableHead>
           </TableRow></TableHeader>
           <TableBody>{suppliers.map((supplier) => (
             <TableRow key={supplier.id}>
-              <TableCell className="px-4 py-3 text-right whitespace-nowrap">{supplier.name}</TableCell>
-              <TableCell className="px-4 py-3 text-right whitespace-nowrap">{supplier.phone || '—'}</TableCell>
-              <TableCell className={`px-4 py-3 text-right whitespace-nowrap ${(supplier.balance ?? 0) > 0 ? 'text-orange-300' : 'text-emerald-500'}`}>{(supplier.balance ?? 0).toLocaleString('en-US')} {currencySymbol()}</TableCell>
+              <TableCell className="px-4 py-3 text-right whitespace-normal sm:whitespace-nowrap"><Link href={`/dashboard/purchases/suppliers/statement?id=${supplier.id}`} className="font-semibold hover:text-orange-300 hover:underline focus-visible:outline-2 focus-visible:outline-orange-400">{supplier.name}</Link>{supplier.phone && <span className="mt-0.5 block text-xs text-slate-400 sm:hidden"><bdi dir="ltr">{supplier.phone}</bdi></span>}</TableCell>
+              <TableCell className="hidden px-4 py-3 text-right whitespace-nowrap sm:table-cell">{supplier.phone || '—'}</TableCell>
+              <TableCell className={`px-4 py-3 text-right whitespace-nowrap ${(supplier.balance ?? 0) > 0 ? 'text-orange-300' : 'text-emerald-500'}`}>{(supplier.balance ?? 0) < 0 && 'إلك عنده '}{formatMoney(Math.abs(supplier.balance ?? 0))}</TableCell>
+              <TableCell className="px-4 py-3 text-left whitespace-nowrap"><Link href={`/dashboard/purchases/suppliers/statement?id=${supplier.id}`} className="text-sm text-orange-300 hover:underline"><span className="sm:hidden">الكشف</span><span className="hidden sm:inline">كشف الحساب</span></Link></TableCell>
             </TableRow>
           ))}</TableBody>
         </Table>

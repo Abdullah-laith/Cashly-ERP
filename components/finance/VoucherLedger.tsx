@@ -50,6 +50,9 @@ const DEBT_CATEGORY = 'تسديد دين';
 const DEBT_NOTE_PREFIX = 'تحصيل دفعة من العميل';
 // Debt payments are recorded on the debts page: a plain receipt would not lower what the customer owes.
 const RECEIPT_CATEGORIES = ['إيداع', 'أخرى'];
+// Part of an invoice or of goods sent back to a supplier: undone from there, never deleted alone.
+const LINKED_CATEGORIES = ['دفعة فاتورة', 'مرتجع مشتريات'];
+const canDrop = (v: Voucher) => v.source !== 'sale' && !LINKED_CATEGORIES.includes(v.category || '');
 // Receipts made by the debt RPCs carry no category, so recognise them by their note too.
 const isDebtPayment = (v: Voucher) => v.type === 'receipt' && (v.category === DEBT_CATEGORY || ((!v.category || v.category === 'عام') && !!v.description?.startsWith(DEBT_NOTE_PREFIX)));
 const categoryLabel = (v: Voucher) => isDebtPayment(v) ? DEBT_CATEGORY : v.category && v.category !== 'عام' ? v.category : '';
@@ -283,7 +286,7 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
     document.body.appendChild(frame);
   };
   const deleteVoucher = async (voucher: Voucher) => {
-    if (!can('delete_records') || voucher.source === 'sale') return;
+    if (!can('delete_records') || !canDrop(voucher)) return;
     if (!window.confirm(isDebtPayment(voucher) ? 'حذف سند تسديد الدين يرجّع المبلغ ديناً على الزبون ويخصمه من الصندوق. هل تريد الحذف؟' : 'هل أنت متأكد من حذف هذا السند؟')) return;
     setError('');
     const { error: deleteError } = await supabase.from(voucher.source === 'legacy' ? 'expenses' : 'vouchers').delete().eq('id', voucher.id);
@@ -328,7 +331,7 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
               <td className="hidden px-4 py-2.5 text-slate-300 sm:table-cell"><span className="block max-w-sm truncate">{text}</span>{(number || treasury) && <span className="mt-0.5 block text-xs text-slate-500">{[treasury, number].filter(Boolean).join(' · ')}</span>}</td>
               {isExpenses && <><td className="hidden whitespace-nowrap px-4 py-2.5 text-slate-300 md:table-cell">{['cash', 'نقدي', 'نقدا', ''].includes((voucher.payment_method || '').trim()) ? 'نقداً' : voucher.payment_method}</td><td className="hidden whitespace-nowrap px-4 py-2.5 tabular-nums text-slate-300 sm:table-cell">{dateLabel(date)}</td></>}
               <td className={`whitespace-nowrap px-2 py-2.5 text-left font-bold tabular-nums sm:px-4 ${isExpenses ? 'text-slate-100' : income ? 'text-emerald-300' : 'text-rose-300'}`}>{!isExpenses && (income ? '+' : '-')}{numberLabel(Number(voucher.amount || 0))} <span className="text-xs font-normal text-slate-400">{currencySymbol()}</span></td>
-              <td className="px-1 py-2.5 sm:px-4"><div className="flex justify-end sm:gap-1"><Button type="button" variant="ghost" size="icon" aria-label="طباعة السند" title="طباعة" onClick={() => printVoucher(voucher)}><Printer className="h-4 w-4" /></Button>{can('delete_records') && voucher.source !== 'sale' && <Button type="button" variant="ghost" size="icon" aria-label="حذف السند" title="حذف" onClick={() => void deleteVoucher(voucher)}><Trash2 className="h-4 w-4" /></Button>}</div></td>
+              <td className="px-1 py-2.5 sm:px-4"><div className="flex justify-end sm:gap-1"><Button type="button" variant="ghost" size="icon" aria-label="طباعة السند" title="طباعة" onClick={() => printVoucher(voucher)}><Printer className="h-4 w-4" /></Button>{can('delete_records') && canDrop(voucher) && <Button type="button" variant="ghost" size="icon" aria-label="حذف السند" title="حذف" onClick={() => void deleteVoucher(voucher)}><Trash2 className="h-4 w-4" /></Button>}</div></td>
             </tr>
           </Fragment>;
         })}</tbody>

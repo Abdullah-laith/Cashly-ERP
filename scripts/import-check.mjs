@@ -135,6 +135,13 @@ try {
   }
   assert.deepEqual((await read('page.xls', Buffer.from(evil))).plans[0].rows.map(row => row.amount), [5000]);
   await paste('html', evil);
+  // Kilos are taken only by a store that sells by weight; a pieces store still refuses a fraction.
+  const kilos = Buffer.from('المنتج,السعر,الكمية,الوحدة\nرز,2750,12.5,\nجبن,9000,3,كغم\nقميص,25000,4,قطعة\nتمر,3000,1.23456,كيلو\n');
+  const weighed = (await read('stock.csv', kilos, { byWeight: true })).plans[0];
+  assert.deepEqual(weighed.rows.map(row => [row.name, row.qty, row.weight]), [['رز', 12.5, true], ['جبن', 3, true], ['قميص', 4, false]]);
+  assert.match(weighed.problems[0].reason, /الغرام/);
+  const counted = (await read('stock.csv', kilos)).plans[0];
+  assert.deepEqual(counted.rows.map(row => [row.name, row.weight]), [['جبن', false], ['قميص', false]]);
   // Text that looks like a formula, a tag or a prototype key is only a name.
   const odd = ['=HYPERLINK("http://evil.test")', '&lt;img src=x onerror=alert(1)&gt;', '__proto__', 'constructor'];
   const names = (await read('odd.xlsx', xlsx(`<worksheet><sheetData><row>${text('المنتج')}${text('السعر')}</row>${odd.map(name => `<row>${text(name)}<c><v>5</v></c></row>`).join('')}</sheetData></worksheet>`))).plans[0].rows.map(row => row.name);

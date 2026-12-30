@@ -5,8 +5,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { productBarcode } from '@/lib/product-code';
 import { invalidateCache } from '@/src/lib/fast-cache';
+import { qtyLabel } from '@/lib/quantity';
 type Ref = { id: string; name: string };
-type Product = Ref & { sku?: string | null; code?: string | null };
+type Product = Ref & { sku?: string | null; code?: string | null; by_weight?: boolean | null };
 type Stock = { warehouse_id: string; product_id: string; quantity: number };
 type Entry = {
   id: string;
@@ -62,13 +63,13 @@ export function StockCount({
     }
     if (!selected) {
       pick({ product: p, before: quantities.get(p.id)!, id: crypto.randomUUID() });
-      count('1');
-    } else count(String(Number(amount) + 1));
+      count(p.by_weight ? '' : '1');
+    } else if (!p.by_weight) count(String(Number(amount) + 1)); // a scan cannot tell a weight
     search('');
     say('');
   }
   const sellable = Number(amount) - Number(damage);
-  const valid = [amount, damage].every((v) => /^\d{1,12}(\.\d{1,2})?$/.test(v)) && sellable >= 0;
+  const valid = [amount, damage].every((v) => /^\d{1,12}(\.\d{1,3})?$/.test(v)) && sellable >= 0;
   async function history() {
     const { data, error } = await supabase
       .from('stock_counts')
@@ -166,16 +167,16 @@ export function StockCount({
         {selected && (
           <>
             <strong>
-              {selected.product.name} · المسجّل {selected.before}
+              {selected.product.name} · المسجّل {qtyLabel(selected.before, selected.product.by_weight)}
             </strong>
             <div className="flex flex-wrap items-end gap-2">
               <label>
-                العدد الفعلي
-                <Input min="0" type="number" value={amount} onChange={(e) => count(e.target.value)} />
+                {selected.product.by_weight ? 'الوزن الفعلي (كغم)' : 'العدد الفعلي'}
+                <Input min="0" step={selected.product.by_weight ? '0.001' : '1'} type="number" value={amount} onChange={(e) => count(e.target.value)} />
               </label>
               <label>
                 التالف منه
-                <Input min="0" type="number" value={damage} onChange={(e) => damaged(e.target.value)} />
+                <Input min="0" step={selected.product.by_weight ? '0.001' : '1'} type="number" value={damage} onChange={(e) => damaged(e.target.value)} />
               </label>
               <label>
                 سبب الفرق أو التلف
@@ -198,9 +199,9 @@ export function StockCount({
             <p className="text-orange-300">
               {valid
                 ? 'فرق العد ' +
-                  Number((Number(amount) - selected.before).toFixed(2)) +
+                  Number((Number(amount) - selected.before).toFixed(3)) +
                   ' · المتاح بعد استبعاد التالف ' +
-                  Number(sellable.toFixed(2))
+                  Number(sellable.toFixed(3))
                 : 'راجع الكميات'}
             </p>
           </>

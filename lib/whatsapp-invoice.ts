@@ -1,6 +1,7 @@
 import { currencySymbol } from '@/lib/currency';
 import { normalizeCustomerPhone } from '@/lib/customer-normalization';
-import { paymentMethodLabel, exchangeRows, type InvoiceData, type InvoiceOrganization } from '@/lib/print-engine';
+import { qtyLabel } from '@/lib/quantity';
+import { paymentMethodLabel, paymentRows, exchangeRows, type InvoiceData, type InvoiceOrganization } from '@/lib/print-engine';
 
 export const normalizeIraqiPhone = (phone?: string) => {
   return normalizeCustomerPhone(phone).replace(/^0/, '964');
@@ -10,7 +11,7 @@ const money = (value: number) => `${Number(value || 0).toLocaleString('en-US')} 
 
 export function formatInvoiceWhatsApp(invoice: InvoiceData, organization?: InvoiceOrganization) {
   const date = new Date(invoice.createdAt).toLocaleString('ar-IQ-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' });
-  const lines = invoice.lines.map((line, index) => `${index + 1}. ${line.name} × ${line.qty} — ${money(line.total ?? line.price * line.qty)}`).join('\n');
+  const lines = invoice.lines.map((line, index) => `${index + 1}. ${line.name} × ${qtyLabel(line.qty, line.weight)} — ${money(line.total ?? line.price * line.qty)}`).join('\n');
   const discount = invoice.discountMode === 'percent' ? `${invoice.discount}% (${money(invoice.subtotal * invoice.discount / 100)})` : money(invoice.discount);
   return [
     `*${organization?.business_name || 'فاتورة مبيعات'}*`,
@@ -24,7 +25,9 @@ export function formatInvoiceWhatsApp(invoice: InvoiceData, organization?: Invoi
     `الخصم: ${discount}`,
     invoice.shipping ? `التوصيل: ${money(invoice.shipping)}` : '',
     `*الإجمالي الصافي: ${money(invoice.total)}*`,
-    invoice.paymentMethod ? `طريقة الدفع: ${paymentMethodLabel(invoice.paymentMethod)}` : '',
+    invoice.paymentMethod ? `طريقة الدفع: ${paymentRows(invoice).map(part => `${part.label} ${money(part.amount)}`).join(' + ') || paymentMethodLabel(invoice.paymentMethod)}` : '',
+    invoice.remaining ? `*المتبقي دين: ${money(invoice.remaining)}*` : '',
+    invoice.installments?.length ? ['', '*جدول الأقساط:*', ...invoice.installments.map((part, index) => `${index + 1}. ${part.due} — ${money(part.amount)}`)].join('\n') : '',
     exchangeRows(invoice) ? `سعر الصرف اليوم: ${exchangeRows(invoice)!.rate}
 ${exchangeRows(invoice)!.label}: ${exchangeRows(invoice)!.amount}` : '',
     '',

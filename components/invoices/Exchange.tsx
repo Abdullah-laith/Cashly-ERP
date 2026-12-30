@@ -4,6 +4,8 @@ import { supabase } from '@/lib/supabase';
 import { formatMoney } from '@/lib/currency';
 import { friendlyError } from '@/lib/friendly-error';
 import { paymentMethodLabel } from '@/lib/payment-methods';
+import { currencyDecimals } from '@/lib/currency';
+import { lineTotal, qtyLabel } from '@/lib/quantity';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
@@ -16,8 +18,8 @@ type Invoice = {
   warehouse_id?: string | null;
   payment_method?: string | null;
 };
-type Product = { id: string; name: string; sell_price: number; sku: string | null; code: string | null };
-type Line = { id: string; name: string; price: number; quantity: number; product_id: string };
+type Product = { id: string; name: string; sell_price: number; sku: string | null; code: string | null; by_weight?: boolean | null };
+type Line = { id: string; name: string; price: number; quantity: number; product_id: string; by_weight?: boolean };
 
 export function Exchange({
   invoice,
@@ -48,9 +50,9 @@ export function Exchange({
     void Promise.all([
       supabase
         .from('invoice_items')
-        .select('id,product_id,quantity,price,products(name)')
+        .select('id,product_id,quantity,price,products(name,by_weight)')
         .eq('invoice_id', invoice.id),
-      supabase.from('products').select('id,name,sell_price,sku,code').is('deleted_at', null).order('name'),
+      supabase.from('products').select('id,name,sell_price,sku,code,by_weight').is('deleted_at', null).order('name'),
     ]).then(([items, goods]) => {
       if (!alive) return;
       if (items.error || goods.error || !items.data.length) {
@@ -60,6 +62,7 @@ export function Exchange({
       const rows = items.data.map((i) => ({
         ...i,
         name: (i.products as unknown as { name?: string })?.name || 'منتج',
+        by_weight: !!(i.products as unknown as { by_weight?: boolean })?.by_weight,
         quantity: Number(i.quantity),
         price: Number(i.price),
       }));
@@ -75,23 +78,27 @@ export function Exchange({
   }, [invoice.id]);
   const line = lines.find((l) => l.id === lineId),
     product = products.find((p) => p.id === productId);
+  const amount = (price: number, units: number) => lineTotal(price, units, currencyDecimals());
   const full = lines.length === 1 && Number(qty) === line?.quantity;
-  const goods = Number(invoice.subtotal_amount) || lines.reduce((sum, x) => sum + x.price * x.quantity, 0);
+  const goods = Number(invoice.subtotal_amount) || lines.reduce((sum, x) => sum + amount(x.price, x.quantity), 0);
   const net = Number(invoice.total_amount) - Number(invoice.shipping_amount || 0);
   const refund = full
     ? Number(invoice.total_amount)
-    : Math.round((line?.price || 0) * Number(qty) * (goods ? net / goods : 1) * 100) / 100;
-  const difference = (product?.sell_price || 0) * Number(units) - refund;
+    : Math.round((line ? amount(line.price, line.quantity) - amount(line.price, Math.max(0, Number((line.quantity - Number(qty)).toFixed(3)))) : 0) * (goods ? net / goods : 1) * 100) / 100;
+  const difference = amount(product?.sell_price || 0, Number(units) || 0) - refund;
   const matches = products.filter(
     (p) =>
       (!restore || p.id !== line?.product_id) &&
       [p.name, p.sku, p.code].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
   );
+  const allowed = (text: string, byWeight?: boolean | null) =>
+    (byWeight ? /^\d{1,6}(\.\d{1,3})?$/ : /^[1-9]\d{0,5}$/).test(text) && Number(text) > 0;
   const valid =
     !!line &&
     !!product &&
     (!restore || product.id !== line.product_id) &&
-    [qty, units].every((n) => /^[1-9]\d{0,5}$/.test(n)) &&
+    allowed(qty, line.by_weight) &&
+    allowed(units, product.by_weight) &&
     Number(qty) <= line.quantity &&
     refund >= 0;
   const label = (n: number) =>
@@ -155,7 +162,7 @@ export function Exchange({
           >
             {lines.map((l) => (
               <option value={l.id} key={l.id}>
-                {l.name} × {l.quantity}
+                {l.name} × {qtyLabel(l.quantity, l.by_weight)}
               </option>
             ))}
           </select>
@@ -164,7 +171,8 @@ export function Exchange({
           الكمية المرتجعة
           <Input
             type="number"
-            min="1"
+            min={line?.by_weight ? '0.001' : '1'}
+            step={line?.by_weight ? '0.001' : '1'}
             max={line?.quantity}
             value={qty}
             onChange={(e) => count(e.target.value)}
@@ -199,13 +207,13 @@ export function Exchange({
           ))}
         </select>
         <label>
-          كمية البديل
-          <Input type="number" min="1" value={units} onChange={(e) => replace(e.target.value)} />
+          {product?.by_weight ? 'وزن البديل (كغم)' : 'كمية البديل'}
+          <Input type="number" min={product?.by_weight ? '0.001' : '1'} step={product?.by_weight ? '0.001' : '1'} value={units} onChange={(e) => replace(e.target.value)} />
         </label>
         {valid && (
           <div className="rounded-xl border border-white/10 p-3">
             قيمة الإرجاع {formatMoney(refund)} · البديل{' '}
-            {formatMoney(Number(product?.sell_price) * Number(units))}
+            {formatMoney(amount(Number(product?.sell_price), Number(units)))}
             <b className="mt-2 block text-lg text-orange-300">{label(difference)}</b>
             <p className="text-xs text-slate-400">
               تأكّد من تسوية الفرق بنفس طريقة الدفع قبل التأكيد. النظام يسجّل العملية فقط.

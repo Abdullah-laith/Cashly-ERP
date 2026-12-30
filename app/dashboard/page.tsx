@@ -4,7 +4,9 @@ import { SALES_ONLY } from '@/lib/old-debt';
 import {SaleRequests} from '@/components/StoreControls';
 
 import {EndDay} from '@/components/OwnerTools';
-import { formatMoney, getSystemCurrency, useCurrencySubscription } from '@/lib/currency';
+import { currencyDecimals, formatMoney, getSystemCurrency, useCurrencySubscription } from '@/lib/currency';
+import { lineTotal, qtyLabel, qtyText, roundQty } from '@/lib/quantity';
+import { isDebtSale, type Parts } from '@/lib/split-payment';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Card, CardContent } from '@/components/ui/card';
@@ -30,7 +32,7 @@ import { periodSelectionLabel } from '@/lib/month-selection';
 
 import { getReceivables, type ReceivableCustomer } from '@/src/lib/debts';
 import { loadDrawerReport, expectedDrawerCash } from '@/lib/cash-drawer';
-import { voucherDateFilter, paymentKey } from '@/lib/reports';
+import { voucherDateFilter, paymentShares } from '@/lib/reports';
 import { catalogPages, rowsOfInvoices } from '@/lib/catalog-pages';
 import { businessProfile } from '@/lib/business-profiles';
 
@@ -46,6 +48,7 @@ type Invoice = {
   remaining_debt?: number | string;
   payment_type?: string;
   payment_method?: string | null;
+  payments?: Parts | null;
   status?: string | null;
   payment_status?: string | null;
   created_at: string;
@@ -168,7 +171,7 @@ export default function DashboardPage() {
     const previousRange = comparedPeriod(periodSelection);
     // Every list is read to its end: a cut list would show a wrong profit without any warning.
     const invoicePage = (a: number, b: number) => {
-      const query = supabase.from('invoices').select('id,invoice_number,customer_name,total_amount,subtotal_amount,discount_amount,discount_mode,shipping_amount,remaining_debt,payment_type,payment_method,status,payment_status,created_at').is('deleted_at', null).neq('status', 'returned').or(SALES_ONLY);
+      const query = supabase.from('invoices').select('id,invoice_number,customer_name,total_amount,subtotal_amount,discount_amount,discount_mode,shipping_amount,remaining_debt,payment_type,payment_method,payments,status,payment_status,created_at').is('deleted_at', null).neq('status', 'returned').or(SALES_ONLY);
       return (range ? query.gte('created_at', from).lte('created_at', to) : query).order('created_at', { ascending: false }).order('id').range(a, b);
     };
     const expensePage = (a: number, b: number) => {
@@ -301,21 +304,21 @@ export default function DashboardPage() {
   const periodInvoices = now ? invoices.filter(invoice => invoice.status !== 'returned') : [];
   const recentInvoices = periodInvoices.slice(0, 5);
   const periodName = periodSelectionLabel(periodSelection);
-  const paidBy = invoices.reduce((totals, invoice) => { totals[paymentKey(invoice.payment_type || 'cash', invoice.payment_method)] += Number(invoice.total_amount || 0); return totals; }, { cash: 0, credit: 0, transfer: 0 });
+  const paidBy = invoices.reduce((totals, invoice) => { for (const [key, value] of paymentShares(invoice)) totals[key] += value; return totals; }, { cash: 0, credit: 0, transfer: 0 });
   const salesChange = previousSales ? (sales - previousSales) / previousSales * 100 : null;
   const comparisonNote = salesChange === null ? '' : ` · ${salesChange >= 0 ? '▲' : '▼'} ${Math.abs(salesChange).toFixed(0)}% عن ${periodSelection.mode === 'daily' ? `${dayBefore}${viewingToday ? ' لنفس الوقت' : ''}` : comparedPeriod(periodSelection)?.label}`;
 
   const printDashboardInvoice = async (invoice: Invoice) => {
     const [{ data: details }, { data: items }] = await Promise.all([
-      supabase.from('invoices').select('customer_phone,customer_type,notes,payment_currency,exchange_rate').eq('id', invoice.id || '').maybeSingle(),
-      supabase.from('invoice_items').select('quantity,price,products(name)').eq('invoice_id', invoice.id || ''),
+      supabase.from('invoices').select('customer_phone,customer_type,notes,payment_currency,exchange_rate,installments').eq('id', invoice.id || '').maybeSingle(),
+      supabase.from('invoice_items').select('quantity,price,products(name,by_weight)').eq('invoice_id', invoice.id || ''),
     ]);
     if (!details || !items) { setLoadError('تعذر تحميل تفاصيل الفاتورة للطباعة. حاول مرة أخرى.'); return; }
     const total = Number(invoice.total_amount || 0), subtotal = Number(invoice.subtotal_amount ?? total), discount = Number(invoice.discount_amount || 0), remaining = Number(invoice.remaining_debt || 0);
     const percent = invoice.discount_mode === 'percent' && subtotal > 0;
     const invoiceForPrint: InvoiceData = {
-      invoiceNumber: invoice.invoice_number || invoice.id?.slice(0, 8) || '—', createdAt: invoice.created_at, customerName: invoice.customer_name || 'عميل نقدي', customerPhone: details.customer_phone || undefined, customerType: details.customer_type === 'online' ? 'online' : 'in_store', paymentMethod: invoice.payment_method, paymentType: paymentKey(invoice.payment_type || 'cash') === 'credit' ? 'credit' : 'cash',
-      lines: (items as unknown as Array<{ quantity: number; price: number; products: { name?: string | null } | null }>).map(item => ({ name: item.products?.name || 'مبيعات عامة', qty: Number(item.quantity || 0), price: Number(item.price || 0) })),
+      invoiceNumber: invoice.invoice_number || invoice.id?.slice(0, 8) || '—', createdAt: invoice.created_at, customerName: invoice.customer_name || 'عميل نقدي', customerPhone: details.customer_phone || undefined, customerType: details.customer_type === 'online' ? 'online' : 'in_store', paymentMethod: invoice.payment_method, paymentType: isDebtSale(invoice) ? 'credit' : 'cash', payments: invoice.payments, installments: details.installments,
+      lines: (items as unknown as Array<{ quantity: number; price: number; products: { name?: string | null; by_weight?: boolean | null } | null }>).map(item => ({ name: item.products?.name || 'مبيعات عامة', qty: Number(item.quantity || 0), price: Number(item.price || 0), weight: Boolean(item.products?.by_weight), total: lineTotal(Number(item.price || 0), Number(item.quantity || 0), currencyDecimals()) })),
       subtotal, discount: percent ? discount / subtotal * 100 : discount, discountMode: percent ? 'percent' : 'amount', shipping: Number(invoice.shipping_amount || 0), total, paid: Math.max(0, total - remaining), remaining, notes: details.notes || undefined, currency: getSystemCurrency(), paymentCurrency: details.payment_currency, exchangeRate: details.exchange_rate, rateCurrency: organization.secondary_currency,
     };
     soundEngine.playPrint();
@@ -344,7 +347,7 @@ export default function DashboardPage() {
     for (const item of invoiceItems) {
       const name = item.products?.name; if (!name) continue;
       const row = totals.get(name) || { name, quantity: 0, sales: 0 };
-      row.quantity += Number(item.quantity || 0); row.sales += Number(item.quantity || 0) * Number(item.price || 0);
+      row.quantity = roundQty(row.quantity + Number(item.quantity || 0)); row.sales += lineTotal(Number(item.price || 0), Number(item.quantity || 0), currencyDecimals());
       totals.set(name, row);
     }
     return [...totals.values()].sort((a, b) => b.quantity - a.quantity || b.sales - a.sales).slice(0, 5);
@@ -387,7 +390,7 @@ export default function DashboardPage() {
     {!loading && (lowStock.length > 0 || (canFinance && debtors.length > 0)) && <section className="dashboard-attention" aria-label="يحتاج انتباهك">
       <p className="dashboard-attention-kicker">⚠ يحتاج انتباهك</p>
       <div className="dashboard-attention-grid">
-        {lowStock.slice(0, 3).map(product => <Link key={product.id} href="/dashboard/inventory" className="dashboard-attention-item"><span className="dashboard-attention-value">{IQD.format(Number(product.quantity || 0))}</span><span><strong>{product.name}</strong><small>مخزون منخفض</small></span><ArrowUpLeft /></Link>)}
+        {lowStock.slice(0, 3).map(product => <Link key={product.id} href="/dashboard/inventory" className="dashboard-attention-item"><span className="dashboard-attention-value">{qtyText(product.quantity)}</span><span><strong>{product.name}</strong><small>مخزون منخفض</small></span><ArrowUpLeft /></Link>)}
         {lowStock.length > 3 && <Link href="/dashboard/inventory" className="dashboard-attention-item"><span className="dashboard-attention-value">+{lowStock.length - 3}</span><span><strong>منتجات أخرى منخفضة</strong><small>افتح المخزون</small></span><ArrowUpLeft /></Link>}
         {canFinance && debtors.map(debtor => <Link key={debtor.id} href={debtor.customerId ? `/dashboard/customers/${debtor.customerId}` : '/dashboard/debts'} className="dashboard-attention-item receivable"><span className="dashboard-attention-value">{money(debtor.balance)}</span><span><strong>{debtor.name}</strong><small>تحصيل</small></span><ArrowUpLeft /></Link>)}
       </div>
@@ -404,7 +407,7 @@ export default function DashboardPage() {
           <div className="min-w-0 flex-1">
             <div className="flex items-baseline justify-between gap-2"><span className="truncate text-sm text-slate-100" title={product.name}>{product.name}</span><strong className="shrink-0 text-sm tabular-nums">{money(product.sales)}</strong></div>
             <div className="mt-1.5 h-1.5 rounded-full bg-white/[0.05]"><div className="h-full rounded-full bg-emerald-500/70" style={{ width: `${product.quantity / Math.max(topProducts[0].quantity, 1) * 100}%` }} /></div>
-            <span className="mt-1 block text-[11px] text-slate-400">{IQD.format(product.quantity)} قطعة</span>
+            <span className="mt-1 block text-[11px] text-slate-400">{Number.isInteger(product.quantity) ? `${IQD.format(product.quantity)} قطعة` : qtyLabel(product.quantity)}</span>
           </div>
         </li>)}</ol> : <p className="py-8 text-center text-sm text-slate-400">لا توجد مبيعات في هذه الفترة</p>}
       </CardContent></Card>
