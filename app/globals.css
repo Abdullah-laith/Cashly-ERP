@@ -233,11 +233,14 @@
 input:not([type="checkbox"]):not([type="radio"]), textarea, select, [data-slot="input"] { background-color: var(--surface); border-color: rgba(255, 255, 255, .1); color: var(--foreground); }
 input::placeholder, textarea::placeholder { color: var(--text-muted); }
 input:focus, textarea:focus, select:focus, [data-slot="input"]:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(217, 119, 54, .2); }
-table, [role="table"] { color: var(--foreground); background-color: var(--card); border-color: var(--border); }
-th, [data-slot="table-head"] { background-color: #18181B; color: var(--text-secondary); border-color: var(--border); }
-td, [data-slot="table-cell"] { color: var(--foreground); border-color: var(--border); }
-tr, [data-slot="table-row"] { border-color: var(--border); }
-tr:hover, [data-slot="table-row"]:hover { background-color: rgba(255, 255, 255, .035); }
+/* In the base layer, so a cell that asks for its own colour (profit green, debt orange) really gets it. */
+@layer base {
+  table, [role="table"] { color: var(--foreground); background-color: var(--card); border-color: var(--border); }
+  th, [data-slot="table-head"] { background-color: #18181B; color: var(--text-secondary); border-color: var(--border); }
+  td, [data-slot="table-cell"] { color: var(--foreground); border-color: var(--border); }
+  tr, [data-slot="table-row"] { border-color: var(--border); }
+  tr:hover, [data-slot="table-row"]:hover { background-color: rgba(255, 255, 255, .035); }
+}
 .text-muted-foreground { color: var(--text-secondary); }
 [data-slot="button"] { min-height: 2.25rem; }
 [data-slot="button"][class*="bg-orange"]:not([class*="size-"]), [data-slot="button"].bg-\[\#F97316\]:not([class*="size-"]) { background: var(--accent); color: var(--primary-foreground, #1A1209); }

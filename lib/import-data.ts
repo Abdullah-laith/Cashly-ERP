@@ -220,6 +220,7 @@ export function prepare(kind: Kind, rows: Cell[][], header: number, columns: Col
   const seen = new Map<string, number>();
   const byPhone = new Map<string, ContactRow>(), byName = new Map<string, ContactRow>();
   let badPhones = 0, badDates = 0, noCost = 0, belowCost = 0, freePrice = 0, totalLines = 0;
+  const joined: string[] = [];
   const shared = new Set<string>();
   const failed = new Map<string, number>();
 
@@ -281,6 +282,7 @@ export function prepare(kind: Kind, rows: Cell[][], header: number, columns: Col
     if (!phone && shared.has(nameKey)) { fail('هذا الاسم لأكثر من شخص بالملف، اكتب رقم الهاتف حتى نعرف منو'); continue; }
     const known = (phone && byPhone.get(phone)) || (sameName && (!phone || !sameName.phone) ? sameName : undefined);
     if (known) {
+      if (normalizeCustomerText(known.name) !== nameKey) joined.push(`«${name}» و«${known.name}»`);
       known.amount = Math.round((known.amount + amount) * 10 ** decimals) / 10 ** decimals;
       known.lines++;
       known.phone ||= phone;
@@ -314,8 +316,19 @@ export function prepare(kind: Kind, rows: Cell[][], header: number, columns: Col
     noCost && `${noCost} منتج بدون سعر شراء. ربحه يطلع أعلى من الحقيقي إلى أن تكتب تكلفته.`,
     merged && `${merged} اسم تكرر بأكثر من سطر، فجمعنا مبالغه بسطر واحد.`,
     totalLines && 'سطر المجموع بالملف ما ينضاف كاسم، بس قارنه ويا المجموع هنا.',
+    joined.length && `نفس رقم الهاتف لاسمين، فراح ينحسبون شخص واحد: ${joined.slice(0, 5).join('، ')}${joined.length > 5 ? ` و${joined.length - 5} غيرهم` : ''}. إذا هم شخصين، غيّر الرقم بالملف.`,
     badPhones && `${badPhones} رقم هاتف مو واضح، راح ينضاف الاسم بدون رقم.`,
     badDates && `${badDates} تاريخ مو واضح، راح ينضاف السطر بدون تاريخ.`,
   ].filter((note): note is string => !!note);
   return { rows: kind === 'products' ? products : whole, problems, notes, currency, asksDot, total };
+}
+
+/** The store matches people by phone, so a debt can land on someone saved under another name. Lists those before saving. */
+export function savedUnderOtherName(rows: ContactRow[], saved: { name: string | null; phone: string | null }[]) {
+  const owners = new Map<string, string>();
+  for (const person of saved) { const phone = normalizeCustomerPhone(person.phone); if (phone && person.name && !owners.has(phone)) owners.set(phone, person.name); }
+  return rows.flatMap(row => {
+    const owner = row.phone ? owners.get(row.phone) : undefined;
+    return owner && normalizeCustomerText(owner) !== normalizeCustomerText(row.name) ? [{ line: row.line, name: row.name, owner }] : [];
+  });
 }

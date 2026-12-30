@@ -24,7 +24,7 @@ import { formatBaghdadDateTime } from '@/lib/date-format';
 import { soundEngine } from '@/lib/sound-engine';
 import { EmptyState, CardSkeleton } from '@/components/ui/EmptyState';
 import { getCached, setCached } from '@/src/lib/fast-cache';
-import { isMonthKey, monthKeyFromDate, shiftMonthKey } from '@/lib/month-selection';
+import { previousPeriod, isMonthKey, monthKeyFromDate, shiftMonthKey } from '@/lib/month-selection';
 import { useSharedPeriod } from '@/lib/use-shared-period';
 import { periodSelectionLabel } from '@/lib/month-selection';
 
@@ -75,14 +75,11 @@ const baghdadHour = (value: string | Date) => {
   const hour = Number(baghdadHourFormatter.format(new Date(value)));
   return hour === 24 ? 0 : hour;
 };
-// Same-length period just before the selected one (custom / all have no comparison).
-const previousSelection = (selection: PeriodSelection): PeriodSelection | null => {
-  if (selection.mode === 'daily') { const day = new Date(`${selection.date}T12:00:00+03:00`); day.setUTCDate(day.getUTCDate() - 1); const key = day.toISOString().slice(0, 10); return { ...selection, date: key, startDate: key, endDate: key }; }
-  if (selection.mode === 'monthly') { const [year, month] = selection.month.split('-').map(Number); const first = new Date(Date.UTC(year, month - 2, 1)); return { ...selection, month: `${first.getUTCFullYear()}-${String(first.getUTCMonth() + 1).padStart(2, '0')}` }; }
-  if (selection.mode === 'yearly') return { ...selection, year: selection.year - 1 };
-  return null;
+// What the picked period is compared with; the day view needs the whole day before for its dashed line.
+const comparedPeriod = (selection: PeriodSelection) => {
+  if (selection.mode === 'daily') { const day = new Date(`${selection.date}T12:00:00+03:00`); day.setUTCDate(day.getUTCDate() - 1); const key = day.toISOString().slice(0, 10); const range = periodRange({ ...selection, date: key, startDate: key, endDate: key }); return range && { start: range.start.toISOString(), end: range.end.toISOString(), label: '' }; }
+  return selection.mode === 'monthly' || selection.mode === 'yearly' ? previousPeriod(selection) : null;
 };
-const previousLabel: Partial<Record<PeriodSelection['mode'], string>> = { monthly: 'الشهر السابق', yearly: 'السنة السابقة' };
 
 function Sparkline({ values, positive = false }: { values: number[]; positive?: boolean }) {
   const min = Math.min(...values, 0);
@@ -168,7 +165,7 @@ export default function DashboardPage() {
     setIsRefreshing(true);
     setLoadError('');
     const from = range?.start.toISOString() ?? '', to = range?.end.toISOString() ?? '';
-    const previousRange = (() => { const previous = previousSelection(periodSelection); return previous ? periodRange(previous) : null; })();
+    const previousRange = comparedPeriod(periodSelection);
     // Every list is read to its end: a cut list would show a wrong profit without any warning.
     const invoicePage = (a: number, b: number) => {
       const query = supabase.from('invoices').select('id,invoice_number,customer_name,total_amount,subtotal_amount,discount_amount,discount_mode,shipping_amount,remaining_debt,payment_type,payment_method,status,payment_status,created_at').is('deleted_at', null).neq('status', 'returned').or(SALES_ONLY);
@@ -182,7 +179,7 @@ export default function DashboardPage() {
       const query = supabase.from('vouchers').select('amount').eq('type', 'expense');
       return (range ? query.or(voucherDateFilter(from, to)) : query).order('created_at').order('id').range(a, b);
     };
-    const previousPage = (a: number, b: number) => supabase.from('invoices').select('total_amount,created_at').is('deleted_at', null).neq('status', 'returned').gte('created_at', previousRange!.start.toISOString()).lte('created_at', previousRange!.end.toISOString()).order('created_at').order('id').range(a, b);
+    const previousPage = (a: number, b: number) => supabase.from('invoices').select('total_amount,created_at').is('deleted_at', null).neq('status', 'returned').or(SALES_ONLY).gte('created_at', previousRange!.start).lte('created_at', previousRange!.end).order('created_at').order('id').range(a, b);
     const saleRows = catalogPages(invoicePage);
     const [invoiceResult, itemsResult, expensesResult, expenseVouchersResult, receivables, productsResult, previousResult, drawer] = await Promise.all([
       saleRows,
@@ -216,7 +213,7 @@ export default function DashboardPage() {
     setInvoiceItems(rows);
     const nextStats = { expenses: sum((expensesResult.data || []).map(row => row.amount)) + sum((expenseVouchersResult.data || []).map(row => row.amount)), receivables: receivables.totalReceivables, cogs, netSales, previousSales: previousResult && !previousResult.error ? sum((previousResult.data || []).map(row => row.total_amount)) : null,
       // Sales of the day before as [milliseconds into that day, amount].
-      previousDay: periodSelection.mode === 'daily' && previousRange && previousResult && !previousResult.error ? (previousResult.data || []).map((row): [number, number] => [new Date(row.created_at).getTime() - previousRange.start.getTime(), Number(row.total_amount || 0)]) : null, drawerCash: drawer ? expectedDrawerCash(drawer.report) : null, debtorCount: receivables.customers.filter(customer => customer.balance > 0).length };
+      previousDay: periodSelection.mode === 'daily' && previousRange && previousResult && !previousResult.error ? (previousResult.data || []).map((row): [number, number] => [new Date(row.created_at).getTime() - Date.parse(previousRange.start), Number(row.total_amount || 0)]) : null, drawerCash: drawer ? expectedDrawerCash(drawer.report) : null, debtorCount: receivables.customers.filter(customer => customer.balance > 0).length };
     // The limit typed in the product form; 5 when it was never set.
     const nextLowStock = (productsResult.data || []).filter(product => Number(product.quantity || 0) <= Number(product.min_stock ?? 5)).sort((a, b) => Number(a.quantity || 0) - Number(b.quantity || 0));
     const nextDebtors = receivables.customers.filter(customer => customer.balance > 0).sort((a, b) => b.balance - a.balance).slice(0, 3);
@@ -306,7 +303,7 @@ export default function DashboardPage() {
   const periodName = periodSelectionLabel(periodSelection);
   const paidBy = invoices.reduce((totals, invoice) => { totals[paymentKey(invoice.payment_type || 'cash', invoice.payment_method)] += Number(invoice.total_amount || 0); return totals; }, { cash: 0, credit: 0, transfer: 0 });
   const salesChange = previousSales ? (sales - previousSales) / previousSales * 100 : null;
-  const comparisonNote = salesChange === null ? '' : ` · ${salesChange >= 0 ? '▲' : '▼'} ${Math.abs(salesChange).toFixed(0)}% عن ${periodSelection.mode === 'daily' ? `${dayBefore}${viewingToday ? ' لنفس الوقت' : ''}` : previousLabel[periodSelection.mode]}`;
+  const comparisonNote = salesChange === null ? '' : ` · ${salesChange >= 0 ? '▲' : '▼'} ${Math.abs(salesChange).toFixed(0)}% عن ${periodSelection.mode === 'daily' ? `${dayBefore}${viewingToday ? ' لنفس الوقت' : ''}` : comparedPeriod(periodSelection)?.label}`;
 
   const printDashboardInvoice = async (invoice: Invoice) => {
     const [{ data: details }, { data: items }] = await Promise.all([

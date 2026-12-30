@@ -6,7 +6,8 @@ import { useOrganization } from '@/components/organization-provider';
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { catalogPages } from '@/lib/catalog-pages';
-import { utc } from '@/lib/date-format';
+import { formatBaghdadDateTime, utc } from '@/lib/date-format';
+import { normalizeCustomerText } from '@/lib/customer-normalization';
 import { productCode } from '@/lib/product-code';
 import { wholeNumber } from '@/lib/whole-number';
 import { Button } from '@/components/ui/button';
@@ -20,6 +21,7 @@ import { exportToExcel } from '@/lib/export-excel';
 import { soundEngine } from '@/lib/sound-engine';
 import { getCached, setCached, invalidateCache } from '@/src/lib/fast-cache';
 import { PeriodNavigator } from '@/components/ui/PeriodNavigator';
+import { ShowMore, useShown } from '@/components/ui/ShowMore';
 import { periodRange, periodSelectionLabel } from '@/lib/month-selection';
 import { useSharedPeriod } from '@/lib/use-shared-period';
 import { useBarcodeScanner } from '@/lib/barcode-scanner';
@@ -49,12 +51,38 @@ export default function PurchasesPage() {
   const [loaded, setLoaded] = useState(false);
   const attempt = useRef({ body: '', id: '' });
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  // One field for both cases: a name (or barcode) that is already in the store picks that product, anything else is a new one.
+  const productLabels = useMemo(() => {
+    const seen = new Map<string, number>();
+    for (const product of products) { const key = normalizeCustomerText(product.name); seen.set(key, (seen.get(key) || 0) + 1); }
+    return new Map(products.map(product => { const code = product.sku || product.code; return [product.id, code && seen.get(normalizeCustomerText(product.name))! > 1 ? `${product.name} (${code})` : product.name]; }));
+  }, [products]);
+  const matching = (text: string) => {
+    const typed = normalizeCustomerText(text);
+    if (!typed) return [];
+    const labelled = products.filter(product => normalizeCustomerText(productLabels.get(product.id) || '') === typed);
+    if (labelled.length === 1) return labelled;
+    const named = products.filter(product => normalizeCustomerText(product.name) === typed);
+    return named.length ? named : products.filter(product => [product.sku, product.code].some(value => value && normalizeCustomerText(value) === typed));
+  };
+  const picked = products.find(product => product.id === form.productId);
+  const sameName = !picked && matching(form.productName).length > 1;
+  const isNew = !picked && !sameName && Boolean(form.productName.trim());
+  const pickProduct = (text: string) => {
+    const found = matching(text); const product = found.length === 1 ? found[0] : undefined;
+    setForm(current => {
+      // A price filled from the product before must not stay on another one.
+      const before = products.find(item => item.id === current.productId);
+      const typedCost = before && current.unitCost === String(before.cost_price) ? '' : current.unitCost;
+      return { ...current, productName: text, productId: product?.id || '', unitCost: product?.id === current.productId ? current.unitCost : product?.cost_price != null ? String(product.cost_price) : typedCost };
+    });
+  };
   // Receiving stock: scanning an item picks it as the purchased product.
   useBarcodeScanner(raw => {
     const code = raw.trim().toLowerCase();
     const product = products.find(item => [item.sku, item.code].some(value => value?.trim().toLowerCase() === code));
     if (!product) { soundEngine.playError(); setMessage({ type: 'error', text: `الباركود ${raw} غير مسجل لأي منتج` }); return; }
-    setForm(current => ({ ...current, productId: product.id, productName: '', unitCost: product.cost_price != null ? String(product.cost_price) : current.unitCost }));
+    setForm(current => ({ ...current, productId: product.id, productName: productLabels.get(product.id) || product.name, unitCost: product.cost_price != null ? String(product.cost_price) : current.unitCost }));
     setMessage({ type: 'success', text: `تم اختيار ${product.name}` });
   });
   const [period, setPeriod] = useSharedPeriod();
@@ -64,6 +92,9 @@ export default function PurchasesPage() {
     if (!range) return purchases;
     return purchases.filter(purchase => { const time = Date.parse(purchase.created_at); return time >= range.start.getTime() && time <= range.end.getTime(); });
   }, [purchases, period]);
+  const shown = useShown(30, periodName);
+  const boughtTotal = periodPurchases.reduce((sum, purchase) => sum + purchase.total_cost, 0);
+  const boughtOnCredit = periodPurchases.reduce((sum, purchase) => purchase.payment_type === 'credit' ? sum + purchase.total_cost : sum, 0);
 
   type PurchaseRow = { id: string; payment_type?: string | null; supplier_name: string | null; product_id: string | null; product_name?: string | null; quantity?: number | null; unit_cost?: number | null; total_cost: number | null; created_at: string };
   const loadData = async () => {
@@ -113,6 +144,7 @@ export default function PurchasesPage() {
   const savePurchase = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (saving) return;
+    if (sameName) { setMessage({ type: 'error', text: 'أكو أكثر من منتج بهذا الاسم، اختار المنتج من القائمة' }); return; }
     // Stock is counted in whole pieces; only a purchase that stays out of the stock may be a fraction.
     const intoStock = Boolean(form.productId) || form.addToInventory;
     const quantity = intoStock ? wholeNumber(form.quantity) ?? NaN : Number(normalizeCurrencyDigits(form.quantity) || NaN);
@@ -140,7 +172,7 @@ export default function PurchasesPage() {
         // A retry after a failure must use this product, not create another one.
         const saved: Product = { id: productId, name: productName, quantity: 0, cost_price: unitCost };
         setProducts(current => [...current, saved]);
-        setForm(current => ({ ...current, productId: saved.id, productName: '' }));
+        setForm(current => ({ ...current, productId: saved.id }));
       }
       const purchase = {
         supplier_name_param: form.supplierName.trim(),
@@ -175,29 +207,28 @@ export default function PurchasesPage() {
   };
 
   return (
-    <div dir="rtl" className="min-h-screen space-y-8 p-6">
-      <div><h1 className="text-3xl font-bold">سجل المشتريات</h1><p className="mt-2 text-sm text-muted-foreground">أضف شراءً لمنتج موجود ليُحدّث المخزون، أو سجّل غرضاً جديداً يدوياً.</p></div>
+    <div dir="rtl" className="min-h-screen space-y-6 p-4 sm:p-6">
+      <div><h1 className="text-2xl font-bold">المشتريات</h1><p className="mt-1 text-sm text-slate-400">سجّل البضاعة اللي اشتريتها، والمخزون يزيد وحده.</p></div>
       <Card><CardContent className="p-6">
         <form onSubmit={savePurchase} className="space-y-5">
-          <h2 className="text-lg font-bold">إضافة شراء سريع</h2>
+          <h2 className="text-lg font-bold">شراء جديد</h2>
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             <div><label className="mb-1 block text-sm">اسم المورد</label><Input aria-label="اسم المورد" list="supplier-names" placeholder="اختر أو اكتب مورداً" value={form.supplierName} onChange={(event) => setForm({ ...form, supplierName: event.target.value })} required /><datalist id="supplier-names">{suppliers.map((supplier) => <option key={supplier.id} value={supplier.name} />)}</datalist></div>
-            <div><label className="mb-1 block text-sm">المنتج الموجود</label><select aria-label="المنتج الموجود" className="h-9 w-full rounded-xl border border-white/10 bg-[#141417]/[0.045] px-3 text-sm" value={form.productId} onChange={(event) => { const product = products.find(item => item.id === event.target.value); setForm({ ...form, productId: event.target.value, productName: '', unitCost: product?.cost_price != null ? String(product.cost_price) : form.unitCost }); }}><option value="">شراء منتج جديد يدوياً</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select></div>
-            <div><label className="mb-1 block text-sm">المخزن المستلم</label><select aria-label="المخزن المستلم" className="h-9 w-full rounded-xl border border-white/10 bg-[#141417]/[0.045] px-3 text-sm" value={form.warehouseId} onChange={(event) => setForm({ ...form, warehouseId: event.target.value })} required><option value="">اختر المخزن</option>{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></div>
-            <div><label className="mb-1 block text-sm">اسم المنتج اليدوي</label><Input aria-label="اسم المنتج اليدوي" placeholder="يُستخدم عند عدم اختيار منتج" value={form.productName} disabled={Boolean(form.productId)} onChange={(event) => setForm({ ...form, productName: event.target.value })} /></div>
+            <div><label htmlFor="purchase-product" className="mb-1 block text-sm">المنتج</label><Input id="purchase-product" list="purchase-products" autoComplete="off" placeholder="اختر منتجاً، أو اكتب اسم منتج جديد" value={form.productName} onChange={(event) => pickProduct(event.target.value)} aria-describedby="purchase-product-hint" required /><datalist id="purchase-products">{products.map((product) => <option key={product.id} value={productLabels.get(product.id)} />)}</datalist><p id="purchase-product-hint" className={`mt-1 text-xs md:min-h-5 ${sameName ? 'text-amber-300' : picked ? 'text-emerald-300' : 'text-slate-400'}`}>{sameName ? 'أكو أكثر من منتج بهذا الاسم، اختاره من القائمة' : picked ? `${picked.name} · الموجود هسه ${Number(picked.quantity || 0).toLocaleString('en-US')}` : form.productName.trim() ? 'منتج جديد' : ''}</p></div>
             <div><label className="mb-1 block text-sm">الكمية</label><Input inputMode="decimal" aria-label="الكمية" value={form.quantity} onChange={(event) => setForm({ ...form, quantity: event.target.value })} required /></div>
             <div><label className="mb-1 block text-sm">سعر الشراء للوحدة</label><CurrencyInput aria-label="سعر الشراء للوحدة" value={form.unitCost} onValueChange={value => setForm({ ...form, unitCost: value })} required /></div>
-            {!form.productId && <div><label className="mb-1 block text-sm">سعر البيع ({currencySymbol()})</label><CurrencyInput aria-label="سعر البيع" value={form.sellPrice} onValueChange={value => setForm({ ...form, sellPrice: value })} /></div>}
+            {isNew && <div><label className="mb-1 block text-sm">سعر البيع ({currencySymbol()})</label><CurrencyInput aria-label="سعر البيع" value={form.sellPrice} onValueChange={value => setForm({ ...form, sellPrice: value })} /></div>}
             <div><label className="mb-1 block text-sm">مصاريف إضافية</label><CurrencyInput aria-label="مصاريف إضافية" value={form.extraCosts} onValueChange={value => setForm({ ...form, extraCosts: value })} /></div>
-            <div><span className="mb-1 block text-sm">طريقة الدفع</span><div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="طريقة دفع الشراء">{([['cash', 'نقدي من الصندوق'], ['credit', 'آجل على المورد']] as const).map(([key, label]) => <button key={key} type="button" role="radio" aria-checked={form.paymentType === key} onClick={() => setForm({ ...form, paymentType: key })} className={`h-9 rounded-xl border px-3 text-sm transition-colors ${form.paymentType === key ? 'border-orange-400 bg-orange-500/15 font-bold text-orange-200' : 'border-white/10 text-slate-300 hover:border-white/20'}`}>{label}</button>)}</div></div>
-            {!form.productId && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.addToInventory} onChange={event => setForm({ ...form, addToInventory: event.target.checked })} />إضافة المنتج إلى المخزون تلقائياً</label>}
+            <div><span className="mb-1 block text-sm">طريقة الدفع</span><div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="طريقة دفع الشراء">{([['cash', 'نقدي من الصندوق'], ['credit', 'آجل على المورد']] as const).map(([key, label]) => <button key={key} type="button" role="radio" aria-checked={form.paymentType === key} onClick={() => setForm({ ...form, paymentType: key })} className={`min-h-9 rounded-xl border px-2 py-1.5 text-sm transition-colors ${form.paymentType === key ? 'border-orange-400 bg-orange-500/15 font-bold text-orange-200' : 'border-white/10 text-slate-300 hover:border-white/20'}`}>{label}</button>)}</div></div>
+            {warehouses.length !== 1 && <div><label className="mb-1 block text-sm">المخزن المستلم</label><select aria-label="المخزن المستلم" className="h-9 w-full rounded-xl border border-white/10 bg-[#141417]/[0.045] px-3 text-sm" value={form.warehouseId} onChange={(event) => setForm({ ...form, warehouseId: event.target.value })} required><option value="">اختر المخزن</option>{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select></div>}
+            {isNew && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.addToInventory} onChange={event => setForm({ ...form, addToInventory: event.target.checked })} />ضيف المنتج الجديد للمخزون</label>}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border pt-4"><p className="text-lg font-bold">الإجمالي: {total.toLocaleString('en-US')} {currencySymbol()}</p><Button type="submit" disabled={saving} className="bg-orange-500 text-white hover:bg-orange-600"><Plus className="ml-2 h-4 w-4" />{saving ? 'جارٍ الحفظ...' : 'حفظ الشراء'}</Button></div>
         </form>
       </CardContent></Card>
       {message && <p role="status" className={message.type === 'error' ? 'text-sm text-red-500' : 'text-sm text-emerald-500'}>{message.text}</p>}
       <PeriodNavigator value={period} onChange={setPeriod} />
-      {!loaded ? <p role="status" className="p-10 text-center text-slate-400">جاري تحميل المشتريات...</p> : periodPurchases.length === 0 ? <EmptyState title={purchases.length ? `لا توجد مشتريات في ${periodName}` : 'لا توجد مشتريات بعد'} description={purchases.length ? 'اختر فترة أخرى، أو سجّل عملية شراء جديدة.' : 'سجّل أول عملية شراء لتحديث المخزون ومتابعة التكلفة.'} actionLabel="إضافة أول شراء" onAction={() => document.querySelector('form')?.scrollIntoView({ behavior: 'smooth' })} /> : <div className="space-y-3"><div className="flex justify-end"><Button type="button" variant="outline" onClick={() => { soundEngine.playPrint(); void exportToExcel({ fileName: 'purchases.xlsx', sheetName: 'المشتريات', title: `سجل المشتريات — ${periodName}`, columns: [{ header: 'المورد', key: 'supplier' }, { header: 'المنتج', key: 'product' }, { header: 'الكمية', key: 'quantity', numeric: true }, { header: 'سعر الوحدة', key: 'unitCost', numeric: true }, { header: 'الإجمالي', key: 'total', numeric: true }, { header: 'التاريخ', key: 'date' }], rows: periodPurchases.map(purchase => ({ supplier: purchase.supplier_name || '', product: purchase.product_name || '', quantity: Number(purchase.quantity || 0), unitCost: Number(purchase.unit_cost || 0), total: Number(purchase.total_cost || 0), date: new Date(purchase.created_at).toLocaleDateString('ar-IQ-u-nu-latn') })), summaryRow: { supplier: 'الإجمالي', product: '', quantity: periodPurchases.reduce((sum, purchase) => sum + Number(purchase.quantity || 0), 0), unitCost: '', total: periodPurchases.reduce((sum, purchase) => sum + Number(purchase.total_cost || 0), 0), date: '' } }); }}>تصدير Excel</Button></div><div className="overflow-x-auto rounded-xl border border-border"><Table><TableHeader><TableRow><TableHead className="px-4 py-3 text-right whitespace-nowrap">المورد</TableHead><TableHead className="px-4 py-3 text-right whitespace-nowrap">المنتج</TableHead><TableHead className="px-4 py-3 text-right whitespace-nowrap">الكمية</TableHead><TableHead className="px-4 py-3 text-right whitespace-nowrap">سعر الوحدة</TableHead><TableHead className="px-4 py-3 text-right whitespace-nowrap">الإجمالي</TableHead><TableHead className="px-4 py-3 text-right whitespace-nowrap">الدفع</TableHead><TableHead className="px-4 py-3 text-right whitespace-nowrap">التاريخ</TableHead></TableRow></TableHeader><TableBody>{periodPurchases.map((purchase) => <TableRow key={purchase.id}><TableCell className="px-4 py-3 text-right whitespace-nowrap">{purchase.supplier_name || '—'}</TableCell><TableCell className="px-4 py-3 text-right whitespace-nowrap">{purchase.product_name || '—'}</TableCell><TableCell className="px-4 py-3 text-right whitespace-nowrap">{(purchase.quantity ?? 0).toLocaleString('en-US')}</TableCell><TableCell className="px-4 py-3 text-right whitespace-nowrap">{(purchase.unit_cost ?? 0).toLocaleString('en-US')} {currencySymbol()}</TableCell><TableCell className="px-4 py-3 text-right whitespace-nowrap font-bold">{Number(purchase.total_cost || 0).toLocaleString('en-US')} {currencySymbol()}</TableCell><TableCell className="px-4 py-3 text-right whitespace-nowrap">{purchase.payment_type === 'credit' ? <span className="text-orange-300">آجل</span> : 'نقدي'}</TableCell><TableCell className="px-4 py-3 text-right whitespace-nowrap">{new Date(purchase.created_at).toLocaleDateString('ar-IQ-u-nu-latn')}</TableCell></TableRow>)}</TableBody></Table></div></div>}
+      {!loaded ? <p role="status" className="p-10 text-center text-slate-400">جاري تحميل المشتريات...</p> : periodPurchases.length === 0 ? <EmptyState title={purchases.length ? `لا توجد مشتريات في ${periodName}` : 'لا توجد مشتريات بعد'} description={purchases.length ? 'اختر فترة أخرى، أو سجّل عملية شراء جديدة.' : 'سجّل أول عملية شراء لتحديث المخزون ومتابعة التكلفة.'} actionLabel="إضافة أول شراء" onAction={() => document.querySelector('form')?.scrollIntoView({ behavior: 'smooth' })} /> : <div className="space-y-3"><div className="flex flex-wrap items-center justify-between gap-3"><p className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-slate-400"><span>اشتريت بـ <strong className="tabular-nums text-slate-100">{boughtTotal.toLocaleString('en-US')} {currencySymbol()}</strong></span><span>نقدي <strong className="tabular-nums text-slate-100">{(boughtTotal - boughtOnCredit).toLocaleString('en-US')}</strong></span><span>آجل <strong className="tabular-nums text-orange-300">{boughtOnCredit.toLocaleString('en-US')}</strong></span></p><Button type="button" variant="outline" onClick={() => { soundEngine.playPrint(); void exportToExcel({ fileName: 'purchases.xlsx', sheetName: 'المشتريات', title: `سجل المشتريات — ${periodName}`, columns: [{ header: 'المورد', key: 'supplier' }, { header: 'المنتج', key: 'product' }, { header: 'الكمية', key: 'quantity', numeric: true }, { header: 'سعر الوحدة', key: 'unitCost', numeric: true }, { header: 'الإجمالي', key: 'total', numeric: true }, { header: 'التاريخ', key: 'date' }], rows: periodPurchases.map(purchase => ({ supplier: purchase.supplier_name || '', product: purchase.product_name || '', quantity: Number(purchase.quantity || 0), unitCost: Number(purchase.unit_cost || 0), total: Number(purchase.total_cost || 0), date: new Date(purchase.created_at).toLocaleDateString('ar-IQ-u-nu-latn') })), summaryRow: { supplier: 'الإجمالي', product: '', quantity: periodPurchases.reduce((sum, purchase) => sum + Number(purchase.quantity || 0), 0), unitCost: '', total: periodPurchases.reduce((sum, purchase) => sum + Number(purchase.total_cost || 0), 0), date: '' } }); }}>تصدير Excel</Button></div><div className="overflow-x-auto rounded-xl border border-border"><Table><TableHeader><TableRow><TableHead className="hidden sm:table-cell px-4 py-3 text-right whitespace-nowrap">المورد</TableHead><TableHead className="px-4 py-3 text-right whitespace-nowrap">المنتج</TableHead><TableHead className="hidden sm:table-cell px-4 py-3 text-right whitespace-nowrap">الكمية</TableHead><TableHead className="hidden sm:table-cell px-4 py-3 text-right whitespace-nowrap">سعر الوحدة</TableHead><TableHead className="px-4 py-3 text-right whitespace-nowrap">الإجمالي</TableHead><TableHead className="hidden sm:table-cell px-4 py-3 text-right whitespace-nowrap">الدفع</TableHead><TableHead className="hidden sm:table-cell px-4 py-3 text-right whitespace-nowrap">التاريخ</TableHead></TableRow></TableHeader><TableBody>{periodPurchases.slice(0, shown.count).map((purchase) => <TableRow key={purchase.id}><TableCell className="hidden sm:table-cell px-4 py-3 text-right whitespace-nowrap">{purchase.supplier_name || '—'}</TableCell><TableCell className="px-4 py-3 text-right whitespace-normal sm:whitespace-nowrap">{purchase.product_name || '—'}<span className="mt-1 block text-xs text-slate-400 sm:hidden">{purchase.supplier_name || '—'} · <span className="tabular-nums">{formatBaghdadDateTime(purchase.created_at).date}</span></span></TableCell><TableCell className="hidden sm:table-cell px-4 py-3 text-right whitespace-nowrap">{(purchase.quantity ?? 0).toLocaleString('en-US')}</TableCell><TableCell className="hidden sm:table-cell px-4 py-3 text-right whitespace-nowrap">{(purchase.unit_cost ?? 0).toLocaleString('en-US')} {currencySymbol()}</TableCell><TableCell className="px-4 py-3 text-right whitespace-nowrap font-bold">{Number(purchase.total_cost || 0).toLocaleString('en-US')} {currencySymbol()}<span className={`mt-1 block text-xs font-normal sm:hidden ${purchase.payment_type === 'credit' ? 'text-orange-300' : 'text-slate-400'}`}>{(purchase.quantity ?? 0).toLocaleString('en-US')} قطعة · {purchase.payment_type === 'credit' ? 'آجل' : 'نقدي'}</span></TableCell><TableCell className="hidden sm:table-cell px-4 py-3 text-right whitespace-nowrap">{purchase.payment_type === 'credit' ? <span className="text-orange-300">آجل</span> : 'نقدي'}</TableCell><TableCell className="hidden sm:table-cell px-4 py-3 text-right whitespace-nowrap">{formatBaghdadDateTime(purchase.created_at).date}</TableCell></TableRow>)}</TableBody></Table><ShowMore total={periodPurchases.length} {...shown} /></div></div>}
     </div>
   );
 }

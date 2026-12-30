@@ -342,7 +342,7 @@ export default function SalesHistoryPage() {
     const report: ReportData = {
       title: 'تقرير المبيعات', period: periodSelection.mode === 'all' ? 'كل الفترات' : periodSelection.mode === 'daily' ? periodSelection.date : periodSelection.mode === 'monthly' ? periodSelection.month : periodSelection.mode === 'yearly' ? String(periodSelection.year) : `${periodSelection.startDate} — ${periodSelection.endDate}`, organization,
       columns: [{ label: 'التاريخ', key: 'date' }, { label: 'العميل', key: 'customer' }, { label: 'الإجمالي', key: 'total', align: 'left' }],
-      rows: filteredInvoices.filter(invoice => invoice.status !== 'returned').map(invoice => ({ date: new Date(invoice.created_at).toLocaleDateString('en-US'), customer: invoice.customer_name || '-', total: `${Number(invoice.total_amount || 0).toLocaleString('en-US')} ${currencySymbol()}` })),
+      rows: filteredInvoices.filter(invoice => invoice.status !== 'returned').map(invoice => ({ date: formatBaghdadDateTime(invoice.created_at).date, customer: invoice.customer_name || '-', total: `${Number(invoice.total_amount || 0).toLocaleString('en-US')} ${currencySymbol()}` })),
       totalLabel: 'المجموع الكلي', totalValue: `${total.toLocaleString('en-US')} ${currencySymbol()}`,
     };
     await printReportPDF(report);
