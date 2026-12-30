@@ -1,6 +1,7 @@
 import { catalogPages } from '@/lib/catalog-pages';
 import { isOldDebt } from '@/lib/old-debt';
 import { supabase } from '@/lib/supabase';
+import type { Installment } from '@/lib/installments';
 
 export type DebtInvoice = {
   id: string;
@@ -12,6 +13,7 @@ export type DebtInvoice = {
   totalAmount: number;
   remainingDebt: number;
   paymentType: string | null;
+  installments: Installment[] | null;
   createdAt: string;
 };
 
@@ -43,6 +45,7 @@ type InvoiceRow = {
   total_amount: number | string | null;
   remaining_debt: number | string | null;
   payment_type: string | null;
+  installments: Installment[] | null;
   created_at: string;
   status: string | null;
 };
@@ -71,7 +74,7 @@ export async function getReceivables(organizationId: string | null): Promise<Rec
   const [{ data: invoiceData, error: invoiceError }, { data: customerData, error: customerError }] = await Promise.all([
     // Unpaid invoices only: reading every sale would lose old debts once a store passes the row limit.
     catalogPages<InvoiceRow>((start, end) => supabase.from('invoices')
-      .select('id, user_id, organization_id, invoice_number, customer_id, customer_name, customer_phone, total_amount, remaining_debt, payment_type, created_at, status')
+      .select('id, user_id, organization_id, invoice_number, customer_id, customer_name, customer_phone, total_amount, remaining_debt, payment_type, installments, created_at, status')
       .is('deleted_at', null).neq('status', 'returned').or(tenant)
       .or('remaining_debt.gt.0,and(remaining_debt.is.null,payment_type.in.(credit,آجل,دين))')
       .order('created_at', { ascending: false }).order('id').range(start, end)),
@@ -100,6 +103,7 @@ export async function getReceivables(organizationId: string | null): Promise<Rec
       totalAmount: numeric(row.total_amount),
       remainingDebt,
       paymentType: row.payment_type,
+      installments: row.installments,
       createdAt: row.created_at,
     };
     if (existing) {

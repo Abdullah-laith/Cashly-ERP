@@ -7,9 +7,10 @@ import HelpTip from '@/components/HelpTip';
 import { useOrganization } from '@/components/organization-provider';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { catalogPages } from '@/lib/catalog-pages';
 import { currencyDecimals, currencySymbol, formatMoney, getSystemCurrency, useCurrencySubscription } from '@/lib/currency';
 import { friendlyError } from '@/lib/friendly-error';
-import { FIELDS, findColumns, guessKind, prepare, type Columns, type ContactRow, type Dot, type Kind, type ProductRow } from '@/lib/import-data';
+import { FIELDS, findColumns, guessKind, prepare, savedUnderOtherName, type Columns, type ContactRow, type Dot, type Kind, type ProductRow } from '@/lib/import-data';
 import { baghdadDayKey } from '@/lib/month-selection';
 import { readHtml, readTables, readText, type SheetTable } from '@/lib/read-tables';
 import { soundEngine } from '@/lib/sound-engine';
@@ -28,7 +29,8 @@ const count = (value: number) => value.toLocaleString('en-US');
 
 export default function ImportPage() {
   useCurrencySubscription();
-  const { organizationId } = useOrganization();
+  const { organizationId, organization } = useOrganization();
+  const byWeight = Boolean(organization?.sells_by_weight);
   const base = getSystemCurrency();
   const [source, setSource] = useState('');
   const [tables, setTables] = useState<SheetTable[]>([]);
@@ -56,10 +58,19 @@ export default function ImportPage() {
     });
   }, [organizationId]);
 
+  const [saved, setSaved] = useState<{ kind: Kind; people: { name: string | null; phone: string | null }[] } | null>(null);
+  useEffect(() => {
+    if (!organizationId || kind === 'products' || !tables.length) return;
+    let current = true;
+    void catalogPages<{ name: string | null; phone: string | null }>((a, b) => supabase.from(kind).select('name,phone').is('deleted_at', null).order('created_at').order('id').range(a, b))
+      .then(({ data, error: failure }) => { if (current && !failure) setSaved({ kind, people: data || [] }); });
+    return () => { current = false; };
+  }, [organizationId, kind, tables]);
+
   const rows = tables[sheet]?.rows;
   const prepared = useMemo(
-    () => rows ? prepare(kind, rows, header, columns, { currency: base, decimals: currencyDecimals(base), dot, today: baghdadDayKey() }) : null,
-    [rows, kind, header, columns, base, dot],
+    () => rows ? prepare(kind, rows, header, columns, { currency: base, decimals: currencyDecimals(base), dot, today: baghdadDayKey(), byWeight }) : null,
+    [rows, kind, header, columns, base, dot, byWeight],
   );
 
   const chooseKind = (next: Kind, from = rows || []) => {
@@ -89,6 +100,7 @@ export default function ImportPage() {
     if (filled.length) open('جدول منسوخ', filled); else setError('ما لقينا جدول بالنص. انسخ الأعمدة كلها، أو اكتب كل اسم ومبلغه بسطر');
   };
 
+  const elsewhere = useMemo(() => prepared && kind !== 'products' && saved?.kind === kind ? savedUnderOtherName(prepared.rows as ContactRow[], saved.people) : [], [prepared, kind, saved]);
   const missing = prepared ? FIELDS[kind].filter(item => item.required && columns[item.key] === undefined).map(item => item.label) : [];
   const foreign = prepared?.currency && !sameCurrency;
   const ready = !!prepared?.rows.length && !missing.length && !prepared.asksDot && !foreign && (kind !== 'products' || !!warehouse);
@@ -125,8 +137,10 @@ export default function ImportPage() {
     const sample = rows?.slice(header + 1).find(row => row[column] !== undefined && row[column] !== '')?.[column];
     return title ? String(title) : `العمود ${column + 1}${sample === undefined ? '' : ` (${String(sample).slice(0, 25)})`}`;
   };
-  const unused = header >= 0 ? (rows?.[header] || []).filter((title, column) => title !== '' && !Object.values(columns).includes(column)) : [];
-  const shown = FIELDS[kind].filter(item => columns[item.key] !== undefined && item.key !== 'paid');
+  // A shop that counts pieces is not asked about kilos.
+  const fields = FIELDS[kind].filter(item => item.key !== 'weight' || byWeight);
+  const unused = header >= 0 ? (rows?.[header] || []).filter((title, column) => title !== '' && !fields.some(item => columns[item.key] === column)) : [];
+  const shown = fields.filter(item => columns[item.key] !== undefined && item.key !== 'paid');
   const cell = (row: ProductRow | ContactRow, key: string) => {
     const value = (row as unknown as Record<string, unknown>)[key];
     if (['price', 'cost', 'amount'].includes(key)) return formatMoney(Number(value));
@@ -173,7 +187,7 @@ export default function ImportPage() {
         </fieldset>
         <fieldset disabled={!!busy}>
           <legend className="mb-2 text-sm font-semibold">تأكد إن كل خانة ماخذة عمودها الصحيح</legend>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{FIELDS[kind].map(item => <label key={item.key} className="min-w-0 space-y-1 text-sm text-slate-300">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{fields.map(item => <label key={item.key} className="min-w-0 space-y-1 text-sm text-slate-300">
             <span>{item.label}{item.required && ' *'}</span>
             <select className={field} value={columns[item.key] ?? ''} onChange={event => { const next = { ...columns }; if (event.target.value === '') delete next[item.key]; else next[item.key] = Number(event.target.value); setColumns(next); setResult(null); }}>
               <option value="">ماكو</option>
@@ -203,6 +217,11 @@ export default function ImportPage() {
             <p className="text-sm text-slate-400">قارن المجموع ويا ملفك قبل ما تضيف.</p>
           </div>
           {!!prepared.notes.length && <ul className="list-disc space-y-1 pr-5 text-sm leading-6 text-slate-300">{prepared.notes.map(note => <li key={note}>{note}</li>)}</ul>}
+          {!!elsewhere.length && !result && <details open className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm">
+            <summary className="cursor-pointer font-semibold text-amber-200">{count(elsewhere.length)} رقم هاتف مسجّل عندك باسم ثاني</summary>
+            <p className="mt-2 text-slate-300">الرقم هو اللي يحدد الشخص، فالمبلغ يروح للاسم المسجّل عندك. إذا هم شخصين، غيّر الرقم أو امسحه بالملف قبل الإضافة.</p>
+            <ul className="mt-3 max-h-60 space-y-2 overflow-y-auto">{elsewhere.slice(0, 200).map(item => <li key={item.line}><strong className="tabular-nums">السطر {item.line}:</strong> «{item.name}» مسجّل عندك باسم «{item.owner}»</li>)}</ul>
+          </details>}
           {!!prepared.problems.length && <details open className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm">
             <summary className="cursor-pointer font-semibold text-rose-200">{count(prepared.problems.length)} سطر ما راح ينضاف</summary>
             <p className="mt-2 text-slate-300">صلّحها بالملف وارفعه مرة ثانية قبل الإضافة أو بعدها، الموجود ما يتكرر.</p>

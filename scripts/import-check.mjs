@@ -95,6 +95,15 @@ try {
   assert.deepEqual((await paste('html', '<google-sheets-html-origin><table><tr><td>الاسم</td><td>الدين</td></tr><tr><td>علي</td><td>1,500</td></tr></table>'))[0].rows.map(row => [row.name, row.amount]), [['علي', 1500]]);
   assert.deepEqual((await paste('text', 'علي\t1,500\nحسن\t٢٠٠٠'))[0].rows.map(row => [row.name, row.amount]), [['علي', 1500], ['حسن', 2000]]);
 
+  // One phone with two names is one person in the store, so it is always said before saving.
+  const twins = (await paste('text', 'الاسم\tالهاتف\tالدين\nعلي حسن\t07701234567\t5000\nسعد كريم\t+9647701234567\t3000\nعلى حسن\t07701234567\t1000'))[0];
+  assert.deepEqual([twins.rows.length, twins.rows[0].amount], [1, 9000]);
+  assert.ok(twins.notes.some(note => note.includes('«سعد كريم» و«علي حسن»') && !note.includes('على حسن')), twins.notes.join());
+  assert.deepEqual(await page.evaluate(() => window.data.savedUnderOtherName(
+    [{ line: 2, name: 'سعد كريم', phone: '07801112233' }, { line: 3, name: 'أحمد', phone: '07700000001' }, { line: 4, name: 'بلا رقم', phone: null }, { line: 5, name: 'جديد', phone: '07700000009' }],
+    [{ name: 'أبو سعد', phone: '964 780 111 2233' }, { name: 'لاحق', phone: '07801112233' }, { name: 'احمد', phone: '07700000001' }, { name: 'فارغ', phone: null }])),
+  [{ line: 2, name: 'سعد كريم', owner: 'أبو سعد' }]);
+
   // Money is never guessed.
   assert.equal((await paste('text', 'الاسم\tالدين\nعلي\t250.000'))[0].asksDot, true);
   assert.deepEqual((await paste('text', 'الاسم\tالدين\nعلي\t250.000\nحسن\t1.250.000'))[0].rows.map(row => row.amount), [250000, 1250000]);
@@ -126,6 +135,13 @@ try {
   }
   assert.deepEqual((await read('page.xls', Buffer.from(evil))).plans[0].rows.map(row => row.amount), [5000]);
   await paste('html', evil);
+  // Kilos are taken only by a store that sells by weight; a pieces store still refuses a fraction.
+  const kilos = Buffer.from('المنتج,السعر,الكمية,الوحدة\nرز,2750,12.5,\nجبن,9000,3,كغم\nقميص,25000,4,قطعة\nتمر,3000,1.23456,كيلو\n');
+  const weighed = (await read('stock.csv', kilos, { byWeight: true })).plans[0];
+  assert.deepEqual(weighed.rows.map(row => [row.name, row.qty, row.weight]), [['رز', 12.5, true], ['جبن', 3, true], ['قميص', 4, false]]);
+  assert.match(weighed.problems[0].reason, /الغرام/);
+  const counted = (await read('stock.csv', kilos)).plans[0];
+  assert.deepEqual(counted.rows.map(row => [row.name, row.weight]), [['جبن', false], ['قميص', false]]);
   // Text that looks like a formula, a tag or a prototype key is only a name.
   const odd = ['=HYPERLINK("http://evil.test")', '&lt;img src=x onerror=alert(1)&gt;', '__proto__', 'constructor'];
   const names = (await read('odd.xlsx', xlsx(`<worksheet><sheetData><row>${text('المنتج')}${text('السعر')}</row>${odd.map(name => `<row>${text(name)}<c><v>5</v></c></row>`).join('')}</sheetData></worksheet>`))).plans[0].rows.map(row => row.name);

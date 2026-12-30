@@ -74,6 +74,30 @@ export function periodRange(selection: PeriodSelection) {
   return { start: new Date(`${selection.year}-01-01T00:00:00+03:00`), end: new Date(`${selection.year}-12-31T23:59:59.999+03:00`) };
 }
 
+/**
+ * The period just before the picked one. A period still running is compared up to the same point
+ * (1–10 of this month with 1–10 of last month), so an unfinished month never looks like a drop.
+ */
+export function previousPeriod(selection: PeriodSelection, now = new Date()) {
+  const range = periodRange(selection);
+  if (!range) return null;
+  const running = now >= range.start && now <= range.end;
+  let start: Date, end: Date, label: string;
+  if (selection.mode === 'monthly') {
+    ({ start, end } = periodRange({ ...selection, month: shiftMonthKey(selection.month, -1) })!);
+    label = running ? 'نفس الأيام من الشهر السابق' : 'الشهر السابق';
+  } else if (selection.mode === 'yearly') {
+    ({ start, end } = periodRange({ ...selection, year: selection.year - 1 })!);
+    label = running ? 'نفس الأيام من السنة السابقة' : 'السنة السابقة';
+  } else {
+    const length = range.end.getTime() - range.start.getTime() + 1;
+    start = new Date(range.start.getTime() - length); end = new Date(range.start.getTime() - 1);
+    label = selection.mode === 'custom' ? 'الفترة اللي قبلها' : running ? 'أمس لنفس الوقت' : 'اليوم السابق';
+  }
+  if (running) end = new Date(Math.min(end.getTime(), start.getTime() + now.getTime() - range.start.getTime()));
+  return { start: start.toISOString(), end: end.toISOString(), label };
+}
+
 /** Short Arabic name of the picked period, e.g. "كانون الثاني 2027" or "اليوم". */
 export const periodSelectionLabel = (selection: PeriodSelection) =>
   selection.mode === 'all' ? 'كل الفترات'

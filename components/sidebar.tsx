@@ -34,18 +34,13 @@ const menuItems = [
       { name: 'المصاريف', path: '/dashboard/finance/expenses' },
       { name: 'حركة الصندوق', path: '/dashboard/accounts' },
       { name: 'الديون والتحصيل', path: '/dashboard/debts' },
-      { name: 'إغلاق الصندوق', path: '/dashboard/closing' }
+      { name: 'تقفيل الصندوق', path: '/dashboard/closing' }
     ]
   },
   { name: 'المستخدمون', icon: UserShield, path: '/dashboard/users' },
   { name: 'التقارير', path: '/dashboard/reports', icon: BarChart3 },
   { name: 'عندك بيانات قديمة؟', path: '/dashboard/import', icon: FileUp },
-  {
-    name: 'الإعدادات', icon: Settings, children: [
-      { name: 'إعدادات النظام', path: '/dashboard/settings' },
-      { name: 'العملات', path: '/dashboard/settings/currencies' }
-    ]
-  },
+  { name: 'الإعدادات', path: '/dashboard/settings', icon: Settings },
 ];
 
 // Icon tones use only the dashboard's own palette: copper, emerald, amber, rose and warm grey.

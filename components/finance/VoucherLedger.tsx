@@ -1,10 +1,11 @@
 'use client';
 import HelpTip from '@/components/HelpTip';
 
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { utc } from '@/lib/date-format';
-import { FileText, Plus, Printer, Search, Trash2, X } from 'lucide-react';
+import { formatBaghdadDateTime, utc } from '@/lib/date-format';
+import { ArrowDownLeft, ArrowUpRight, FileText, Plus, Printer, Search, Trash2, X } from 'lucide-react';
 import { currencySymbol, useCurrencySubscription } from '@/lib/currency';
 import { cashDays } from '@/lib/cash-drawer';
 import { catalogPages } from '@/lib/catalog-pages';
@@ -20,8 +21,10 @@ import { useOrganization } from '@/components/organization-provider';
 import { baghdadDayKey as localDateKey, createPeriodSelection, isMonthKey, monthKeyFromDate as monthKey, periodRange, shiftMonthKey } from '@/lib/month-selection';
 import { useSharedPeriod } from '@/lib/use-shared-period';
 import { PeriodNavigator } from '@/components/ui/PeriodNavigator';
+import { ShowMore, useShown } from '@/components/ui/ShowMore';
 
 const PROMO_CATEGORY = 'ترويج وإعلانات';
+const UNSORTED = 'غير مصنّف';
 const categories = ['إيجار', 'رواتب', 'كهرباء ومولدة', 'نقل وتوصيل', 'صيانة', PROMO_CATEGORY, 'مصاريف نثرية', 'أخرى'];
 const paymentMethods = ['نقداً', 'بطاقة', 'تحويل مصرفي'];
 const BAGHDAD_TIME_ZONE = 'Asia/Baghdad';
@@ -37,7 +40,8 @@ type ViewFilter = 'all' | 'expense' | 'receipt' | 'debt';
 const initialForm = (type: 'expense' | 'receipt' = 'expense', category?: string): VoucherForm => ({ type, category: category || categoriesFor(type)[0], amount: '', date: localDateKey(), paymentMethod: paymentMethods[0], description: '' });
 const monthStart = (key: string) => new Date(`${key}-01T00:00:00+03:00`);
 const shortVoucherId = (id: string) => `#VCH-${id.replaceAll('-', '').slice(0, 6).toUpperCase()}`;
-const dateLabel = (value: string) => new Intl.DateTimeFormat('en-US', { timeZone: BAGHDAD_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
+const dateLabel = (value: string) => formatBaghdadDateTime(value).date;
+const dayFormatter = new Intl.DateTimeFormat('ar-IQ-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', timeZone: BAGHDAD_TIME_ZONE });
 const valueDateKey = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : localDateKey(new Date(value));
 // The expenses and purchases tables keep UTC times without saying so.
 
@@ -46,11 +50,25 @@ const DEBT_CATEGORY = 'تسديد دين';
 const DEBT_NOTE_PREFIX = 'تحصيل دفعة من العميل';
 // Debt payments are recorded on the debts page: a plain receipt would not lower what the customer owes.
 const RECEIPT_CATEGORIES = ['إيداع', 'أخرى'];
+// Part of an invoice or of goods sent back to a supplier: undone from there, never deleted alone.
+const LINKED_CATEGORIES = ['دفعة فاتورة', 'مرتجع مشتريات'];
+const canDrop = (v: Voucher) => v.source !== 'sale' && !LINKED_CATEGORIES.includes(v.category || '');
 // Receipts made by the debt RPCs carry no category, so recognise them by their note too.
 const isDebtPayment = (v: Voucher) => v.type === 'receipt' && (v.category === DEBT_CATEGORY || ((!v.category || v.category === 'عام') && !!v.description?.startsWith(DEBT_NOTE_PREFIX)));
 const categoryLabel = (v: Voucher) => isDebtPayment(v) ? DEBT_CATEGORY : v.category && v.category !== 'عام' ? v.category : '';
-const categoryBadge = (label: string) => label === DEBT_CATEGORY ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : label === PROMO_CATEGORY ? 'border-orange-500/30 bg-orange-500/10 text-orange-300' : 'border-white/[0.10] bg-white/[0.04] text-slate-300';
 const categoriesFor = (type: 'expense' | 'receipt') => type === 'receipt' ? RECEIPT_CATEGORIES : categories;
+
+/** Where the money came from or went. Picking a line narrows the list below to it; picking it again clears that. */
+function CategoryList({ rows, total, bars, picked, onPick }: { rows: Array<[string, number]>; total: number; bars?: boolean; picked: string; onPick: (value: string) => void }) {
+  if (!rows.length) return <p className="text-sm text-slate-400">ماكو حركة بهذه الفترة.</p>;
+  return <ul className="-mx-2">{rows.map(([name, sum]) => <li key={name}>
+    <button type="button" aria-pressed={picked === name} disabled={name === UNSORTED} title={name === UNSORTED ? undefined : `عرض ${name} فقط`} onClick={() => onPick(picked === name ? '' : name)} className={`grid w-full items-center gap-3 rounded-lg px-2 py-1.5 text-right text-sm transition-colors enabled:hover:bg-white/[0.05] focus-visible:outline-2 focus-visible:outline-orange-400 ${bars ? 'grid-cols-[7rem_1fr_auto]' : 'grid-cols-[1fr_auto]'} ${picked === name ? 'bg-white/[0.07]' : ''}`}>
+      <span className="truncate text-slate-300">{name}</span>
+      {bars && <span className="h-1.5 overflow-hidden rounded-full bg-white/[0.06]"><span className="block h-full rounded-full bg-rose-400/80" style={{ width: `${Math.max(2, sum / (total || 1) * 100)}%` }} /></span>}
+      <span className="tabular-nums text-slate-100">{amountFormatter.format(sum)}{bars && <span className="inline-block w-11 text-left text-xs text-slate-400">{Math.round(sum / (total || 1) * 100)}%</span>}</span>
+    </button>
+  </li>)}</ul>;
+}
 
 export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
   const isExpenses = mode === 'expenses';
@@ -176,24 +194,35 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
   const partyName = useCallback((v: Voucher) => parties.find(party => party.id === v.account_id)?.name || (isDebtPayment(v) ? v.description?.slice(DEBT_NOTE_PREFIX.length).split(' · ')[0].trim() : '') || '', [parties]);
   const noteOf = (v: Voucher, name: string) => v.description && v.description !== v.category ? v.description.replace(isDebtPayment(v) ? (name && v.description.startsWith(`${DEBT_NOTE_PREFIX} ${name}`) ? `${DEBT_NOTE_PREFIX} ${name}` : DEBT_NOTE_PREFIX) : '', '').replace(/^[\s·]+/, '') : '';
   const treasuryName = useCallback((v: Voucher) => treasuries.find(item => item.id === v.treasury_id)?.name || '', [treasuries]);
-  const filteredVouchers = useMemo(() => vouchers.map(v => {
+  const periodVouchers = useMemo(() => vouchers.map(v => {
     if (!canCustomers && isDebtPayment(v)) return { ...v, description: DEBT_NOTE_PREFIX };
     if (!canSuppliers && v.category === 'تسديد مورد') return { ...v, description: null };
     return v;
   }).filter(voucher => {
     const date = valueDateKey(voucher.transaction_date || voucher.created_at);
-    const inPeriod = !range || (date >= startKey && date <= endKey);
-    const typeMatches = isExpenses ? voucher.type === 'expense' : viewFilter === 'all' || (viewFilter === 'debt' ? isDebtPayment(voucher) : voucher.type === viewFilter);
-    const query = `${voucher.id} ${categoryLabel(voucher)} ${partyName(voucher)} ${voucher.description || ''} ${voucher.payment_method || ''}`.toLowerCase();
-    return inPeriod && typeMatches && query.includes(search.trim().toLowerCase());
-  }).sort((a, b) => new Date(b.transaction_date || b.created_at).getTime() - new Date(a.transaction_date || a.created_at).getTime()), [endKey, isExpenses, partyName, range, search, startKey, viewFilter, vouchers, canCustomers, canSuppliers]);
-  const receipts = filteredVouchers.filter(voucher => voucher.type === 'receipt');
-  const expenses = filteredVouchers.filter(voucher => voucher.type === 'expense');
-  const receiptTotal = receipts.reduce((sum, voucher) => sum + Number(voucher.amount || 0), 0);
-  const expenseTotal = expenses.reduce((sum, voucher) => sum + Number(voucher.amount || 0), 0);
+    return (!isExpenses || voucher.type === 'expense') && (!range || (date >= startKey && date <= endKey));
+  }).sort((a, b) => new Date(b.transaction_date || b.created_at).getTime() - new Date(a.transaction_date || a.created_at).getTime()), [endKey, isExpenses, range, startKey, vouchers, canCustomers, canSuppliers]);
+  // The totals on top cover the whole period; the filter and the search only narrow the list.
+  const filteredVouchers = useMemo(() => periodVouchers.filter(voucher => {
+    if (viewFilter !== 'all' && !isExpenses && !(viewFilter === 'debt' ? isDebtPayment(voucher) : voucher.type === viewFilter)) return false;
+    return `${voucher.id} ${categoryLabel(voucher)} ${partyName(voucher)} ${voucher.description || ''} ${voucher.payment_method || ''}`.toLowerCase().includes(search.trim().toLowerCase());
+  }), [periodVouchers, isExpenses, partyName, search, viewFilter]);
+  const shown = useShown(30, `${startKey}|${endKey}|${viewFilter}|${search}`);
+  const totalOf = (list: Voucher[], type: Voucher['type']) => list.reduce((sum, voucher) => voucher.type === type ? sum + Number(voucher.amount || 0) : sum, 0);
+  const dayTotals = useMemo(() => {
+    const days = new Map<string, { receipt: number; expense: number }>();
+    for (const voucher of filteredVouchers) {
+      const key = valueDateKey(voucher.transaction_date || voucher.created_at);
+      const day = days.get(key) || { receipt: 0, expense: 0 };
+      day[voucher.type] += Number(voucher.amount || 0);
+      days.set(key, day);
+    }
+    return days;
+  }, [filteredVouchers]);
+  const receiptTotal = totalOf(periodVouchers, 'receipt');
+  const expenseTotal = totalOf(periodVouchers, 'expense');
   const netTotal = receiptTotal - expenseTotal;
-  const byCategory = Object.entries(expenses.reduce<Record<string, number>>((acc, voucher) => { const key = voucher.category || 'عام'; acc[key] = (acc[key] || 0) + Number(voucher.amount || 0); return acc; }, {})).sort((a, b) => b[1] - a[1]);
-  const promoTotal = byCategory.find(([name]) => name === PROMO_CATEGORY)?.[1] || 0;
+  const byCategory = (type: Voucher['type']) => Object.entries(periodVouchers.reduce<Record<string, number>>((sums, voucher) => { if (voucher.type !== type) return sums; const key = categoryLabel(voucher) || UNSORTED; sums[key] = (sums[key] || 0) + Number(voucher.amount || 0); return sums; }, {})).sort((a, b) => b[1] - a[1]);
   const periodLabel = period.mode === 'all' ? 'كل الفترات' : period.mode === 'custom' ? `${period.startDate} — ${period.endDate}` : period.mode === 'monthly' ? monthFormatter.format(monthStart(period.month)) : period.mode === 'yearly' ? `عام ${period.year}` : period.date === today ? 'اليوم' : period.date;
   const numberLabel = (value: number) => amountFormatter.format(value);
 
@@ -257,7 +286,7 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
     document.body.appendChild(frame);
   };
   const deleteVoucher = async (voucher: Voucher) => {
-    if (!can('delete_records') || voucher.source === 'sale') return;
+    if (!can('delete_records') || !canDrop(voucher)) return;
     if (!window.confirm(isDebtPayment(voucher) ? 'حذف سند تسديد الدين يرجّع المبلغ ديناً على الزبون ويخصمه من الصندوق. هل تريد الحذف؟' : 'هل أنت متأكد من حذف هذا السند؟')) return;
     setError('');
     const { error: deleteError } = await supabase.from(voucher.source === 'legacy' ? 'expenses' : 'vouchers').delete().eq('id', voucher.id);
@@ -266,12 +295,18 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
   };
 
   return <div dir="rtl" className="space-y-5 text-slate-100">
-    <header className="flex flex-wrap items-end justify-between gap-4"><div><p className="mb-1 text-sm font-bold text-orange-400">المالية والحسابات</p><div className="flex items-center gap-1"><h1 className="text-3xl font-bold">{isExpenses ? 'المصاريف' : 'حركة الصندوق'}</h1><HelpTip title={isExpenses ? 'المصاريف' : 'حركة الصندوق'}>{isExpenses ? 'سجّل مصاريف المتجر، مثل الإيجار. اختر الصندوق الذي دُفع منه المبلغ، ولا تسجّل نفس المصروف مرة ثانية كسند صرف.' : 'سند القبض يسجّل مبلغاً استلمته، وسند الصرف يسجّل مبلغاً دفعته. لتحصيل دين مرتبط بفاتورة استخدم قسم الديون والتحصيل حتى ينخفض رصيد الزبون.'}</HelpTip></div><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">{isExpenses ? 'سجّل وتابع مصاريف المحل والترويج والإعلانات حسب الفترة' : 'كل النقد الداخل والخارج من الصندوق: المبيعات النقدية، التحصيل، المصاريف والمرتجعات'}</p></div><div className="flex flex-wrap gap-2">{!isExpenses && <Button type="button" onClick={() => openForm(initialForm('receipt'))} className="bg-emerald-600 text-white hover:bg-emerald-500"><Plus className="ml-2 h-4 w-4" /> قبض مبلغ (داخل)</Button>}<Button type="button" onClick={() => openForm(initialForm('expense'))} className="bg-orange-500 text-white hover:bg-orange-400"><Plus className="ml-2 h-4 w-4" /> {isExpenses ? 'تسجيل مصروف' : 'صرف مبلغ (خارج)'}</Button></div></header>
+    <header className="flex flex-wrap items-end justify-between gap-4"><div><div className="flex items-center gap-1"><h1 className="text-2xl font-bold">{isExpenses ? 'المصاريف' : 'حركة الصندوق'}</h1><HelpTip title={isExpenses ? 'المصاريف' : 'حركة الصندوق'}>{isExpenses ? 'سجّل مصاريف المتجر، مثل الإيجار. اختر الصندوق الذي دُفع منه المبلغ، ولا تسجّل نفس المصروف مرة ثانية كسند صرف.' : 'سند القبض يسجّل مبلغاً استلمته، وسند الصرف يسجّل مبلغاً دفعته. لتحصيل دين مرتبط بفاتورة استخدم قسم الديون والتحصيل حتى ينخفض رصيد الزبون.'}</HelpTip></div><p className="mt-1 text-sm text-slate-400">{isExpenses ? 'وين راحت مصاريف المحل بهذه الفترة.' : 'كل نقد دخل الصندوق أو طلع منه، يوم بيوم.'}</p></div><div className="flex flex-wrap gap-2">{!isExpenses && <Button type="button" variant="outline" onClick={() => openForm(initialForm('receipt'))}><ArrowDownLeft className="ml-2 h-4 w-4 text-emerald-400" aria-hidden /> قبض مبلغ</Button>}<Button type="button" onClick={() => openForm(initialForm('expense'))} className="bg-orange-500 text-white hover:bg-orange-400"><Plus className="ml-2 h-4 w-4" /> {isExpenses ? 'تسجيل مصروف' : 'صرف مبلغ'}</Button></div></header>
     {summarized && !isExpenses && <p className="text-sm text-orange-300">حركة البيع والمرتجعات والمشتريات معروضة كمجاميع يومية حسب صلاحياتك.</p>}
     {!showForm && (error || loadError) && <p role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/15 p-3 text-sm text-rose-300">{error || loadError}</p>}
     <PeriodNavigator className="p-2" value={period} onChange={setPeriod} />
-    {!isExpenses && <section className="grid gap-4 md:grid-cols-3" aria-label="ملخص الفترة"><div className="rounded-2xl border border-emerald-500/25 bg-[#141417] p-5 shadow-[0_2px_12px_-3px_rgba(0,0,0,0.3)]"><p className="text-sm text-slate-400">إجمالي المقبوضات</p><p className="mt-2 text-2xl font-bold tabular-nums text-emerald-400">+{numberLabel(receiptTotal)} <span className="text-sm">{currencySymbol()}</span></p><p className="mt-1 text-xs text-slate-400">{receipts.length.toLocaleString('en-US')} سند قبض</p></div><div className="rounded-2xl border border-rose-500/25 bg-[#141417] p-5 shadow-[0_2px_12px_-3px_rgba(0,0,0,0.3)]"><p className="text-sm text-slate-400">إجمالي المصروفات والمدفوعات</p><p className="mt-2 text-2xl font-bold tabular-nums text-rose-400">-{numberLabel(expenseTotal)} <span className="text-sm">{currencySymbol()}</span></p><p className="mt-1 text-xs text-slate-400">{expenses.length.toLocaleString('en-US')} سند صرف</p></div><div className="rounded-2xl border border-white/[0.07] bg-[#141417] p-5 shadow-[0_2px_12px_-3px_rgba(0,0,0,0.3)]"><p className="text-sm text-slate-400">صافي الحركة</p><p className={`mt-2 text-2xl font-bold tabular-nums ${netTotal >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{netTotal >= 0 ? '+' : '-'}{numberLabel(Math.abs(netTotal))} <span className="text-sm">{currencySymbol()}</span></p><p className="mt-1 text-xs text-slate-400">{filteredVouchers.length.toLocaleString('en-US')} حركة ظاهرة</p></div></section>}
-    {isExpenses && <section className="grid gap-4 md:grid-cols-2" aria-label="المصاريف حسب التصنيف"><div className="rounded-2xl border border-rose-500/25 bg-[#141417] p-5 shadow-[0_2px_12px_-3px_rgba(0,0,0,0.3)]"><p className="text-sm text-slate-400">إجمالي المصاريف · {periodLabel}</p><p className="mt-2 text-2xl font-bold tabular-nums text-rose-400">-{numberLabel(expenseTotal)} <span className="text-sm">{currencySymbol()}</span></p><p className="mt-1 text-xs text-slate-400">{expenses.length.toLocaleString('en-US')} مصروف</p></div><div className="rounded-2xl border border-orange-500/25 bg-[#141417] p-5 shadow-[0_2px_12px_-3px_rgba(0,0,0,0.3)]"><p className="text-sm text-slate-400">{PROMO_CATEGORY} · {periodLabel}</p><p className="mt-2 text-2xl font-bold tabular-nums text-orange-300">{numberLabel(promoTotal)} <span className="text-sm">{currencySymbol()}</span></p><p className="mt-1 text-xs text-slate-400">{expenseTotal > 0 ? `${Math.round(promoTotal / expenseTotal * 100)}% من إجمالي المصاريف` : 'لا مصاريف في هذه الفترة'}</p></div><div className="rounded-2xl border border-white/[0.07] bg-[#141417] p-5 md:col-span-2"><p className="mb-3 text-sm text-slate-400">تفصيل المصاريف حسب التصنيف</p>{byCategory.length === 0 ? <p className="text-sm text-slate-500">لا توجد مصاريف في هذه الفترة</p> : <ul className="space-y-2">{byCategory.map(([name, total]) => <li key={name} className="grid grid-cols-[8rem_1fr_auto] items-center gap-3 text-sm"><span className={`truncate ${name === PROMO_CATEGORY ? 'font-semibold text-orange-300' : 'text-slate-300'}`}>{name}</span><span className="h-1.5 overflow-hidden rounded-full bg-white/[0.06]"><span className="block h-full rounded-full bg-orange-500/80" style={{ width: `${Math.max(2, Math.round(total / (expenseTotal || 1) * 100))}%` }} /></span><span className="tabular-nums text-slate-200">{numberLabel(total)} {currencySymbol()}</span></li>)}</ul>}</div></section>}
+    {isExpenses ? <section aria-label="المصاريف حسب التصنيف" className="grid gap-x-10 gap-y-4 rounded-2xl border border-white/[0.07] bg-[#141417] p-5 md:grid-cols-[14rem_1fr]">
+      <div><p className="text-sm text-slate-400">مجموع المصاريف</p><p className="mt-1 text-2xl font-bold tabular-nums text-rose-300">{numberLabel(expenseTotal)} <span className="text-sm">{currencySymbol()}</span></p><p className="mt-1 text-xs text-slate-400">{periodVouchers.length.toLocaleString('en-US')} مصروف · {periodLabel}</p></div>
+      <CategoryList rows={byCategory('expense')} total={expenseTotal} bars picked={search} onPick={setSearch} />
+    </section> : <section className="grid gap-4 md:grid-cols-3" aria-label="ملخص الفترة">
+      <div className="rounded-2xl border border-white/[0.07] bg-[#141417] p-5"><p className="text-sm text-slate-400">دخل للصندوق</p><p className="mb-3 mt-1 text-2xl font-bold tabular-nums text-emerald-300">{numberLabel(receiptTotal)} <span className="text-sm">{currencySymbol()}</span></p><CategoryList rows={byCategory('receipt')} total={receiptTotal} picked={search} onPick={setSearch} /></div>
+      <div className="rounded-2xl border border-white/[0.07] bg-[#141417] p-5"><p className="text-sm text-slate-400">طلع من الصندوق</p><p className="mb-3 mt-1 text-2xl font-bold tabular-nums text-rose-300">{numberLabel(expenseTotal)} <span className="text-sm">{currencySymbol()}</span></p><CategoryList rows={byCategory('expense')} total={expenseTotal} picked={search} onPick={setSearch} /></div>
+      <div className="rounded-2xl border border-white/[0.07] bg-[#141417] p-5"><p className="text-sm text-slate-400">الفرق</p><p className={`mb-3 mt-1 text-2xl font-bold tabular-nums ${netTotal >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{netTotal < 0 && '-'}{numberLabel(Math.abs(netTotal))} <span className="text-sm">{currencySymbol()}</span></p><p className="text-sm leading-6 text-slate-400">{netTotal >= 0 ? 'دخل أكثر من اللي طلع' : 'طلع أكثر من اللي دخل'} بـ{periodLabel}. هذا مو رصيد الصندوق، الرصيد بصفحة <Link href="/dashboard/closing" className="font-semibold text-slate-200 underline underline-offset-4 hover:text-orange-300">تقفيل الصندوق</Link>.</p></div>
+    </section>}
     <section className="overflow-hidden rounded-2xl border border-white/[0.07] bg-[#141417]">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] p-4">
         <div><h2 className="text-base font-semibold text-slate-100">{isExpenses ? 'سجل المصاريف' : 'سجل الحركات'}</h2><p className="mt-0.5 text-xs text-slate-400">{filteredVouchers.length.toLocaleString('en-US')} {isExpenses ? 'مصروف' : 'حركة'} · {periodLabel}</p></div>
@@ -280,19 +315,29 @@ export default function VoucherLedger({ mode }: { mode: LedgerMode }) {
           <div className="relative w-56"><Search className="pointer-events-none absolute right-3 top-2.5 h-4 w-4 text-slate-400" /><Input value={search} onChange={event => setSearch(event.target.value)} placeholder={isExpenses ? 'بحث بالتصنيف أو البيان' : 'بحث بالبيان'} className="h-9 border-white/[0.1] bg-[#18181B] pr-9 text-slate-100 placeholder:text-slate-500" /></div>
         </div>
       </div>
-      {filteredVouchers.length === 0 ? <div className="flex flex-col items-center justify-center gap-2 px-6 py-16 text-center"><FileText className="h-10 w-10 text-slate-500" strokeWidth={1.5} /><h3 className="text-base font-semibold text-slate-100">لا توجد حركات مطابقة</h3><p className="text-sm text-slate-400">جرّب تغيير الفترة أو كلمة البحث</p></div> : <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-right text-sm">
-        <thead><tr className="border-b border-white/[0.07] bg-[#1C1C20] text-xs text-slate-300">{!isExpenses && <th className="px-4 py-3 font-semibold">النوع</th>}<th className="px-4 py-3 font-semibold">التصنيف / السبب</th><th className="px-4 py-3 font-semibold">العميل / الجهة</th><th className="px-4 py-3 font-semibold">الصندوق وطريقة الدفع</th><th className="px-4 py-3 font-semibold">التاريخ ورقم السند</th><th className="px-4 py-3 font-semibold">المبلغ</th><th className="w-24 px-4 py-3 font-semibold">الإجراءات</th></tr></thead>
-        <tbody>{filteredVouchers.map(voucher => { const label = categoryLabel(voucher); const name = partyName(voucher); const note = noteOf(voucher, name); const treasury = treasuryName(voucher); return <tr key={voucher.id} className="border-b border-white/[0.07] align-middle transition-colors odd:bg-white/[0.015] hover:bg-white/[0.035]">
-          {!isExpenses && <td className="px-4 py-3.5"><span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${voucher.type === 'receipt' ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-400' : 'border-rose-500/25 bg-rose-500/10 text-rose-300'}`}>{voucher.type === 'receipt' ? 'قبض' : 'صرف'}</span></td>}
-          <td className="px-4 py-3.5">{label ? <span className={`inline-block rounded-full border px-2.5 py-1 text-xs font-semibold ${categoryBadge(label)}`}>{label}</span> : <span className="text-xs text-slate-500">غير مصنّف</span>}</td>
-          <td className="px-4 py-3.5"><span className="block max-w-xs truncate font-semibold text-slate-100">{name || '—'}</span>{note && <span className="mt-0.5 block max-w-xs truncate text-xs text-slate-400">{note}</span>}</td>
-          <td className="whitespace-nowrap px-4 py-3.5"><span className="block text-slate-200">{voucher.payment_method || 'نقدي'}</span>{treasury && <span className="mt-0.5 block text-xs text-slate-400">{treasury}</span>}</td>
-          <td className="whitespace-nowrap px-4 py-3.5"><span className="block tabular-nums text-slate-100">{dateLabel(voucher.transaction_date || voucher.created_at)}</span><span className="mt-0.5 block font-mono text-[11px] text-slate-500">{shortVoucherId(voucher.id)}</span></td>
-          <td className={`whitespace-nowrap px-4 py-3.5 text-base font-semibold tabular-nums ${voucher.type === 'receipt' ? 'text-emerald-400' : 'text-rose-400'}`}>{voucher.type === 'receipt' ? '+' : '-'}{numberLabel(Number(voucher.amount || 0))} <span className="text-xs font-normal text-slate-400">{currencySymbol()}</span></td>
-          <td className="px-4 py-3.5"><div className="flex gap-1.5"><Button type="button" variant="ghost" size="icon" aria-label="طباعة السند" title="طباعة" onClick={() => printVoucher(voucher)}><Printer className="h-4 w-4" /></Button>{can('delete_records') && voucher.source !== 'sale' && <Button type="button" variant="ghost" size="icon" aria-label="حذف السند" title="حذف" onClick={() => void deleteVoucher(voucher)}><Trash2 className="h-4 w-4" /></Button>}</div></td>
-        </tr>; })}</tbody>
-        <tfoot><tr className="bg-[#18181B] font-semibold text-slate-100"><td colSpan={isExpenses ? 4 : 5} className="px-4 py-3">إجمالي السجلات الظاهرة</td><td colSpan={2} className="px-4 py-3 tabular-nums">{!isExpenses && <><span className="text-emerald-400">+{numberLabel(receiptTotal)}</span> <span className="text-slate-500">/</span> </>}<span className="text-rose-400">-{numberLabel(expenseTotal)}</span> <span className="text-xs font-normal text-slate-400">{currencySymbol()}</span></td></tr></tfoot>
-      </table></div>}
+      {filteredVouchers.length === 0 ? <div className="flex flex-col items-center justify-center gap-2 px-6 py-16 text-center"><FileText className="h-10 w-10 text-slate-500" strokeWidth={1.5} /><h3 className="text-base font-semibold text-slate-100">لا توجد حركات مطابقة</h3><p className="text-sm text-slate-400">جرّب تغيير الفترة أو كلمة البحث</p></div> : <><div className="overflow-x-auto"><table className="w-full text-right text-sm">
+        <thead><tr className="border-b border-white/[0.07] bg-[#1C1C20] text-xs text-slate-300"><th className="px-3 py-3 font-semibold sm:px-4">{isExpenses ? 'التصنيف' : 'الحركة'}</th><th className="hidden px-4 py-3 font-semibold sm:table-cell">البيان</th>{isExpenses && <><th className="hidden px-4 py-3 font-semibold md:table-cell">الدفع</th><th className="hidden px-4 py-3 font-semibold sm:table-cell">التاريخ</th></>}<th className="px-2 py-3 text-left font-semibold sm:px-4">المبلغ</th><th className="w-20 px-1 py-3 sm:w-24 sm:px-4"><span className="sr-only">الإجراءات</span></th></tr></thead>
+        <tbody>{filteredVouchers.slice(0, shown.count).map((voucher, index, list) => {
+          const name = partyName(voucher); const note = noteOf(voucher, name); const income = voucher.type === 'receipt';
+          const label = categoryLabel(voucher) || UNSORTED;
+          const date = voucher.transaction_date || voucher.created_at; const day = valueDateKey(date); const totals = dayTotals.get(day);
+          const number = voucher.source === 'sale' ? '' : shortVoucherId(voucher.id);
+          const treasury = treasuries.length > 1 ? treasuryName(voucher) : '';
+          const text = <>{name && <span className="font-semibold text-slate-100">{name}</span>}{name && note && ' · '}{note}{!name && !note && '—'}</>;
+          return <Fragment key={voucher.id}>
+            {!isExpenses && (index === 0 || valueDateKey(list[index - 1].transaction_date || list[index - 1].created_at) !== day) && <tr className="border-b border-white/[0.07] bg-white/[0.04]"><td colSpan={4} className="px-3 py-2.5 sm:px-4"><div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1"><span className="font-bold text-slate-100">{dayFormatter.format(new Date(`${day}T12:00:00+03:00`))}</span><span className="flex gap-4 text-xs font-semibold tabular-nums">{!!totals?.receipt && <span className="text-emerald-300">دخل {numberLabel(totals.receipt)}</span>}{!!totals?.expense && <span className="text-rose-300">طلع {numberLabel(totals.expense)}</span>}</span></div></td></tr>}
+            <tr className="border-b border-white/[0.05] transition-colors hover:bg-white/[0.035]">
+              <td className="px-3 py-2.5 sm:px-4"><span className="flex items-center gap-2 font-semibold text-slate-100">{!isExpenses && (income ? <ArrowDownLeft className="h-4 w-4 shrink-0 text-emerald-400" aria-label="داخل" /> : <ArrowUpRight className="h-4 w-4 shrink-0 text-rose-400" aria-label="خارج" />)}{label}</span><span className="mt-0.5 block max-w-36 truncate text-xs text-slate-400 sm:hidden">{isExpenses && <span className="tabular-nums">{dateLabel(date)} · </span>}{text}</span></td>
+              <td className="hidden px-4 py-2.5 text-slate-300 sm:table-cell"><span className="block max-w-sm truncate">{text}</span>{(number || treasury) && <span className="mt-0.5 block text-xs text-slate-500">{[treasury, number].filter(Boolean).join(' · ')}</span>}</td>
+              {isExpenses && <><td className="hidden whitespace-nowrap px-4 py-2.5 text-slate-300 md:table-cell">{['cash', 'نقدي', 'نقدا', ''].includes((voucher.payment_method || '').trim()) ? 'نقداً' : voucher.payment_method}</td><td className="hidden whitespace-nowrap px-4 py-2.5 tabular-nums text-slate-300 sm:table-cell">{dateLabel(date)}</td></>}
+              <td className={`whitespace-nowrap px-2 py-2.5 text-left font-bold tabular-nums sm:px-4 ${isExpenses ? 'text-slate-100' : income ? 'text-emerald-300' : 'text-rose-300'}`}>{!isExpenses && (income ? '+' : '-')}{numberLabel(Number(voucher.amount || 0))} <span className="text-xs font-normal text-slate-400">{currencySymbol()}</span></td>
+              <td className="px-1 py-2.5 sm:px-4"><div className="flex justify-end sm:gap-1"><Button type="button" variant="ghost" size="icon" aria-label="طباعة السند" title="طباعة" onClick={() => printVoucher(voucher)}><Printer className="h-4 w-4" /></Button>{can('delete_records') && canDrop(voucher) && <Button type="button" variant="ghost" size="icon" aria-label="حذف السند" title="حذف" onClick={() => void deleteVoucher(voucher)}><Trash2 className="h-4 w-4" /></Button>}</div></td>
+            </tr>
+          </Fragment>;
+        })}</tbody>
+      </table></div>
+      <ShowMore total={filteredVouchers.length} {...shown} />
+      {(search.trim() || (!isExpenses && viewFilter !== 'all')) && <p className="flex flex-wrap justify-between gap-3 border-t border-white/[0.07] bg-[#18181B] px-4 py-3 text-sm font-semibold text-slate-200"><span>مجموع هذه النتائج</span><span className="flex gap-4 tabular-nums">{!isExpenses && viewFilter !== 'expense' && <span className="text-emerald-300">دخل {numberLabel(totalOf(filteredVouchers, 'receipt'))}</span>}{(isExpenses || viewFilter === 'all' || viewFilter === 'expense') && <span className="text-rose-300">{!isExpenses && 'طلع '}{numberLabel(totalOf(filteredVouchers, 'expense'))}</span>}</span></p>}</>}
     </section>
     {showForm && <div role="dialog" aria-modal="true" aria-labelledby="voucher-form-title" className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/70 p-4"><form onSubmit={saveVoucher} className="w-full max-w-2xl space-y-5 rounded-2xl border border-white/[0.07] bg-[#141417] p-6 shadow-2xl"><div className="flex items-center justify-between"><h2 id="voucher-form-title" className="text-xl font-bold">{form.type === 'receipt' ? 'قبض مبلغ (داخل)' : isExpenses ? 'تسجيل مصروف جديد' : 'صرف مبلغ (خارج)'}</h2><Button type="button" variant="ghost" size="icon" aria-label="إغلاق" onClick={() => { setError(''); setShowForm(false); }}><X className="h-4 w-4" /></Button></div><div className="grid gap-4 md:grid-cols-2"><label className="space-y-1 text-sm font-semibold">التصنيف<select className="h-10 w-full rounded-xl border border-white/[0.07] bg-[#18181B] px-3 font-normal" value={form.category} onChange={event => setForm({ ...form, category: event.target.value })}>{categoriesFor(form.type).map(category => <option key={category}>{category}</option>)}</select></label><label className="space-y-1 text-sm font-semibold">المبلغ ({currencySymbol()})<CurrencyInput placeholder="مثال: ١٥٠٬٠٠٠" value={form.amount} onValueChange={value => setForm({ ...form, amount: value })} required /></label><label className="space-y-1 text-sm font-semibold">التاريخ<Input type="date" value={form.date} onChange={event => setForm({ ...form, date: event.target.value })} required /></label>{form.type === 'receipt' && canCustomers && <label className="space-y-1 text-sm font-semibold">العميل<select className="h-10 w-full rounded-xl border border-white/[0.07] bg-[#18181B] px-3 font-normal" value={partyId} onChange={event => setPartyId(event.target.value)}><option value="">بدون عميل</option>{parties.filter(party => party.partyType === 'customer').map(party => <option key={party.id} value={party.id}>{party.name}</option>)}</select></label>}{treasuries.length > 1 && <label className="space-y-1 text-sm font-semibold">الصندوق<select className="h-10 w-full rounded-xl border border-white/[0.07] bg-[#18181B] px-3 font-normal" value={treasuryId} onChange={event => setTreasuryId(event.target.value)}>{treasuries.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}<label className="space-y-1 text-sm font-semibold">طريقة الدفع<select className="h-10 w-full rounded-xl border border-white/[0.07] bg-[#18181B] px-3 font-normal" value={form.paymentMethod} onChange={event => setForm({ ...form, paymentMethod: event.target.value })}>{paymentMethods.map(method => <option key={method}>{method}</option>)}</select></label><label className="space-y-1 text-sm font-semibold md:col-span-2">البيان / الملاحظات<textarea className="min-h-24 w-full rounded-xl border border-white/[0.07] bg-[#18181B] p-3 font-normal" placeholder="اكتب تفاصيل الحركة..." value={form.description} onChange={event => setForm({ ...form, description: event.target.value })} /></label></div>{error && <p role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/15 p-3 text-sm font-semibold text-rose-300">{error}</p>}<Button type="submit" disabled={isSubmitting} className={`w-full text-white ${form.type === 'receipt' ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-orange-500 hover:bg-orange-400'}`}>{isSubmitting ? 'جارٍ الحفظ...' : form.type === 'receipt' ? 'حفظ القبض' : isExpenses ? 'حفظ المصروف' : 'حفظ الصرف'}</Button></form></div>}
   </div>;

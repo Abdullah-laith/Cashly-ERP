@@ -21,6 +21,7 @@ export const FIELDS: Record<Kind, Field[]> = {
     { key: 'expiry', label: 'تاريخ الصلاحية', words: ['تاريخ الصلاحية', 'الصلاحية', 'صلاحية', 'تاريخ الانتهاء', 'الانتهاء', 'النفاذ', 'اكسباير', 'expiry', 'expiration', 'exp'] },
     { key: 'carton', label: 'قطع الكارتون', words: ['قطع الكارتون', 'الكارتون', 'كارتون', 'التعبئة', 'carton'] },
     { key: 'dozen', label: 'يباع درزن', words: ['درزن', 'dozen'] },
+    { key: 'weight', label: 'يباع بالوزن', words: ['يباع بالوزن', 'بالوزن', 'وحدة القياس', 'الوحدة', 'unit'] },
   ],
   customers: [
     { key: 'name', label: 'اسم الزبون', required: true, words: ['اسم الزبون', 'الزبون', 'اسم العميل', 'العميل', 'الزبائن', 'العملاء', 'اسم المشتري', 'الاسم الكامل', 'الاسم', 'اسم', 'customer', 'client', 'name'] },
@@ -155,7 +156,7 @@ export function dateOf(cell: Cell | undefined): string | null {
   return year >= 1990 && year <= 2100 && date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? date.toISOString().slice(0, 10) : null;
 }
 
-export type ProductRow = { line: number; name: string; sku: string | null; cost: number; price: number; qty: number; carton: number | null; dozen: boolean; expiry: string | null };
+export type ProductRow = { line: number; name: string; sku: string | null; cost: number; price: number; qty: number; weight: boolean; carton: number | null; dozen: boolean; expiry: string | null };
 export type ContactRow = { line: number; name: string; phone: string | null; address: string | null; amount: number; date: string | null; lines: number };
 export type Prepared = {
   rows: Array<ProductRow | ContactRow>;
@@ -174,7 +175,7 @@ const BLANK = /^[-–—_.]*$/;
 const TOTAL_ROW = /^(ال)?(اجمالي|مجموع)((ال)?(كلي|عام|نهائي|ديون|دين|مبالغ|مبلغ|حساب|مخزون))*[\d٠-٩.,٬،]*$|^(grand)?total$|^sum$/;
 const MONEY_LIMIT = 1e12;
 
-export function prepare(kind: Kind, rows: Cell[][], header: number, columns: Columns, options: { currency: string; decimals: number; dot?: Dot; today: string }): Prepared {
+export function prepare(kind: Kind, rows: Cell[][], header: number, columns: Columns, options: { currency: string; decimals: number; dot?: Dot; today: string; byWeight?: boolean }): Prepared {
   const { currency: base, decimals } = options;
   const problems: Prepared['problems'] = [];
   const cellOf = (row: Cell[], field: string) => columns[field] === undefined ? undefined : row[columns[field]];
@@ -220,6 +221,7 @@ export function prepare(kind: Kind, rows: Cell[][], header: number, columns: Col
   const seen = new Map<string, number>();
   const byPhone = new Map<string, ContactRow>(), byName = new Map<string, ContactRow>();
   let badPhones = 0, badDates = 0, noCost = 0, belowCost = 0, freePrice = 0, totalLines = 0;
+  const joined: string[] = [];
   const shared = new Set<string>();
   const failed = new Map<string, number>();
 
@@ -239,7 +241,10 @@ export function prepare(kind: Kind, rows: Cell[][], header: number, columns: Col
       const qtyCell = cellOf(row, 'qty');
       const qtyRead = amountOf(qtyCell, dot);
       const qty = qtyCell === undefined || BLANK.test(String(qtyCell).trim()) ? 0 : qtyRead.value;
-      if (qty === null || !Number.isInteger(qty) || qty < 0 || qty > 1_000_000) { fail(qtyRead.unsure ? `الكمية «${qtyCell}» مو واضحة، جاوب السؤال فوق` : `الكمية «${qtyCell}» لازم رقم صحيح من صفر وفوق`); continue; }
+      // In a store that sells by weight, a fraction can only be kilograms.
+      const weight = !!options.byWeight && (/^(نعم|yes|1|true|(ال)?وزن|(ال)?(كغم|كيلو|كيلوغرام|كيلوجرام)|kg)$/.test(key(cellOf(row, 'weight'))) || (qty !== null && !Number.isInteger(qty)));
+      if (weight && qty !== null && Math.abs(qty * 1000 - Math.round(qty * 1000)) > 1e-6) { fail(`الوزن «${qtyCell}» لازم بالكيلو ولحد الغرام`); continue; }
+      if (qty === null || (!weight && !Number.isInteger(qty)) || qty < 0 || qty > 1_000_000) { fail(qtyRead.unsure ? `الكمية «${qtyCell}» مو واضحة، جاوب السؤال فوق` : `الكمية «${qtyCell}» لازم رقم صحيح من صفر وفوق`); continue; }
       const sku = String(cellOf(row, 'sku') ?? '').trim() || null;
       if (sku && /^\d(\.\d+)?e\+?\d+$/i.test(sku)) { fail(`الباركود «${sku}» مقصوص داخل الملف، خلي عموده «نص» بالإكسل`); continue; }
       if (sku && sku.length > 64) { fail('الباركود أطول من 64 حرف'); continue; }
@@ -254,7 +259,7 @@ export function prepare(kind: Kind, rows: Cell[][], header: number, columns: Col
       if (!expiry && expiryCell !== undefined && !BLANK.test(String(expiryCell).trim())) badDates++;
       if (!cost) noCost++; else if (price < cost) belowCost++;
       if (!price) freePrice++;
-      products.push({ line, name, sku, cost, price, qty, carton: carton || null, dozen: ['نعم', 'yes', '1', 'true'].includes(key(cellOf(row, 'dozen'))), expiry });
+      products.push({ line, name, sku, cost, price, qty: Math.round(qty * 1000) / 1000, weight, carton: weight ? null : carton || null, dozen: !weight && ['نعم', 'yes', '1', 'true'].includes(key(cellOf(row, 'dozen'))), expiry });
       continue;
     }
 
@@ -281,6 +286,7 @@ export function prepare(kind: Kind, rows: Cell[][], header: number, columns: Col
     if (!phone && shared.has(nameKey)) { fail('هذا الاسم لأكثر من شخص بالملف، اكتب رقم الهاتف حتى نعرف منو'); continue; }
     const known = (phone && byPhone.get(phone)) || (sameName && (!phone || !sameName.phone) ? sameName : undefined);
     if (known) {
+      if (normalizeCustomerText(known.name) !== nameKey) joined.push(`«${name}» و«${known.name}»`);
       known.amount = Math.round((known.amount + amount) * 10 ** decimals) / 10 ** decimals;
       known.lines++;
       known.phone ||= phone;
@@ -314,8 +320,19 @@ export function prepare(kind: Kind, rows: Cell[][], header: number, columns: Col
     noCost && `${noCost} منتج بدون سعر شراء. ربحه يطلع أعلى من الحقيقي إلى أن تكتب تكلفته.`,
     merged && `${merged} اسم تكرر بأكثر من سطر، فجمعنا مبالغه بسطر واحد.`,
     totalLines && 'سطر المجموع بالملف ما ينضاف كاسم، بس قارنه ويا المجموع هنا.',
+    joined.length && `نفس رقم الهاتف لاسمين، فراح ينحسبون شخص واحد: ${joined.slice(0, 5).join('، ')}${joined.length > 5 ? ` و${joined.length - 5} غيرهم` : ''}. إذا هم شخصين، غيّر الرقم بالملف.`,
     badPhones && `${badPhones} رقم هاتف مو واضح، راح ينضاف الاسم بدون رقم.`,
     badDates && `${badDates} تاريخ مو واضح، راح ينضاف السطر بدون تاريخ.`,
   ].filter((note): note is string => !!note);
   return { rows: kind === 'products' ? products : whole, problems, notes, currency, asksDot, total };
+}
+
+/** The store matches people by phone, so a debt can land on someone saved under another name. Lists those before saving. */
+export function savedUnderOtherName(rows: ContactRow[], saved: { name: string | null; phone: string | null }[]) {
+  const owners = new Map<string, string>();
+  for (const person of saved) { const phone = normalizeCustomerPhone(person.phone); if (phone && person.name && !owners.has(phone)) owners.set(phone, person.name); }
+  return rows.flatMap(row => {
+    const owner = row.phone ? owners.get(row.phone) : undefined;
+    return owner && normalizeCustomerText(owner) !== normalizeCustomerText(row.name) ? [{ line: row.line, name: row.name, owner }] : [];
+  });
 }

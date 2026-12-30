@@ -1,8 +1,7 @@
 'use client';
 import { exportWorkbook, type ExcelColumn, type ExcelSheet } from '@/lib/export-excel';
-import { paymentKey, type ReportsData } from '@/lib/reports';
+import { sharesLabel, type ReportsData } from '@/lib/reports';
 
-const paymentLabels: Record<string, string> = { cash: 'نقدي', credit: 'آجل', transfer: 'إلكتروني' };
 const money = (header: string, key: string): ExcelColumn => ({ header, key, numeric: true });
 
 /** Sheets for the reports page: same rows and totals the page shows for the selected period. */
@@ -22,9 +21,14 @@ export function reportSheets(data: ReportsData, { periodLabel, canViewCost, canV
     {
       sheetName: 'الفواتير', title: `الفواتير — ${periodLabel}`,
       columns: [{ header: 'رقم الفاتورة', key: 'invoiceNumber' }, { header: 'التاريخ', key: 'createdAt', date: true }, { header: 'العميل', key: 'customerName' }, { header: 'الهاتف', key: 'customerPhone' }, { header: 'طريقة الدفع', key: 'payment' }, money('الإجمالي', 'total'), money('صافي المبيعات', 'netSales'), money('المتبقي', 'remainingDebt'), ...(canViewCost ? [money('التكلفة', 'cost')] : []), ...(canViewProfit ? [money('الربح', 'profit')] : [])],
-      rows: data.invoices.map(row => ({ ...row, payment: paymentLabels[paymentKey(row.paymentType, row.paymentMethod)] })),
+      rows: data.invoices.map(row => ({ ...row, payment: sharesLabel(row.shares) })),
       totals: ['total', 'netSales', 'remainingDebt', ...(canViewCost ? ['cost'] : []), ...(canViewProfit ? ['profit'] : [])],
     },
+    ...(data.sellers.length > 1 ? [{
+      sheetName: 'الموظفين', title: `مبيعات الموظفين — ${periodLabel}`,
+      columns: [{ header: 'الموظف', key: 'name' }, money('عدد الفواتير', 'invoiceCount'), money('صافي المبيعات', 'sales'), ...(canViewProfit ? [money('الربح', 'profit')] : [])],
+      rows: data.sellers, totals: ['invoiceCount', 'sales', ...(canViewProfit ? ['profit'] : [])],
+    }] : []),
     {
       sheetName: 'المخزون', title: 'جرد المخزون الحالي',
       columns: [{ header: 'المنتج', key: 'name' }, { header: 'الباركود', key: 'code' }, money('الكمية', 'quantity'), money('حد التنبيه', 'minQuantity'), ...(canViewCost ? [money('سعر التكلفة', 'costPrice'), money('إجمالي التكلفة', 'costValue')] : []), money('سعر البيع', 'sellPrice'), money('القيمة البيعية', 'sellValue')],
@@ -33,7 +37,7 @@ export function reportSheets(data: ReportsData, { periodLabel, canViewCost, canV
     },
     {
       sheetName: 'الديون', title: 'ديون العملاء الحالية',
-      columns: [{ header: 'العميل', key: 'name' }, { header: 'الهاتف', key: 'phone' }, money('الرصيد', 'balance'), { header: 'آخر فاتورة', key: 'lastInvoiceDate', date: true }],
+      columns: [{ header: 'العميل', key: 'name' }, { header: 'الهاتف', key: 'phone' }, money('الرصيد', 'balance'), { header: 'آخر فاتورة', key: 'lastInvoiceDate', date: true }, money('عمر أقدم دين (يوم)', 'oldestDays')],
       rows: data.customerDebts, totals: ['balance'],
     },
     {

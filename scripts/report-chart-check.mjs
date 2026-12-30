@@ -1,6 +1,6 @@
 // Self-check for lib/report-chart.ts: node scripts/report-chart-check.mjs
 import assert from 'node:assert/strict';
-import { salesBuckets } from '../lib/report-chart.ts';
+import { busyHours, salesBuckets } from '../lib/report-chart.ts';
 
 // 23:30 UTC on Nov 30 is Dec 1 in Baghdad.
 const month = salesBuckets([{ createdAt: '2026-11-30T23:30:00Z', value: 100 }, { createdAt: '2026-12-01T10:00:00Z', value: 50 }, { createdAt: '2026-12-31T20:00:00Z', value: 7 }], '2026-12-01', '2026-12-31');
@@ -18,4 +18,10 @@ assert.deepEqual(year.buckets[2], { key: '2026-03', label: '03/26', value: 5 });
 const all = salesBuckets([{ createdAt: '2025-11-05T10:00:00Z', value: 1 }, { createdAt: '2026-02-01T10:00:00Z', value: 2 }]);
 assert.deepEqual(all.buckets.map(b => b.key), ['2025-11', '2025-12', '2026-01', '2026-02']);
 assert.deepEqual(salesBuckets([]), { byMonth: false, buckets: [] });
+// Busy hours: Baghdad time, and a backdated sale (exactly midnight) has no hour to count.
+const busy = busyHours([{ createdAt: '2026-12-24T15:10:00Z', value: 10 }, { createdAt: '2026-12-24T15:50:00Z', value: 5 }, { createdAt: '2026-12-25T07:00:00Z', value: 3 }, { createdAt: '2026-12-23T21:00:00Z', value: 99 }]);
+assert.deepEqual(busy.hours.map(hour => hour.hour), [10, 11, 12, 13, 14, 15, 16, 17, 18]);
+assert.deepEqual([busy.peak.hour, busy.peak.count, busy.peak.value, busy.peak.label, busy.day], [18, 2, 15, '6 م', 'الخميس']);
+assert.deepEqual(busyHours([]), { hours: [], peak: null, day: null });
+assert.equal(busyHours([{ createdAt: '2026-12-24T15:10:00Z', value: 10 }]).day, null);
 console.log('report-chart ok');
